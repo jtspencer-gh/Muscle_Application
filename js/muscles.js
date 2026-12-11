@@ -761,6 +761,38 @@ class ArmRig {
 }
 
 // ------------------------------------------------------------------ a muscle on one side
+// ------------------------------------------------------------------ fibre guide lines
+// The lines that steer each muscle's deformation, drawn on top so they show through the skin.
+const GUIDE_MATERIAL = new THREE.LineBasicMaterial({ color: 0xffd84a, depthTest: false, transparent: true, opacity: 0.9 });
+export const guides = { visible: false };
+
+// polylines: array of arrays of Vector3. Writes them into side.guideLines (one LineSegments).
+function drawGuides(side, polylines) {
+  let n = 0;
+  for (const l of polylines) n += Math.max(0, l.length - 1) * 2;
+  let obj = side.guideLines;
+  if (!obj || obj.geometry.attributes.position.count !== n) {
+    if (obj) { obj.geometry.dispose(); side.group.remove(obj); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    obj = side.guideLines = new THREE.LineSegments(g, GUIDE_MATERIAL);
+    obj.renderOrder = 10;
+    obj.frustumCulled = false;
+    obj.raycast = () => {};
+    side.group.add(obj);
+  }
+  const a = obj.geometry.attributes.position.array;
+  let k = 0;
+  for (const l of polylines) {
+    for (let i = 1; i < l.length; i++) {
+      a[k++] = l[i - 1].x; a[k++] = l[i - 1].y; a[k++] = l[i - 1].z;
+      a[k++] = l[i].x; a[k++] = l[i].y; a[k++] = l[i].z;
+    }
+  }
+  obj.geometry.attributes.position.needsUpdate = true;
+  obj.visible = guides.visible;
+}
+
 class MuscleSide {
   constructor(def, sideKey, buf, rig, group, material, label, muscle) {
     this.rig = rig;
@@ -822,6 +854,12 @@ class MuscleSide {
     }
     if (!isRest) this.parts.forEach((p) => p.deform(rig));
     this.placeGroup();
+    if (guides.visible) this.refreshGuides();
+  }
+
+  // one line of action per head (its current curve, in the group's frame)
+  refreshGuides() {
+    drawGuides(this, this.parts.map((p) => p.P));
   }
 
   // The arm muscles ride on the scapula: moving the shoulder girdle only moves them.
@@ -1265,6 +1303,16 @@ class SheetSide {
     const ctx = { thorax: this.thorax, scapRest: rig.scapSpheres, scapula: rig.scapSpheres.map((b) => ({ c: b.c.clone().applyMatrix4(scapM), r: b.r })) };
     const M = { humerus: scapM.clone().multiply(rig.H1), scapula: scapM, clavicle: rig.clavicleMatrix() };
     for (const p of this.parts) p.update(M[p.def.moves_with], ctx, isRest);
+    if (guides.visible) this.refreshGuides();
+  }
+
+  // every fibre strand of every part
+  refreshGuides() {
+    const lines = [];
+    for (const p of this.parts) {
+      for (let k = 0; k < p.K; k++) lines.push(p.G.slice(k * p.J, (k + 1) * p.J));
+    }
+    drawGuides(this, lines);
   }
 
   sync() {
@@ -1339,7 +1387,15 @@ export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
     muscles.push({ id: def.id, label: def.label, kind: def.kind || 'line', region: def.region, group: def.group, outward: def.outward, sides, actions: MUSCLE_ACTIONS[def.id] || [] });
   }
   skeletonRoot.updateMatrixWorld(true);
-  return { muscles, rigs, group, meta };
+  // Show or hide the fibre guide lines of every muscle.
+  const setGuides = (on) => {
+    guides.visible = on;
+    for (const m of muscles) for (const s of Object.values(m.sides)) {
+      if (on) s.refreshGuides();
+      else if (s.guideLines) s.guideLines.visible = false;
+    }
+  };
+  return { muscles, rigs, group, meta, setGuides };
 }
 
 // Plays actions. One player drives both arms; each side has its own timeline.

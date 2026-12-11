@@ -156,3 +156,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.origin { background: #d8414b; }
 .dot.insertion { background: #3f8fd6; margin-left: 8px; }
+
+#fps {
+  position: fixed;
+  bottom: 40px;
+  right: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(20, 22, 28, 0.8);
+  color: var(--muted);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+}

@@ -3,8 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { loadMuscles, ActionPlayer } from './muscles.js?v=5';
-import { createMusclePanel } from './muscle-panel.js?v=5';
+import { loadMuscles, ActionPlayer } from './muscles.js?v=6';
+import { createMusclePanel } from './muscle-panel.js?v=6';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -107,6 +107,7 @@ loader.load(
       .then((lib) => {
         muscleLib = lib;
         player = new ActionPlayer(lib);
+        if (guidesBox.checked) lib.setGuides(true);
         for (const m of lib.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
         panel = createMusclePanel({ lib, player, flyTo, onSelect: () => {} });
         window.skeleton.muscles = lib;
@@ -230,6 +231,26 @@ document.getElementById('show-pivots').addEventListener('change', (e) => {
   pivotMarkers.forEach((m) => { m.visible = e.target.checked; });
 });
 
+const guidesBox = document.getElementById('show-guides');
+guidesBox.addEventListener('change', () => { if (muscleLib) muscleLib.setGuides(guidesBox.checked); });
+
+// frame rate, averaged over half a second
+const fpsEl = document.getElementById('fps');
+const fps = { frames: 0, since: performance.now() };
+document.getElementById('show-fps').addEventListener('change', (e) => {
+  fpsEl.hidden = !e.target.checked;
+  fps.frames = 0; fps.since = performance.now();
+  fpsEl.textContent = '… FPS';
+});
+function stepFps(now) {
+  if (fpsEl.hidden) return;
+  fps.frames++;
+  if (now - fps.since >= 500) {
+    fpsEl.textContent = `${Math.round((fps.frames * 1000) / (now - fps.since))} FPS`;
+    fps.frames = 0; fps.since = now;
+  }
+}
+
 // ---------- picking ----------
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -342,4 +363,5 @@ renderer.setAnimationLoop((now) => {
   controls.update();
   updateHover();
   renderer.render(scene, camera);
+  stepFps(now);
 });

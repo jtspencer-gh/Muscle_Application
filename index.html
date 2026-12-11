@@ -29,7 +29,10 @@
       <button data-view="reset" class="secondary">Reset view</button>
     </nav>
     <label class="toggle"><input type="checkbox" id="show-pivots"> Show joint pivots</label>
+    <label class="toggle" title="The lines that steer each muscle: one per head for the arm muscles, many fibre strands for the flat back muscles"><input type="checkbox" id="show-guides"> Show fibre guides</label>
+    <label class="toggle"><input type="checkbox" id="show-fps"> Show FPS</label>
   </header>
+  <div id="fps" hidden></div>
 
   <aside id="muscle-panel" aria-label="Muscles">
     <h2>Muscles</h2>
@@ -93,6 +96,6 @@
 
   <!-- ?v=… makes a browser fetch the new scripts after a release instead of mixing cached old ones
        with new ones. Bump it (here and in js/main.js) whenever js/ changes. -->
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

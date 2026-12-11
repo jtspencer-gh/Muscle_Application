@@ -19,6 +19,8 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
   - Click a bone to show its name, region, parent bone and how its pivot was placed.
   - Hover over a bone to see a quick label.
 - **Show joint pivots** puts a small marker at every pivot.
+- **Show fibre guides** draws the lines that steer each muscle's deformation, in yellow and on top of everything so they show through the muscle: one line of action per head for the biceps and triceps, and every fibre strand of the latissimus dorsi and trapezius. They move with the muscle. Hide a muscle to hide its guides.
+- **Show FPS** shows the frame rate in the bottom-right corner.
 
 ## Muscles
 

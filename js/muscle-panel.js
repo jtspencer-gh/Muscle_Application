@@ -183,12 +183,22 @@ export function createMusclePanel({ lib, player, flyTo }) {
     const sh = p.shoulder < -0.5 ? `Shoulder extension ${d(p.shoulder)}` : `Shoulder flexion ${d(p.shoulder)}`;
     const rot = p.rot < -0.5 ? `External rotation ${d(p.rot)}` : `Internal rotation ${d(p.rot)}`;
     const gir = p.elev < -0.5 ? `Girdle depression ${d(p.elev)}` : `Girdle elevation ${d(p.elev)}`;
+    const hab = p.hAbd < -0.5 ? `Horizontal adduction ${d(p.hAbd)}` : `Horizontal abduction ${d(p.hAbd)}`;
     const rt = p.retr < -0.5 ? `Protraction ${d(p.retr)}` : `Retraction ${d(p.retr)}`;
     const parts = {
       biceps_brachii: [`Elbow flexion ${d(p.elbow)}`, `Pronation ${d(p.pron)}`, sh, `Abduction ${d(p.abd)}`],
       triceps_brachii: [`Elbow flexion ${d(p.elbow)}`, sh, `Abduction ${d(p.abd)}`],
       latissimus_dorsi: [sh, `Abduction ${d(p.abd)}`, rot, gir],
       trapezius: [gir, rt, `Upward rotation ${d(p.upRot)}`],
+      levator_scapulae: [gir],
+      rhomboid_minor: [rt],
+      rhomboid_major: [rt],
+      deltoid: [sh, `Abduction ${d(p.abd)}`, hab],
+      supraspinatus: [`Abduction ${d(p.abd)}`],
+      infraspinatus: [rot],
+      teres_minor: [rot],
+      subscapularis: [rot],
+      teres_major: [sh, `Abduction ${d(p.abd)}`, rot],
     }[current.id] || [sh, `Elbow flexion ${d(p.elbow)}`];
     const txt = `${parts.join(' · ')} · ${current.kind === 'sheet' ? 'Fibre' : 'Belly'} length ${len} % of rest`;
     if (el.readout.textContent !== txt) el.readout.textContent = txt;

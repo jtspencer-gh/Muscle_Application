@@ -40,6 +40,10 @@ The muscle files were made by `tools/build_muscles.py`:
 - The levator scapulae, rhomboid minor and rhomboid major were baked into world space, mirrored
   from the right side for the left, and simplified to half their points (edge collapse) once
   their fibre maps were computed.
+- The deltoid (three parts, merged into one surface), supraspinatus, infraspinatus, teres minor,
+  subscapularis and teres major were baked into world space, mirrored from the right side for the
+  left, and simplified (edge collapse; the deltoid to about a third of its points, the others to
+  half) once their fibre maps were computed.
 - Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
   and the contact shapes for the rib cage and scapula were computed from the geometry. They are
   estimates, not part of the source data.

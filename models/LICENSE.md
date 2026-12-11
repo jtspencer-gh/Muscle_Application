@@ -1,6 +1,6 @@
 # Licence for the files in `models/`
 
-`skeleton.glb` and `joint_pivots.json` are licensed under the
+`skeleton.glb`, `joint_pivots.json`, `muscles.json` and `muscles.bin` are licensed under the
 **Creative Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0)**:
 https://creativecommons.org/licenses/by-sa/4.0/
 
@@ -24,6 +24,14 @@ The meshes were modified for this viewer by `tools/build_skeleton.py`:
   parent/child hierarchy. Pivot locations are estimates computed from the geometry, not part of the source data.
 - Meshes were simplified (decimated) to reduce download size, and compressed with Draco.
 - Object names were turned into English display labels ("Humerus.r" → "Right humerus").
+
+The muscle files were made by `tools/build_muscles.py`:
+
+- The long and short heads of the biceps brachii and their origin and insertion patches were
+  baked into world space and smoothed with one level of subdivision. The short head's origin
+  patch exists only on the right side in the source, so it was mirrored for the left.
+- Centrelines, tendon and belly zones and joint axes (elbow flexion, forearm rotation) were
+  computed from the geometry. They are estimates, not part of the source data.
 
 ## Share-alike
 

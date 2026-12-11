@@ -29,7 +29,7 @@ Four muscles so far, each on both sides:
 - **Biceps brachii**, with its long and short heads.
 - **Triceps brachii**, with its long, lateral and medial heads.
 - **Latissimus dorsi**.
-- **Trapezius**, with its upper, middle and lower fibres.
+- **Trapezius**, as one muscle. Its upper, middle and lower fibres light up separately in each action.
 
 A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`.
 
@@ -51,11 +51,11 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
   - *Shoulder internal rotation*: from 40° of external rotation to 60° of internal rotation, elbow at 90°.
   - *Shoulder girdle depression*: from 14° of elevation to 6° of depression.
 
-  For the trapezius (the fibres that do each action brighten; the others stay dim):
+  For the trapezius (the fibres that do each action brighten and thicken as they shorten, and the highlight fades smoothly into the fibres that don't; those are carried along passively, slackening or stretching without thickening):
   - *Elevation (shrug)*: 22° of elevation at the sternoclavicular joint. Upper fibres.
-  - *Retraction*: from 12° of protraction to 12° of retraction. Mainly the middle fibres.
+  - *Retraction*: from 12° of protraction to 12° of retraction. Mainly the middle fibres, helped by the upper and lower.
   - *Depression*: from 14° of elevation to 6° of depression. Lower fibres.
-  - *Upward rotation*: 32° of upward rotation of the scapula, with the arm held at 60° of abduction. Upper and lower fibres.
+  - *Upward rotation*: 32° of upward rotation of the scapula, with the arm held at 60° of abduction. Upper and lower fibres, a little of the middle.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
 - **Focus** moves the camera to the arm that's firing, or to the back for a trunk muscle. **Reset pose** returns both arms and shoulder girdles to anatomical position.
 - Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints) on the arm muscles. The readout shows the joint angles and the belly's length (for a flat muscle, its fleshy fibres' length) as a percentage of rest.
@@ -85,10 +85,10 @@ The latissimus dorsi and the trapezius are broad sheets whose fibres fan out fro
 1. At build time, each sheet gets a fibre map. A harmonic field over the mesh gives every vertex its place from origin (0) to insertion (1). Then 10 to 14 **strands**, fibres evenly spaced along the origin and the insertion, are traced as shortest paths over the surface and moved to the sheet's mid-surface. Each vertex is stored between its two nearest strands, as an offset in their local frame.
 2. When the bones move, each strand is rebuilt:
    - The latissimus stays on the chest wall until its last 13 cm, the posterior axillary fold. From there it runs as a smooth curve to the humerus, with its rest bowing put back. A strand pulled taut straightens.
-   - The trapezius' insertions move a few centimetres with the girdle. Each strand follows its insertion more and more toward the end, so neighbouring fibres move together. The lower fibres also ride with the scapula where they lie on it.
+   - The trapezius' insertions move a few centimetres with the girdle. Each strand takes a growing share of its insertion's displacement toward the end, so it stretches or slackens evenly and neighbouring fibres move together. Fibres on the clavicle follow the clavicle, those on the acromion and spine follow the scapula, and the ones between blend the two. The scapula slides under the lower fibres rather than dragging them. Each vertex keeps its rest offset from the fibre grid and follows the grid's displacement, which stays smooth where the lower fibres converge on the root of the spine.
 3. **The sheet slides over bone, never through it.** Strands are kept outside the rib cage, which is a convex hull of the ribs and spine. The latissimus also stays outside the scapula, which is modelled as 48 overlapping spheres, as the inferior angle glides under it.
-4. **Tendons and aponeuroses keep their length,** and the fleshy fibres take the change.
-5. **The sheet keeps its volume.** Where the fibres shorten and crowd together, a patch of the sheet thickens. It thickens outward only, because its deep surface lies on the ribs and the muscles under it.
+4. **Tendons and aponeuroses keep their length,** and the fleshy fibres take the change. The trapezius is mostly fleshy. It has a thin tendinous edge along the occiput and the spinous processes that widens into the diamond-shaped aponeurosis around C7 to T3, an unbroken tendinous strip along the clavicle, acromion and spine of the scapula (measured over the muscle's surface from where it meets the bone), and a small triangular aponeurosis where the lower fibres converge on the root of the spine.
+5. **The sheet keeps its volume.** Where the fibres shorten and crowd together, a patch of the sheet thickens. It thickens outward only, because its deep surface lies on the ribs and the muscles under it. In the trapezius only the working fibres thicken. Resting fibres that go slack keep their thickness, and stretched ones thin a little.
 
 ### Joint axes
 
@@ -168,8 +168,8 @@ Muscles:
 - **There's no automatic scapulohumeral rhythm.** The scapula and clavicle move only when an action says so. The biceps and triceps actions use the glenohumeral joint alone, so they stop at 60°. The latissimus actions start from a raised arm with the scapula turned upward by hand.
 - **The shoulder girdle motion is simplified.** It uses rotations about fixed axes at the sternoclavicular and acromioclavicular joints. A real scapula glides over the rib cage along a path that this doesn't follow exactly.
 - **The neck doesn't move.** The trapezius' actions on the head and neck (extension, side bending, turning the head) aren't shown.
-- **The trapezius parts are named the other way round in Z-Anatomy.** Its "ascending part" mesh holds the upper (descending) fibres, and its "descending part" the lower ones. The viewer labels them by what they are.
-- **Flat muscles have small creases at full range.** Near the acromion and the spine of the scapula, the trapezius can fold slightly at the end of a shrug or of upward rotation.
+- **The trapezius' fibre groups are set by where the fibres arise.** Upper fibres arise above C7, middle fibres from C7 to T3 and lower fibres below T3, blended over a few millimetres. Z-Anatomy's three part meshes are merged into one surface and not used for this.
+- **The trapezius can wrinkle slightly near the acromion at the end of a shrug.** The upper fibres shorten most there. The scapula is not a contact shape for the trapezius, so in an extreme pose the sheet doesn't wrap over the scapula's edges exactly.
 - **Only bones are present for contact.** Without brachialis or the forearm muscles, the biceps flattens against the forearm bones, not against soft tissue. Elbow flexion stops at 130°, because beyond that a real arm is limited by soft tissue that isn't modelled. Different muscles don't collide with each other yet.
 - **The triceps' tendon lengths are set by hand.** The triceps is flat, so its tendons can't be found from the cross-section radius the way the biceps' are. Its tendon lengths in `tools/build_muscles.py` come from anatomy, not from the mesh. The broad aponeurosis on the back of the triceps is coloured as muscle, apart from its last few centimetres.
 - **The triceps wrap cylinder (2 cm) is an estimate.** It is sized to the olecranon, not fitted to the bone.

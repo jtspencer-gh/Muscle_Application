@@ -29,7 +29,8 @@ The muscle files were made by `tools/build_muscles.py`:
 
 - The heads of the biceps brachii (long, short) and triceps brachii (long, lateral, medial) and
   their origin and insertion patches were
-  baked into world space and smoothed with one level of subdivision. The short head's origin
+  baked into world space and smoothed with one level of subdivision. Each muscle's heads were
+  also merged into one surface (voxel remesh, smoothing and decimation in Blender). The short head's origin
   patch exists only on the right side in the source, so it was mirrored for the left.
 - The latissimus dorsi and the three parts of the trapezius were baked into world space and
   mirrored from the right side for the left. The trapezius' three parts were merged into one

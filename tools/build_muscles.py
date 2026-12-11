@@ -411,10 +411,11 @@ def sheet_part(P, s):
     # other, the nearest strands can jump from one vertex to the next. There, fill the fibre
     # coordinates in smoothly from the vertices around (harmonic), so the muscle cannot tear.
     jump = np.zeros(len(V), bool)
-    big = (np.abs(t[E[:, 0]] - t[E[:, 1]]) > 0.04) | (np.abs(uh[E[:, 0]] - uh[E[:, 1]]) > 0.04)
+    jt = P.get('fill_jump', 0.04)
+    big = (np.abs(t[E[:, 0]] - t[E[:, 1]]) > jt) | (np.abs(uh[E[:, 0]] - uh[E[:, 1]]) > jt)
     jump[E[big].ravel()] = True
     bad = (da > P.get('strand_reach_m', 0.008)) | jump
-    for _ in range(3):                                   # and a few rings around
+    for _ in range(P.get('fill_rings', 3)):              # and a few rings around
         nb_bad = np.zeros(len(V), bool); nb_bad[E[bad[E[:, 0]], 1]] = True; nb_bad[E[bad[E[:, 1]], 0]] = True
         bad |= nb_bad
     good = np.flatnonzero(~bad)
@@ -497,7 +498,8 @@ SHEETS = [
          parts=[dict(id='main', label='Latissimus dorsi', obj='Latissimus dorsi muscle.{s}', K=14, J=48,
                      origin_bones=TV[6:] + LV + ['Sacrum', 'Hip bone.{s}'], insertion_bones=['Humerus.{s}'], moves_with='humerus',
                      # free of the chest wall over the last 13 cm (the posterior axillary fold)
-                     free_m=0.13, prox_tendon_m=(0.012, 0.06), dist_tendon_m=0.035)]),
+                     free_m=0.13, prox_tendon_m=(0.012, 0.06), dist_tendon_m=0.035,
+                     fill_fibre_coords=True, strand_reach_m=0.05, fill_jump=0.06, fill_rings=1)]),
     # One muscle: Z-Anatomy's three parts are merged into a single surface. They are still used
     # to tell which fibres are upper, middle or lower (for highlighting the fibres that act).
     # Z-Anatomy names them the other way round: its "ascending part" holds the upper fibres.
@@ -575,6 +577,17 @@ for M in MUSCLES:
                 'belly_start_m': round(p['sA'], 5), 'belly_end_m': round(p['sB'], 5), 'length_m': round(p['L'], 5),
                 **extra,
             })
+        # One muscle, not separate heads: the heads' meshes are merged into one seamless surface
+        # (they fuse where they touch). Each vertex of it follows the heads it lies on, weighted
+        # by how close it is to each head's own surface, so the heads blend where they meet.
+        Vm, Fm = merged_mesh([side_name(P['obj'], s) for P in M['parts']], voxel=M.get('voxel_m', 0.0006), keep=M.get('keep', 0.15))
+        D = np.stack([cKDTree(parts[P['id']]['V']).query(Vm)[0] for P in M['parts']], axis=1)
+        Wm = np.exp(-(D - D.min(1, keepdims=True)) / M.get('blend_m', 0.0015))
+        Wm[Wm < 0.01] = 0
+        Wm /= Wm.sum(1, keepdims=True)
+        print('   %s %s: one surface of %d vertices, %d blend between heads' % (M['id'], s, len(Vm), int((Wm.max(1) < 0.95).sum())))
+        skin = {'positions': put(Vm, np.float32), 'indices': put(Fm, np.uint16 if len(Vm) < 65536 else np.uint32),
+                'head_weights': put(Wm, np.float32), 'heads': [P['id'] for P in M['parts']]}
         marks = []
         for P in M['parts']:
             V, F = origins[P['id']]
@@ -583,7 +596,7 @@ for M in MUSCLES:
         V, F = insP
         marks.append({'id': 'insertion', 'kind': 'insertion', 'bone': f"{M['insertion_bone']}.{s}", 'centre': np.round(V.mean(0), 5).tolist(),
                       'positions': put(V, np.float32), 'indices': put(F, np.uint16)})
-        sides[s] = {'parts': out_parts, 'attachments': marks,
+        sides[s] = {'parts': out_parts, 'skin': skin, 'attachments': marks,
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}
     out_muscles.append({k: M[k] for k in ('id', 'label', 'region', 'group', 'outward', 'insertion_bone', 'wrap', 'contact')} | {'kind': 'line', 'sides': sides})
 
@@ -602,22 +615,12 @@ girdle = {'r': dict(sc_point=piv('Clavicle.r'), ac_point=piv('Scapula.r'), scapu
                     inferior_angle=SCAP[np.argmin(SCAP[:, 1])])}
 girdle['l'] = dict(sc_point=piv('Clavicle.l'), ac_point=piv('Scapula.l'), scapula_normal=scap_n * np.array([-1, 1, 1]),
                    inferior_angle=mirror(girdle['r']['inferior_angle']))
-# the scapula as overlapping spheres (the muscles that lie on it slide over them)
-from scipy.cluster.vq import kmeans2
-np.random.seed(1)
-cent, lbl = kmeans2(SCAP, 48, minit='++', seed=1)
-sph = []
-for i in range(len(cent)):
-    d = np.linalg.norm(SCAP[lbl == i] - cent[i], axis=1)
-    if len(d): sph.append([*cent[i], np.percentile(d, 95)])
-scap_spheres = {'r': np.round(sph, 5).tolist()}
-scap_spheres['l'] = [[-x, y, z, r] for x, y, z, r in scap_spheres['r']]
 thorax_names = [o.name for o in O if o.type == 'MESH' and (o.name.startswith(tuple(TV)) or ' rib.' in o.name
                 or o.name.startswith(('Costal cartilage', 'Manubrium', 'Body of sternum', 'Xiphoid'))) and o.name[-2:] in ('.r', '.l', '')
                 and not o.name.endswith('.j')]
 THX = bone_points(thorax_names)
 thorax_hull = hull_planes(THX, 256)
-print('thorax hull from', len(thorax_names), 'bones,', len(thorax_hull), 'planes; scapula', len(sph), 'spheres, radius mm', np.round(np.percentile(np.array(sph)[:, 3], [0, 50, 100]) * 1000, 1))
+print('thorax hull from', len(thorax_names), 'bones,', len(thorax_hull), 'planes')
 
 for M in SHEETS:
     sides = {}
@@ -649,7 +652,7 @@ meta = {
     'source': 'Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)',
     'axis_fit': axes_meta,
     'muscles': out_muscles,
-    'girdle': {k: {a: np.round(b, 6).tolist() for a, b in v.items()} | {'scapula_spheres': scap_spheres[k]} for k, v in girdle.items()},
+    'girdle': {k: {a: np.round(b, 6).tolist() for a, b in v.items()} for k, v in girdle.items()},
     'thorax_hull': thorax_hull,
 }
 json.dump(meta, open(OUT + '.json', 'w'), indent=1)

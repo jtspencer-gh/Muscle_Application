@@ -26,23 +26,34 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
 
 Four muscles so far, each on both sides:
 
-- **Biceps brachii**, with its long and short heads.
-- **Triceps brachii**, with its long, lateral and medial heads.
+- **Biceps brachii**, one muscle with its long and short heads.
+- **Triceps brachii**, one muscle with its long, lateral and medial heads.
 - **Latissimus dorsi**.
-- **Trapezius**, as one muscle. Its upper, middle and lower fibres light up separately in each action.
+- **Trapezius**, with its upper, middle and lower fibres.
 
-A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`.
+Each is drawn as one seamless muscle, and the parts that do an action light up separately (see the standard below).
+
+A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
+
+### The standard every muscle meets
+
+1. **One muscle, not pieces.** Its heads or parts are merged into one seamless surface at build time (`merged_mesh` in `tools/build_muscles.py`). Heads that are separate in the body, like the biceps' two tendons of origin, stay apart, and where they meet they blend with no seam.
+2. **Tendons and aponeuroses where the anatomy puts them,** continuous where they are continuous in the body, like the trapezius' tendinous strip along the spine of the scapula. They keep their length, and the fleshy part takes the change.
+3. **Only working fibres shorten, thicken and light up.** Each action says how hard each head or fibre group works (`work` in `MUSCLE_ACTIONS`). The highlight fades smoothly from working to resting fibres.
+4. **Resting fibres are carried along passively.** They stretch or go slack evenly along their length. A slack resting fibre keeps its thickness and a stretched one thins a little. Neither bunches, kinks or tears.
+5. **Never through bone,** and never a shape a real muscle couldn't take. The rest pose reproduces the source mesh exactly.
+6. **Every action is checked on both sides** at its start and its end, close up, for seams, kinks, folds and bone showing through.
 
 - The **Muscles** panel lists muscles by region. Each has a checkbox to show or hide it. Click a name, or click the muscle in the 3D view, to choose it.
 - **Fire** picks the side: Both, Left or Right.
 - **Action** picks one of the muscle's concentric actions. For the biceps:
-  - *Elbow flexion*: 0° to 130°, forearm supinated.
-  - *Forearm supination*: from 130° of pronation back to full supination, with the elbow held at 90°.
-  - *Shoulder flexion*: 0° to 60° at the glenohumeral joint, elbow straight.
+  - *Elbow flexion*: 0° to 130°, forearm supinated. Both heads.
+  - *Forearm supination*: from 130° of pronation back to full supination, with the elbow held at 90°. Both heads.
+  - *Shoulder flexion*: 0° to 60° at the glenohumeral joint, elbow straight. Mainly the long head.
 
   For the triceps:
   - *Elbow extension*: from 130° of flexion to straight. All three heads act.
-  - *Shoulder extension*: from 60° of flexion to 40° of extension. Only the long head crosses the shoulder.
+  - *Shoulder extension*: from 60° of flexion to 40° of extension. Only the long head crosses the shoulder, so only it lights up and thickens; the lateral and medial heads are carried along.
   - *Shoulder adduction*: from 60° of abduction back to the side. This is the long head again.
 
   For the latissimus dorsi:
@@ -65,7 +76,7 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
 
 The bar was that the muscle should never take a shape a real one couldn't. So the mesh isn't skinned to the bones like a sleeve. Instead it's driven by its line of action:
 
-1. Each head has a centreline, computed from the mesh at build time and smoothed. Every vertex is stored as a position along that line plus an offset in the line's local frame.
+1. Each head has a centreline, computed from the mesh at build time and smoothed. The heads' meshes are merged into one surface for the whole muscle. Every vertex of it is stored as a position along the centreline of each head it lies on, plus an offset in that line's local frame, with a weight for how close it is to that head. Where heads meet, the weights blend, so the muscle has no seam.
 2. When the joints move, the line becomes a **path**, and the muscle's material slides along it:
    - The upper part of the path stays on the bones. A tendon from the scapula turns about the shoulder centre, while a head that arises from the humerus moves wholly with it.
    - The lower part is a smooth curve to the insertion. Its rest bowing is stored and put back, so at rest the shape is exactly the source mesh.
@@ -73,7 +84,7 @@ The bar was that the muscle should never take a shape a real one couldn't. So th
    - The triceps stays on the humerus until about 13 cm above the elbow. When the elbow bends, its path wraps over the end of the humerus and the olecranon, along the taut route round a cylinder on the elbow axis.
 3. **Tendons keep their length.** The belly takes the shortening. A little of it is taken up as the belly slides along its distal aponeurosis, so less of the distal tendon shows.
 4. **The belly keeps its volume.** Each cross-section's area grows as its length shrinks. The extra width goes mostly outward, away from the bone: forward for the biceps, which lies on brachialis, and backward for the triceps, which lies on the humerus. This gives a peaked contraction rather than a balloon. A stretched belly thins in depth only, so its edges stay on the bone they arise from.
-5. All heads share one deformation over the belly, so they swell together and never cut into each other. The deep surface they rest on stays put.
+5. All heads share one deformation over the belly, so they swell together and never cut into each other. The deep surface they rest on stays put. Only the heads that work in an action thicken as they shorten; a resting head that goes slack keeps its thickness.
 6. The muscle never passes through bone. The biceps flattens softly against the forearm bones at deep flexion, and the triceps' deep fibres rest on the end of the humerus as they wrap it.
 7. In pronation the distal tendon winds around the radius, and it unwinds as the forearm supinates.
 8. Timing eases in and out. The contraction takes 1.5 s, the hold 0.6 s and the relaxation 1.3 s at normal speed.
@@ -86,7 +97,8 @@ The latissimus dorsi and the trapezius are broad sheets whose fibres fan out fro
 2. When the bones move, each strand is rebuilt:
    - The latissimus stays on the chest wall until its last 13 cm, the posterior axillary fold. From there it runs as a smooth curve to the humerus, with its rest bowing put back. A strand pulled taut straightens.
    - The trapezius' insertions move a few centimetres with the girdle. Each strand takes a growing share of its insertion's displacement toward the end, so it stretches or slackens evenly and neighbouring fibres move together. Fibres on the clavicle follow the clavicle, those on the acromion and spine follow the scapula, and the ones between blend the two. The scapula slides under the lower fibres rather than dragging them. Each vertex keeps its rest offset from the fibre grid and follows the grid's displacement, which stays smooth where the lower fibres converge on the root of the spine.
-3. **The sheet slides over bone, never through it.** Strands are kept outside the rib cage, which is a convex hull of the ribs and spine. The latissimus also stays outside the scapula, which is modelled as 48 overlapping spheres, as the inferior angle glides under it.
+3. **The sheet slides over bone, never through it.** Strands are kept outside the rib cage, which is a convex hull of the ribs and spine. The scapula glides under the latissimus: the back of the scapula is a height field over its own plane, draped smoothly past its edges, and the sheet keeps the clearance it had from it at rest. The lift is worked out on the fibre grid's deep surface and spread over the grid, so the whole thickness of the sheet lifts together. A strand pulled taut as the arm rises lifts off the chest wall further back toward its origin, so it doesn't bend sharply where it leaves the trunk.
+   Where the nearest strands jump from one vertex to the next (where the sheet folds over its edge, or two parts of the fan lie close together), the fibre coordinates are filled in smoothly from the vertices around, so the sheet can't tear.
 4. **Tendons and aponeuroses keep their length,** and the fleshy fibres take the change. The trapezius is mostly fleshy. It has a thin tendinous edge along the occiput and the spinous processes that widens into the diamond-shaped aponeurosis around C7 to T3, an unbroken tendinous strip along the clavicle, acromion and spine of the scapula (measured over the muscle's surface from where it meets the bone), and a small triangular aponeurosis where the lower fibres converge on the root of the spine.
 5. **The sheet keeps its volume.** Where the fibres shorten and crowd together, a patch of the sheet thickens. It thickens outward only, because its deep surface lies on the ribs and the muscles under it. In the trapezius only the working fibres thicken. Resting fibres that go slack keep their thickness, and stretched ones thin a little.
 
@@ -170,6 +182,8 @@ Muscles:
 - **The neck doesn't move.** The trapezius' actions on the head and neck (extension, side bending, turning the head) aren't shown.
 - **The trapezius' fibre groups are set by where the fibres arise.** Upper fibres arise above C7, middle fibres from C7 to T3 and lower fibres below T3, blended over a few millimetres. Z-Anatomy's three part meshes are merged into one surface and not used for this.
 - **The trapezius can wrinkle slightly near the acromion at the end of a shrug.** The upper fibres shorten most there. The scapula is not a contact shape for the trapezius, so in an extreme pose the sheet doesn't wrap over the scapula's edges exactly.
+- **The biceps shows a groove between its heads along most of its length.** That is the source mesh's shape: the heads fuse into one surface only where the meshes touch. The distal tendon is shared.
+- **The latissimus can show tiny specks of the bone behind it along its upper edge near the armpit,** in a few poses with the arm raised or turned in, where the sheet is thinnest.
 - **Only bones are present for contact.** Without brachialis or the forearm muscles, the biceps flattens against the forearm bones, not against soft tissue. Elbow flexion stops at 130°, because beyond that a real arm is limited by soft tissue that isn't modelled. Different muscles don't collide with each other yet.
 - **The triceps' tendon lengths are set by hand.** The triceps is flat, so its tendons can't be found from the cross-section radius the way the biceps' are. Its tendon lengths in `tools/build_muscles.py` come from anatomy, not from the mesh. The broad aponeurosis on the back of the triceps is coloured as muscle, apart from its last few centimetres.
 - **The triceps wrap cylinder (2 cm) is an estimate.** It is sized to the olecranon, not fitted to the bone.

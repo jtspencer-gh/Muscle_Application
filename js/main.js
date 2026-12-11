@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { loadMuscles, ActionPlayer } from './muscles.js';
+import { createMusclePanel } from './muscle-panel.js';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -64,6 +66,9 @@ let selected = null;
 let hovered = null;
 let homeView = null;
 const pivotMarkers = [];
+let muscleLib = null;
+let player = null;
+let panel = null;
 
 // ---------- load model ----------
 const draco = new DRACOLoader().setDecoderPath('./vendor/three/draco/');
@@ -95,7 +100,22 @@ loader.load(
 
     frameHome();
     setView('front', false);
-    statusEl.hidden = true;
+    statusEl.textContent = 'Loading muscles…';
+
+    loadMuscles({ url: './models/muscles', scene: gltf.scene, bones, skeletonRoot })
+      .then((lib) => {
+        muscleLib = lib;
+        player = new ActionPlayer(lib);
+        for (const m of lib.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
+        panel = createMusclePanel({ lib, player, flyTo, onSelect: () => {} });
+        window.skeleton.muscles = lib;
+        window.skeleton.player = player;
+        statusEl.hidden = true;
+      })
+      .catch((error) => {
+        console.error(error);
+        statusEl.textContent = 'Could not load the muscles. See the browser console for details.';
+      });
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
@@ -134,6 +154,18 @@ const VIEW_DIRS = {
 };
 
 let tween = null;
+// Fly the camera to look at `target` from `position`.
+function flyTo(target, position) {
+  tween = {
+    t0: performance.now(),
+    duration: 750,
+    fromPos: camera.position.clone(),
+    fromTarget: controls.target.clone(),
+    toPos: position.clone(),
+    toTarget: target.clone(),
+  };
+}
+
 function setView(name, animate = true) {
   if (!homeView) return;
   const dir = VIEW_DIRS[name];
@@ -205,16 +237,26 @@ function pick(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(pickable, false)[0];
+  const hit = raycaster.intersectObjects(pickable, false).find((h) => isShown(h.object));
   return hit ? hit.object : null;
 }
 
+function isShown(obj) {
+  for (let o = obj; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
 function applyMaterial(obj) {
-  if (!obj) return;
+  if (!obj || obj.userData.kind === 'muscle') return;
   obj.material = obj === selected ? materials.selected : obj === hovered ? materials.hover : obj.userData.baseMaterial;
 }
 
 function select(obj) {
+  if (obj && obj.userData.kind === 'muscle') {
+    // Muscles have no info card: clicking one picks it in the muscle panel.
+    if (panel) panel.selectByMesh(obj);
+    obj = null;
+  }
   const prev = selected;
   selected = obj;
   applyMaterial(prev);
@@ -281,7 +323,21 @@ window.addEventListener('resize', () => {
   if (skeletonRoot) frameHome();
 });
 
+let last = performance.now();
 renderer.setAnimationLoop((now) => {
+  const dt = Math.min(100, now - last);
+  last = now;
+  if (player) {
+    player.step(dt);
+    for (const m of muscleLib.muscles) {
+      for (const [side, ms] of Object.entries(m.sides)) {
+        const key = JSON.stringify(ms.rig.pose);
+        if (key !== ms.lastPose && ms.group.visible) { ms.update(); ms.lastPose = key; }
+        ms.setActivation(player.glow(side, m));
+      }
+    }
+    panel.refresh();
+  }
   stepTween(now);
   controls.update();
   updateHover();

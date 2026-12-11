@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Human Skeleton Viewer</title>
+  <title>3D Human Muscle Viewer</title>
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E">
   <script type="importmap">
@@ -19,7 +19,7 @@
   <div id="viewport"></div>
 
   <header id="toolbar">
-    <h1>Human skeleton</h1>
+    <h1>Human anatomy</h1>
     <nav aria-label="Camera views">
       <button data-view="front">Front</button>
       <button data-view="back">Back</button>
@@ -30,6 +30,45 @@
     </nav>
     <label class="toggle"><input type="checkbox" id="show-pivots"> Show joint pivots</label>
   </header>
+
+  <aside id="muscle-panel" aria-label="Muscles">
+    <h2>Muscles</h2>
+    <div id="muscle-list"></div>
+    <section id="muscle-controls" hidden>
+      <h3 id="mc-name"></h3>
+      <div class="field">
+        <span class="field-label">Fire</span>
+        <div id="mc-sides" class="segmented" role="group" aria-label="Side to fire">
+          <button data-side="both" aria-pressed="false">Both</button>
+          <button data-side="left" aria-pressed="false">Left</button>
+          <button data-side="right" aria-pressed="true">Right</button>
+        </div>
+      </div>
+      <label class="field">
+        <span class="field-label">Action</span>
+        <select id="mc-action"></select>
+      </label>
+      <div class="field buttons">
+        <button id="mc-activate" class="primary">Activate</button>
+        <button id="mc-focus" class="secondary">Focus</button>
+        <button id="mc-reset" class="secondary">Reset pose</button>
+      </div>
+      <label class="field">
+        <span class="field-label">Motion</span>
+        <input id="mc-scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub through the motion">
+      </label>
+      <label class="field">
+        <span class="field-label">Speed</span>
+        <select id="mc-speed">
+          <option value="0.5">Slow (0.5×)</option>
+          <option value="1" selected>Normal</option>
+          <option value="2">Fast (2×)</option>
+        </select>
+      </label>
+      <p id="mc-readout"></p>
+      <p class="legend"><span class="dot origin"></span> Origin <span class="dot insertion"></span> Insertion</p>
+    </section>
+  </aside>
 
   <aside id="info" hidden>
     <button id="info-close" aria-label="Clear selection">×</button>
@@ -46,10 +85,10 @@
   <div id="status">Loading skeleton…</div>
 
   <footer id="credit">
-    Bone meshes: <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a>
+    Bone and muscle meshes: <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a>
     (CC BY-SA 4.0), derived from <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D</a>
     © The Database Center for Life Science (CC BY-SA 2.1 JP). Simplified and reorganised for this viewer.
-    · Left drag: rotate · Right drag: pan · Wheel: zoom · Click a bone to name it
+    · Left drag: rotate · Right drag: pan · Wheel: zoom · Click a bone to name it, or a muscle to select it
   </footer>
 
   <script type="module" src="js/main.js"></script>

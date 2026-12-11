@@ -1,0 +1,289 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+// Coordinate system of the model (see README):
+//   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
+//   The person's left side is +X, their right side is -X.
+
+const container = document.getElementById('viewport');
+const statusEl = document.getElementById('status');
+const hoverEl = document.getElementById('hover-label');
+const info = {
+  panel: document.getElementById('info'),
+  name: document.getElementById('info-name'),
+  region: document.getElementById('info-region'),
+  kind: document.getElementById('info-kind'),
+  parent: document.getElementById('info-parent'),
+  pivot: document.getElementById('info-pivot'),
+};
+
+// ---------- renderer, scene, camera ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x15181d);
+
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.01, 50);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3530, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.0);
+key.position.set(1.5, 3, 2.5);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd4ff, 0.8);
+rim.position.set(-2, 1.5, -2.5);
+scene.add(rim);
+
+const grid = new THREE.GridHelper(2, 20, 0x333a44, 0x262b33);
+scene.add(grid);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.1;
+controls.screenSpacePanning = true;
+controls.minDistance = 0.15;
+controls.maxDistance = 8;
+
+// ---------- materials ----------
+const materials = {
+  bone: new THREE.MeshStandardMaterial({ color: 0xe9dfc8, roughness: 0.65, metalness: 0.0 }),
+  cartilage: new THREE.MeshStandardMaterial({ color: 0x9fc3d6, roughness: 0.5, metalness: 0.0 }),
+  hover: new THREE.MeshStandardMaterial({ color: 0xf3e6c4, emissive: 0x3a2a10, roughness: 0.6 }),
+  selected: new THREE.MeshStandardMaterial({ color: 0xe0a458, emissive: 0x4a2a00, roughness: 0.5 }),
+};
+
+// ---------- state ----------
+const bones = new Map();        // id -> Object3D (every named node, meshes and groups)
+const pickable = [];            // meshes that can be clicked
+let skeletonRoot = null;
+let selected = null;
+let hovered = null;
+let homeView = null;
+const pivotMarkers = [];
+
+// ---------- load model ----------
+const draco = new DRACOLoader().setDecoderPath('./vendor/three/draco/');
+const loader = new GLTFLoader().setDRACOLoader(draco);
+
+loader.load(
+  './models/skeleton.glb',
+  (gltf) => {
+    skeletonRoot = gltf.scene.getObjectByName('Skeleton') || gltf.scene;
+    scene.add(gltf.scene);
+
+    gltf.scene.traverse((obj) => {
+      const data = obj.userData || {};
+      if (!data.id) return;
+      bones.set(data.id, obj);
+      if (obj.isMesh) {
+        obj.material = data.kind === 'cartilage' ? materials.cartilage : materials.bone;
+        obj.userData.baseMaterial = obj.material;
+        pickable.push(obj);
+      }
+      // A small marker at each node's origin = the joint pivot used for future animation.
+      const marker = new THREE.Mesh(pivotGeometry, pivotMaterial);
+      marker.visible = false;
+      marker.renderOrder = 10;
+      marker.raycast = () => {};
+      obj.add(marker);
+      pivotMarkers.push(marker);
+    });
+
+    frameHome();
+    setView('front', false);
+    statusEl.hidden = true;
+
+    // Handy for animating later from the console or another script:
+    //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null) };
+  },
+  (event) => {
+    if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
+  },
+  (error) => {
+    console.error(error);
+    statusEl.textContent = 'Could not load the skeleton model. See the browser console for details.';
+  }
+);
+
+const pivotGeometry = new THREE.SphereGeometry(0.004, 12, 8);
+const pivotMaterial = new THREE.MeshBasicMaterial({ color: 0xff4d6d, depthTest: false, transparent: true, opacity: 0.9 });
+
+// ---------- camera views ----------
+function frameHome() {
+  const box = new THREE.Box3().setFromObject(skeletonRoot);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const fitHeight = (size.y / 2) / Math.tan(fov / 2);
+  const fitWidth = (Math.max(size.x, size.z) / 2) / Math.tan(fov / 2) / camera.aspect;
+  homeView = { center, distance: Math.max(fitHeight, fitWidth) * 1.12 };
+}
+
+const VIEW_DIRS = {
+  front: new THREE.Vector3(0, 0, 1),   // looking at the face
+  back: new THREE.Vector3(0, 0, -1),
+  left: new THREE.Vector3(1, 0, 0),    // the person's left side
+  right: new THREE.Vector3(-1, 0, 0),  // the person's right side
+  top: new THREE.Vector3(0, 1, 0.0001).normalize(),
+  reset: new THREE.Vector3(0.55, 0.12, 1).normalize(),
+};
+
+let tween = null;
+function setView(name, animate = true) {
+  if (!homeView) return;
+  const dir = VIEW_DIRS[name];
+  if (!dir) return;
+  const target = homeView.center.clone();
+  let distance = homeView.distance;
+  if (name === 'top') distance *= 0.55; // top view only needs to fit the shoulders
+  const position = target.clone().addScaledVector(dir, distance);
+  if (!animate) {
+    camera.position.copy(position);
+    controls.target.copy(target);
+    controls.update();
+    return;
+  }
+  tween = {
+    t0: performance.now(),
+    duration: 650,
+    fromPos: camera.position.clone(),
+    fromTarget: controls.target.clone(),
+    toPos: position,
+    toTarget: target,
+  };
+}
+
+function stepTween(now) {
+  if (!tween) return;
+  const k = Math.min(1, (now - tween.t0) / tween.duration);
+  const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  // Interpolate around the target so the camera orbits instead of cutting through the body.
+  const target = tween.fromTarget.clone().lerp(tween.toTarget, e);
+  const fromOff = tween.fromPos.clone().sub(tween.fromTarget);
+  const toOff = tween.toPos.clone().sub(tween.toTarget);
+  const r = THREE.MathUtils.lerp(fromOff.length(), toOff.length(), e);
+  const fromDir = fromOff.normalize();
+  const toDir = toOff.normalize();
+  let dir;
+  if (fromDir.dot(toDir) < -0.999) {
+    // Opposite directions: swing round through the side.
+    const side = new THREE.Vector3(0, 1, 0).cross(fromDir).normalize();
+    if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().crossVectors(fromDir, side).normalize(), Math.PI * e);
+    dir = fromDir.clone().applyQuaternion(q);
+  } else {
+    const q = new THREE.Quaternion().setFromUnitVectors(fromDir, toDir);
+    dir = fromDir.clone().applyQuaternion(new THREE.Quaternion().slerp(q, e));
+  }
+  camera.position.copy(target).addScaledVector(dir, r);
+  controls.target.copy(target);
+  if (k >= 1) tween = null;
+}
+
+document.querySelectorAll('[data-view]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.view === 'reset') select(null);
+    setView(btn.dataset.view);
+  });
+});
+controls.addEventListener('start', () => { tween = null; });
+
+document.getElementById('show-pivots').addEventListener('change', (e) => {
+  pivotMarkers.forEach((m) => { m.visible = e.target.checked; });
+});
+
+// ---------- picking ----------
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+function pick(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObjects(pickable, false)[0];
+  return hit ? hit.object : null;
+}
+
+function applyMaterial(obj) {
+  if (!obj) return;
+  obj.material = obj === selected ? materials.selected : obj === hovered ? materials.hover : obj.userData.baseMaterial;
+}
+
+function select(obj) {
+  const prev = selected;
+  selected = obj;
+  applyMaterial(prev);
+  applyMaterial(obj);
+  if (!obj) {
+    info.panel.hidden = true;
+    return;
+  }
+  const d = obj.userData;
+  const parentObj = d.parent_id ? bones.get(d.parent_id) : null;
+  info.name.textContent = d.label;
+  info.region.textContent = d.region;
+  info.kind.textContent = d.kind === 'cartilage' ? 'Cartilage' : 'Bone';
+  info.parent.textContent = parentObj ? parentObj.userData.label : '— (root of the skeleton)';
+  info.pivot.textContent = d.pivot_method;
+  info.panel.hidden = false;
+}
+document.getElementById('info-close').addEventListener('click', () => select(null));
+
+let down = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, button: e.button }; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || down.button !== 0) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+  down = null;
+  if (moved > 4) return; // that was a rotate, not a click
+  select(pick(e.clientX, e.clientY));
+});
+
+let hoverQueued = null;
+renderer.domElement.addEventListener('pointermove', (e) => {
+  hoverQueued = { x: e.clientX, y: e.clientY, dragging: e.buttons !== 0 };
+});
+renderer.domElement.addEventListener('pointerleave', () => { hoverQueued = { leave: true }; });
+
+function updateHover() {
+  if (!hoverQueued) return;
+  const q = hoverQueued;
+  hoverQueued = null;
+  const obj = q.leave || q.dragging ? null : pick(q.x, q.y);
+  if (obj !== hovered) {
+    const prev = hovered;
+    hovered = obj;
+    applyMaterial(prev);
+    applyMaterial(obj);
+  }
+  if (obj) {
+    hoverEl.textContent = obj.userData.label;
+    hoverEl.style.left = `${q.x}px`;
+    hoverEl.style.top = `${q.y}px`;
+    hoverEl.hidden = false;
+    renderer.domElement.style.cursor = 'pointer';
+  } else {
+    hoverEl.hidden = true;
+    renderer.domElement.style.cursor = '';
+  }
+}
+
+// ---------- loop ----------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (skeletonRoot) frameHome();
+});
+
+renderer.setAnimationLoop((now) => {
+  stepTween(now);
+  controls.update();
+  updateHover();
+  renderer.render(scene, camera);
+});

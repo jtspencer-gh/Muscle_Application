@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D Human Skeleton Viewer</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <header id="toolbar">
+    <h1>Human skeleton</h1>
+    <nav aria-label="Camera views">
+      <button data-view="front">Front</button>
+      <button data-view="back">Back</button>
+      <button data-view="left">Left</button>
+      <button data-view="right">Right</button>
+      <button data-view="top">Top</button>
+      <button data-view="reset" class="secondary">Reset view</button>
+    </nav>
+    <label class="toggle"><input type="checkbox" id="show-pivots"> Show joint pivots</label>
+  </header>
+
+  <aside id="info" hidden>
+    <button id="info-close" aria-label="Clear selection">×</button>
+    <h2 id="info-name"></h2>
+    <dl>
+      <dt>Region</dt><dd id="info-region"></dd>
+      <dt>Type</dt><dd id="info-kind"></dd>
+      <dt>Attached to</dt><dd id="info-parent"></dd>
+      <dt>Pivot</dt><dd id="info-pivot"></dd>
+    </dl>
+  </aside>
+
+  <div id="hover-label" hidden></div>
+  <div id="status">Loading skeleton…</div>
+
+  <footer id="credit">
+    Bone meshes: <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a>
+    (CC BY-SA 4.0), derived from <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D</a>
+    © The Database Center for Life Science (CC BY-SA 2.1 JP). Simplified and reorganised for this viewer.
+    · Left drag: rotate · Right drag: pan · Wheel: zoom · Click a bone to name it
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

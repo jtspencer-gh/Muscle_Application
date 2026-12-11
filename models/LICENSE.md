@@ -44,6 +44,12 @@ The muscle files were made by `tools/build_muscles.py`:
   subscapularis and teres major were baked into world space, mirrored from the right side for the
   left, and simplified (edge collapse; the deltoid to about a third of its points, the others to
   half) once their fibre maps were computed.
+- The pectoralis major (three parts, merged into one surface), pectoralis minor, subclavius and
+  serratus anterior were baked into world space, mirrored from the right side for the left, and
+  simplified (edge collapse; the pectoralis major to a quarter of its points, the serratus anterior
+  to under a third, the others to half) once their fibre maps were computed. The serratus
+  anterior's origin uses the left side's attachment patches, mirrored, because the right side's are
+  incomplete in the source.
 - Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
   and the contact shapes for the rib cage and scapula were computed from the geometry. They are
   estimates, not part of the source data.

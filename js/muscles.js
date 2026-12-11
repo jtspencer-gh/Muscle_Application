@@ -84,6 +84,26 @@ export const MUSCLE_ACTIONS = {
     { id: 'shoulder_extension', label: 'Shoulder extension', start: { shoulder: 100, upRot: 22, elev: 6 }, end: { shoulder: 0 } },
     { id: 'shoulder_adduction', label: 'Shoulder adduction', start: { abd: 90, upRot: 25, elev: 6 }, end: { abd: 0 } },
   ],
+  // The chest. The pectoralis major's clavicular fibres flex the shoulder, its sternal and
+  // abdominal fibres bring a raised arm down; the whole muscle does the rest.
+  pectoralis_major: [
+    { id: 'shoulder_flexion', label: 'Shoulder flexion', work: { clavicular: 1 }, start: {}, end: { shoulder: 90, upRot: 15 } },
+    { id: 'shoulder_extension', label: 'Shoulder extension', work: { sternal: 1, abdominal: 1 }, start: { shoulder: 100, upRot: 22, elev: 6 }, end: { shoulder: 0 } },
+    { id: 'horizontal_adduction', label: 'Shoulder horizontal adduction', work: { clavicular: 1, sternal: 1, abdominal: 1 }, start: { abd: 90, hAbd: 20, upRot: 25, elev: 6 }, end: { abd: 90, hAbd: -40, upRot: 25, elev: 6 } },
+    { id: 'internal_rotation', label: 'Shoulder internal rotation', work: { clavicular: 1, sternal: 1, abdominal: 1 }, start: { elbow: 90, rot: -45 }, end: { elbow: 90, rot: 60 } },
+    { id: 'shoulder_adduction', label: 'Shoulder adduction', work: { clavicular: 1, sternal: 1, abdominal: 1 }, start: { abd: 90, upRot: 25, elev: 6 }, end: { abd: 0 } },
+  ],
+  pectoralis_minor: [
+    { id: 'protraction', label: 'Scapular protraction', start: { retr: 12 }, end: { retr: -12 } },
+    { id: 'depression', label: 'Scapular depression', start: { elev: 14 }, end: { elev: -6 } },
+  ],
+  subclavius: [
+    { id: 'clavicle_depression', label: 'Clavicle depression', start: { elev: 14 }, end: { elev: -6 } },
+  ],
+  serratus_anterior: [
+    { id: 'protraction', label: 'Scapular protraction', start: { retr: 12 }, end: { retr: -12 } },
+    { id: 'upward_rotation', label: 'Upward rotation', start: { abd: 60 }, end: { abd: 60, upRot: 32, elev: 8 } },
+  ],
   // The deep muscles that hang the scapula from the spine. Only each muscle's primary action.
   levator_scapulae: [
     { id: 'elevation', label: 'Scapular elevation', start: {}, end: { elev: 22 } },
@@ -1273,6 +1293,13 @@ class SheetPart {
       sE = sF - (sF - sMin) * taut0;
       const PA = this.restPoint(st, sE, new THREE.Vector3());
       const tA = this.restTangent(st, sE, new THREE.Vector3());
+      // fibres that arise from the clavicle (the pectoralis major's clavicular fibres) are carried
+      // with it: their part on the bone and where they leave it
+      const cw = !isRest && this.def.strand_clavicle ? this.def.strand_clavicle[k] : 0;
+      if (cw > 1e-3) {
+        PA.lerp(PA.clone().applyMatrix4(ctx.clavM), cw);
+        tA.lerp(tA.clone().transformDirection(ctx.clavM), cw).normalize();
+      }
       const n0 = new THREE.Vector3(0, 1, 0).addScaledVector(tA, -tA.y).normalize();
       const tE = this.restTangent(st, L, new THREE.Vector3()).transformDirection(M);
       const chord = PA.distanceTo(end);
@@ -1359,8 +1386,10 @@ class SheetPart {
     path.length = 0; arc.length = 0;
     const pushed = st.pushed || (st.pushed = []);
     pushed.length = 0;
+    const cwF = !isRest && this.def.moves_with === 'humerus' && this.def.strand_clavicle ? this.def.strand_clavicle[k] : 0;
     for (let j = 0; j < nFixed; j++) {
       const f = st.fixedBuf[j].copy(C0[j]);
+      if (cwF > 1e-3) f.lerp(C0[j].clone().applyMatrix4(ctx.clavM), cwF);
       path.push(f);
       pushed.push(0);
     }
@@ -1640,9 +1669,15 @@ class SheetPart {
         this.armWv[i] = w[c] * (1 - fk) * (1 - fj) + w[c + 1] * (1 - fk) * fj + w[c + J] * fk * (1 - fj) + w[c + J + 1] * fk * fj;
       }
     }
+    // Most of these muscles ride on the scapula and are worked out in its rest frame; one that
+    // arises from the trunk (the pectoralis major) is worked out in the body's frame instead, with
+    // the humerus wherever the girdle and the shoulder joint have taken it.
+    const trunk = this.def.arm_frame === 'trunk';
+    const Hm = trunk ? (this.armHm || (this.armHm = new THREE.Matrix4())).multiplyMatrices(ctx.scapM, rig.H1) : rig.H1;
+    if (trunk) this.armQ0 = (this.armQ0 || new THREE.Quaternion()).setFromRotationMatrix(Hm);
     const W = this.armW, c = rig.gh;
     const qN = this.armQ || (this.armQ = Array.from({ length: K * J }, () => new THREE.Quaternion()));
-    const qH = rig.shoulderQ, I = new THREE.Quaternion(), S = new THREE.Quaternion(), R1 = new THREE.Quaternion();
+    const qH = trunk ? this.armQ0 : rig.shoulderQ, I = new THREE.Quaternion(), S = new THREE.Quaternion(), R1 = new THREE.Quaternion();
     const qa = new THREE.Quaternion(), sig = this.armSig || (this.armSig = new Float32Array(K));
     const ax = new THREE.Vector3(), b0 = new THREE.Vector3(), b1 = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3();
     const chord = this.def.arm_path === 'chord';
@@ -1687,7 +1722,19 @@ class SheetPart {
           // a long muscle far from the joint runs taut from its origin to where its insertion is
           // now: its line is the straight blend of the two, its cross-section turns with the arm
           qN[i].slerpQuaternions(I, qH, w);
-          G[i].copy(st.C0[j]).applyMatrix4(rig.H1).sub(st.C0[j]).multiplyScalar(w).add(st.C0[j]);
+          G[i].copy(st.C0[j]).applyMatrix4(Hm).sub(st.C0[j]).multiplyScalar(w).add(st.C0[j]);
+          if (trunk) {
+            // fibres that arise from the clavicle are carried with it toward their origin
+            const cw = this.def.strand_clavicle ? this.def.strand_clavicle[k] * (1 - w) : 0;
+            if (cw > 1e-3) G[i].add(p0.copy(st.C0[j]).applyMatrix4(ctx.clavM).sub(st.C0[j]).multiplyScalar(cw));
+            // and they pass over the rib cage, never through it
+            if (w > 0) {
+              const sd = this.armSd || (this.armSd = new Float32Array(K * J).fill(NaN));
+              if (Number.isNaN(sd[i])) sd[i] = Math.min(0.01, polytopeDistance(ctx.thorax, st.C0[j]));
+              const d = polytopeDistance(ctx.thorax, G[i], p1);
+              if (d < sd[i]) G[i].addScaledVector(p1, sd[i] - d);
+            }
+          }
         } else {
           qN[i].slerpQuaternions(I, qH, w).slerp(qa.slerpQuaternions(I, st.swing, w), sig[k]).slerp(qH, smooth(0.75, 1, w));
           G[i].subVectors(st.C0[j], c).applyQuaternion(qN[i]).add(c);
@@ -1730,7 +1777,7 @@ class SheetPart {
       }
       pos[3 * i] = p.x; pos[3 * i + 1] = p.y; pos[3 * i + 2] = p.z;
     }
-    this.restOnBones(rig, ctx.scapM);
+    this.restOnBones(rig, ctx.scapM, ctx);
     this.position.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
@@ -1740,14 +1787,18 @@ class SheetPart {
   // clavicle, the head and tubercles of the humerus): each point keeps the clearance it had from
   // them at rest (up to 1.5 mm), and the push spreads over the points around, so the muscle eases
   // over a bone in one smooth swell instead of letting it poke through.
-  restOnBones(rig, scapM) {
-    const nV = this.vt.length, pos = this.position.array;
+  restOnBones(rig, scapM, ctx) {
+    const nV = this.vt.length, pos = this.position.array, trunk = this.def.arm_frame === 'trunk';
+    this.ctxM = ctx;
     if (!this.bodies) {
       const I = new THREE.Matrix4();
-      this.bodies = [
-        { S: boneSurface(rig, 'scap', rig.scapula, 'Scapula', new THREE.Matrix4().copy(scapM).invert()), M: () => I, still: (w) => w < 0.005 },
-        { S: boneSurface(rig, 'clav', rig.clavicle, 'Clavicle', new THREE.Matrix4().copy(rig.clavicleMatrix()).invert()), M: () => I, still: (w) => w < 0.005 },
-        { S: boneSurface(rig, 'hum', rig.humerus, 'Humerus', new THREE.Matrix4().copy(scapM).multiply(rig.H1).invert()), M: () => rig.H1, still: (w) => w > 0.995 },
+      const scapS = boneSurface(rig, 'scap', rig.scapula, 'Scapula', new THREE.Matrix4().copy(scapM).invert());
+      // a muscle that moves with the girdle (the serratus anterior) has only the scapula to keep
+      // out of, and it is worked out in the body's frame
+      this.bodies = this.def.moves_with === 'girdle' ? [{ S: scapS, M: () => this.ctxM.scapM, still: () => false }] : [
+        { S: scapS, M: () => (trunk ? this.ctxM.scapM : I), still: (w) => w < 0.005 },
+        { S: boneSurface(rig, 'clav', rig.clavicle, 'Clavicle', new THREE.Matrix4().copy(rig.clavicleMatrix()).invert()), M: () => (trunk ? this.ctxM.clavM : I), still: (w) => w < 0.005 && !trunk },
+        { S: boneSurface(rig, 'hum', rig.humerus, 'Humerus', new THREE.Matrix4().copy(scapM).multiply(rig.H1).invert()), M: () => (trunk ? this.armHm : rig.H1), still: (w) => w > 0.995 },
       ];
       const x = new THREE.Vector3(), R0 = this.rest;
       for (const b of this.bodies) {
@@ -1782,8 +1833,7 @@ class SheetPart {
       for (let i = 0; i < nV; i++) {
         // points that stay with a bone (the origin on the girdle, the insertion on the humerus)
         // can't run into it
-        const w = this.armWv[i];
-        if (b.still(w)) continue;
+        if (b.still(this.armWv ? this.armWv[i] : 0)) continue;
         x.set(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]).applyMatrix4(inv);
         side[0] = b.n0[3 * i]; side[1] = b.n0[3 * i + 1]; side[2] = b.n0[3 * i + 2];
         const j = b.S.nearest(x, side);
@@ -1857,6 +1907,7 @@ class SheetPart {
     // The scapula glides under the latissimus: its deep surface rests on the bone (softly, over a
     // few millimetres) instead of letting the inferior angle poke through.
     if (this.def.moves_with === 'humerus') this.restOnScapula(ctx);
+    if (this.def.scapula_contact) this.restOnBones(ctx.rig, ctx.scapM, ctx);
     this.position.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
@@ -2126,12 +2177,12 @@ class SheetSide {
   update(isRest = false) {
     const rig = this.rig;
     const scapM = rig.girdleMatrix();
-    const ctx = { rig, scapM, thorax: this.thorax };
     const clavM = rig.clavicleMatrix();
+    const ctx = { rig, scapM, clavM, thorax: this.thorax };
     const M = { humerus: scapM.clone().multiply(rig.H1), arm: rig.H1, scapula: scapM, clavicle: clavM, girdle: { scapula: scapM, clavicle: clavM } };
     // muscles from the shoulder girdle to the arm ride on the scapula, like the arm muscles: they
     // are worked out in its rest frame, with only the shoulder joint's turn
-    if (this.parts.every((p) => p.def.moves_with === 'arm')) {
+    if (this.parts.every((p) => p.def.moves_with === 'arm' && p.def.arm_frame !== 'trunk')) {
       this.group.matrixAutoUpdate = false;
       this.group.matrix.copy(isRest ? new THREE.Matrix4() : scapM);
       this.group.matrixWorldNeedsUpdate = true;

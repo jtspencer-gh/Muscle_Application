@@ -199,6 +199,10 @@ export function createMusclePanel({ lib, player, flyTo }) {
       teres_minor: [rot],
       subscapularis: [rot],
       teres_major: [sh, `Abduction ${d(p.abd)}`, rot],
+      pectoralis_major: [sh, `Abduction ${d(p.abd)}`, hab, rot],
+      pectoralis_minor: [gir, rt],
+      subclavius: [gir],
+      serratus_anterior: [rt, `Upward rotation ${d(p.upRot)}`],
     }[current.id] || [sh, `Elbow flexion ${d(p.elbow)}`];
     const txt = `${parts.join(' · ')} · ${current.kind === 'sheet' ? 'Fibre' : 'Belly'} length ${len} % of rest`;
     if (el.readout.textContent !== txt) el.readout.textContent = txt;

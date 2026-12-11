@@ -311,7 +311,11 @@ def sheet_part(P, s):
         V, F = merged_mesh([o.replace('{s}', s) for o in P['objs']], keep=P.get('merge_keep', 0.18))
     else:
         V, F = mesh(P['obj'].replace('{s}', s), P.get('subsurf', 0))
-    dO, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['origin_bones']])).query(V)
+    if P.get('origin_from_side', s) != s:
+        # this side's patches are incomplete: the other side's, mirrored
+        dO, _ = cKDTree(mirror(bone_points([b.replace('{s}', P['origin_from_side']) for b in P['origin_bones']]))).query(V)
+    else:
+        dO, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['origin_bones']])).query(V)
     dI, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['insertion_bones']])).query(V)
     isO = (dO < P.get('origin_gap', 0.003)) | (V[:, 0] > -P.get('midline', 0.0015))
     isI = (dI < P.get('insertion_gap', 0.005)) & ~isO
@@ -484,6 +488,12 @@ def sheet_part(P, s):
         out['tendon'] = strand_tendon(P, S, out['t'], out['uh'])
     elif 'regions' in P:
         out.update(fibre_anatomy(P, s, V, t, uh, S, isI, G))
+    # strands that ride on the clavicle: the pectoralis major's clavicular fibres arise from it,
+    # the subclavius inserts on it
+    if 'clavicle_region' in P:
+        out['clav'] = np.asarray(out['region'])[:, P['region_names'].index(P['clavicle_region'])]
+    if P.get('on_clavicle'):
+        out['clav'] = np.ones(K)
     if P.get('tendon_from_pieces'):
         # Merged into one surface, the fibre coordinates come out a little differently from those
         # of Z-Anatomy's own pieces, and with them where the tendons are. Keep the tendons where
@@ -739,6 +749,50 @@ SHEETS = [
          parts=[dict(id='main', label='Rhomboid major', obj='Rhomboid major muscle.{s}', K=12, J=40, moves_with='girdle',
                      origin_bones=TV[1:5], insertion_bones=['Scapula.{s}'],
                      prox_tendon_m=(0.01, 0.01), fixed_m=0.01, fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
+    # The chest: the pectoralis major from the clavicle, sternum and costal cartilages to the
+    # humerus (it runs taut, like the teres major, but from the trunk; its clavicular fibres
+    # follow the clavicle), and the
+    # pectoralis minor, subclavius and serratus anterior from the ribs to the shoulder girdle
+    # (built like the rhomboids).
+    dict(id='pectoralis_major', label='Pectoralis major', region='Trunk', group='Chest', outward='anterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Pectoralis major', K=20, J=48, moves_with='arm',
+                     objs=['Clavicular head of pectoralis major muscle.{s}', 'Sternocostal head of pectoralis major muscle.{s}',
+                           '(Abdominal part of pectoralis major muscle).{s}'], merge_keep=0.15,
+                     regions=['Clavicular head of pectoralis major muscle.{s}', 'Sternocostal head of pectoralis major muscle.{s}',
+                              '(Abdominal part of pectoralis major muscle).{s}'],
+                     region_names=['clavicular', 'sternal', 'abdominal'], region_by_origin=True, clavicle_region='clavicular',
+                     # the fibres from the top of the origin (the clavicle) insert lowest on the humerus
+                     insertion_start_dir=(0, -1, 0), edge_strands=True,
+                     origin_bones=['Pectoralis major muscle.o{s}', 'Sternocostal head of pectoralis major muscle.e{s}',
+                                   'Sternocostal head of pectoralis major muscle.e1{s}', 'Sternocostal head of pectoralis major muscle.e2{s}',
+                                   '(Abdominal part of pectoralis major muscle).o{s}'],
+                     insertion_bones=['Pectoralis major muscle.e{s}'], origin_gap=0.004, insertion_gap=0.006, midline=-1,
+                     free_m=0.1, prox_tendon_m=(0.006, 0.006), dist_tendon_m=0.025, arm_path='chord', arm_frame='trunk',
+                     fill_fibre_coords=True, strand_reach_m=0.04, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.25)]),
+    dict(id='pectoralis_minor', label='Pectoralis minor', region='Trunk', group='Chest', outward='anterior',
+         insertion_bone='Scapula',
+         parts=[dict(id='main', label='Pectoralis minor', obj='Pectoralis minor muscle.{s}', K=8, J=40, moves_with='girdle',
+                     origin_bones=['Pectoralis minor muscle.e{s}', 'Pectoralis minor muscle.e1{s}', 'Pectoralis minor muscle.e2{s}'],
+                     insertion_bones=['Pectoralis minor muscle.o{s}'], origin_gap=0.004, insertion_gap=0.005, midline=-1,
+                     prox_tendon_m=(0.008, 0.008), fixed_m=0.01, dist_tendon_m=0.015,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
+    dict(id='subclavius', label='Subclavius', region='Trunk', group='Chest', outward='anterior',
+         insertion_bone='Clavicle',
+         parts=[dict(id='main', label='Subclavius', obj='Subclavius muscle.{s}', K=6, J=32, moves_with='girdle',
+                     origin_bones=['First rib.{s}', 'Costal cartilage of first rib.{s}'],
+                     insertion_bones=['Subclavius muscle.o{s}'], origin_gap=0.004, insertion_gap=0.004, midline=-1,
+                     on_clavicle=True, prox_tendon_m=(0.012, 0.012), fixed_m=0.005,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
+    # Its slips arise from the first eight or nine ribs; Z-Anatomy's patches for them are
+    # incomplete on the right, so the left side's are mirrored.
+    dict(id='serratus_anterior', label='Serratus anterior', region='Trunk', group='Chest', outward='lateral',
+         insertion_bone='Scapula',
+         parts=[dict(id='main', label='Serratus anterior', obj='Serratus anterior muscle.{s}', K=16, J=48, moves_with='girdle',
+                     origin_bones=['Serratus anterior muscle.e{s}'] + ['Serratus anterior muscle.e%d{s}' % i for i in range(1, 9)], origin_from_side='l',
+                     insertion_bones=['Serratus anterior muscle.o{s}'], origin_gap=0.004, insertion_gap=0.005,
+                     midline=-1, prox_tendon_m=(0.006, 0.006), fixed_m=0.01, scapula_contact=True,
+                     fill_fibre_coords=True, strand_reach_m=0.04, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.3)]),
 ]
 
 
@@ -864,12 +918,13 @@ for M in SHEETS:
                 'positions': put(V, np.float32), 'indices': put(F, np.uint16 if len(V) < 65536 else np.uint32),
                 'fibre_t': put(r['t'], np.float32), 'fibre_u': put(r['uh'], np.float32),
                 'strands': put(S, np.float32), 'K': P['K'], 'J': P['J'],
-                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names', 'head_wrap_m', 'arm_path') if k in P},
+                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names', 'head_wrap_m', 'arm_path', 'arm_frame', 'scapula_contact') if k in P},
                 **({'tendon': put(r['tendon'], np.float32)} if 'tendon' in r else {}),
                 **({'strand_a': np.round(r['strand_a'], 5).tolist(),
                     'strand_b': np.round(r['strand_b'], 5).tolist(),
                     'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'strand_a' in r else {}),
                 **({'strand_region': np.round(r['region'], 3).tolist()} if 'region' in r else {}),
+                **({'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'clav' in r and 'strand_a' not in r else {}),
             })
         sides[s] = {'parts': out_parts, 'attachments': [],
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}

@@ -209,6 +209,198 @@ MUSCLES = [
          ]),
 ]
 
+# ---------------------------------------------------------------- flat muscles (sheets)
+from scipy.sparse.linalg import spsolve
+
+
+def laplace(V, E, fixed_idx, fixed_val):
+    """Harmonic field on the mesh (edges E, weights 1/length) with the given vertices held fixed."""
+    w = 1.0 / np.maximum(np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), 5e-4)
+    n = len(V)
+    W = coo_matrix((w, (E[:, 0], E[:, 1])), shape=(n, n)).tocsr()
+    W = W.maximum(W.T)
+    L = (coo_matrix((np.asarray(W.sum(1)).ravel(), (np.arange(n), np.arange(n))), shape=(n, n)) - W).tocsr()
+    x = np.zeros(n)
+    x[fixed_idx] = fixed_val
+    free = np.setdiff1d(np.arange(n), fixed_idx)
+    rhs = -L[free][:, fixed_idx] @ x[fixed_idx]
+    x[free] = spsolve(L[free][:, free].tocsc(), rhs)
+    return x
+
+
+def bone_points(names):
+    P = []
+    for n in names:
+        if n in O and O[n].type == 'MESH':
+            P.append(mesh(n)[0])
+    return np.vstack(P)
+
+
+def line_param(P, k=10):
+    """Position of each point along the curve-like cloud P, 0 to 1, from one end to the other
+    (geodesic over a nearest-neighbour graph; the start is the point farthest from any other)."""
+    k = min(k, len(P) - 1)
+    dd, nn = cKDTree(P).query(P, k=k + 1)
+    G = coo_matrix((dd[:, 1:].ravel(), (np.repeat(np.arange(len(P)), k), nn[:, 1:].ravel())), shape=(len(P),) * 2).tocsr()
+    G = G.maximum(G.T)
+
+    def dist(i):
+        g = dijkstra(G, indices=i)
+        bad = ~np.isfinite(g)
+        if bad.any():                                  # pieces of the cloud that the graph does not join
+            ok = np.flatnonzero(~bad)
+            d2, j = cKDTree(P[ok]).query(P[bad])
+            g[bad] = g[ok][j] + d2
+        return g
+    a = int(np.argmax(dist(int(np.argmax(P[:, 1])))))
+    g = dist(a)
+    return (g - g.min()) / (g.max() - g.min())
+
+
+def sheet_part(P, s):
+    """Fibre coordinates for a flat muscle: t (origin 0 to insertion 1) and u (across the fibres),
+    and the mid-surface 'strands' along which the muscle deforms."""
+    V, F = mesh(P['obj'].replace('{s}', s), P.get('subsurf', 0))
+    dO, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['origin_bones']])).query(V)
+    dI, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['insertion_bones']])).query(V)
+    isO = (dO < P.get('origin_gap', 0.003)) | (V[:, 0] > -P.get('midline', 0.0015))
+    isI = (dI < P.get('insertion_gap', 0.005)) & ~isO
+    # The mesh can come in pieces that meet along seams (the latissimus has three): join
+    # vertices of different pieces that touch, so the fields run across the seams.
+    from scipy.sparse.csgraph import connected_components
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    _, lab = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V),) * 2), directed=False)
+    if lab.max() > 0:
+        pairs = np.array(sorted(cKDTree(V).query_pairs(0.0015)))
+        pairs = pairs[lab[pairs[:, 0]] != lab[pairs[:, 1]]]
+        E = np.vstack([E, pairs])
+        print('   %d pieces joined by %d seam links' % (lab.max() + 1, len(pairs)))
+    # keep the insertion set to its own end of the muscle (bones can touch the sheet elsewhere)
+    t0 = laplace(V, E, np.r_[np.flatnonzero(isO), np.flatnonzero(isI)], np.r_[np.zeros(isO.sum()), np.ones(isI.sum())])
+    isI &= t0 > 0.5
+    # drop stray specks of contact away from the main insertion
+    from scipy.sparse.csgraph import connected_components as cc_
+    ii = np.flatnonzero(isI)
+    pairs = np.array(sorted(cKDTree(V[ii]).query_pairs(0.005)))
+    if len(pairs):
+        _, lb = cc_(coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(ii),) * 2), directed=False)
+        big = np.bincount(lb)
+        keep = big[lb] >= 0.1 * big.max()
+        if (~keep).any():
+            print('   dropped %d stray insertion vertices' % (~keep).sum())
+        isI[ii[~keep]] = False
+    iO, iI = np.flatnonzero(isO), np.flatnonzero(isI)
+    t = laplace(V, E, np.r_[iO, iI], np.r_[np.zeros(len(iO)), np.ones(len(iI))])
+    # u along the origin line, then along the insertion line in the order the fibres arrive
+    uO = line_param(V[iO])
+    if V[iO][np.argmin(uO), 1] < V[iO][np.argmax(uO), 1]:
+        uO = 1 - uO                                   # u = 0 at the upper end of the origin
+    u1 = laplace(V, E, iO, uO)
+    rI = line_param(V[iI])
+    # Pair the two lines so the fibres do not cross: follow the fibre direction (steepest
+    # ascent of t) from points along the origin and see where on the insertion they arrive.
+    nb = [[] for _ in range(len(V))]
+    for a_, b_ in E:
+        nb[a_].append(b_); nb[b_].append(a_)
+    rpos = dict(zip(iI.tolist(), rI))
+    us, land = [], []
+    for x in np.linspace(0.05, 0.95, 10):
+        i = int(iO[np.argmin(np.abs(uO - x))])
+        for _ in range(5000):
+            if i in rpos: break
+            j = max(nb[i], key=lambda j: (t[j] - t[i]) / (np.linalg.norm(V[j] - V[i]) + 1e-9))
+            if t[j] <= t[i]: break
+            i = j
+        if i in rpos:
+            us.append(x); land.append(rpos[i])
+    c = np.corrcoef(us, land)[0, 1] if len(us) > 2 else 0
+    if abs(c) < 0.5:
+        # too few fibres arrived to tell: fall back on the harmonic field's order at the insertion
+        c = np.corrcoef(rI, u1[iI])[0, 1]
+        print('   fibre pairing from the harmonic field (%d traced fibres were not enough): %.2f' % (len(us), c))
+    else:
+        print('   fibre pairing from %d traced fibres: correlation %.2f' % (len(us), c))
+    if c < 0:
+        rI = 1 - rI
+    # Strands: K fibres, evenly spaced along the origin and along the insertion, each the
+    # shortest path over the muscle's surface between its two ends, moved to the mid-surface.
+    J, K = P.get('J', 48), P.get('K', 14)
+    uk = np.linspace(0, 1, K)
+
+    def ends(idx, par):
+        out = []
+        for x in uk:
+            w = np.exp(-((par - x) / (0.7 / K)) ** 2)
+            c = (w[:, None] * V[idx]).sum(0) / w.sum()
+            out.append(int(idx[np.argmin(np.linalg.norm(V[idx] - c, axis=1))]))
+        return out
+    a_idx, b_idx = ends(iO, uO), ends(iI, rI)
+    G = coo_matrix((np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), (E[:, 0], E[:, 1])), shape=(len(V),) * 2).tocsr()
+    G = G.maximum(G.T)
+    _, pred = dijkstra(G, indices=a_idx, return_predecessors=True)
+    tree = cKDTree(V)
+    S = np.zeros((K, J, 3))
+    for k in range(K):
+        path, i = [], b_idx[k]
+        while i >= 0:
+            path.append(i); i = pred[k, i]
+        C = V[path[::-1]]
+        C = np.array([V[tree.query_ball_point(c, 0.006)].mean(0) for c in C])   # mid-surface
+        for _ in range(10):
+            C[1:-1] = 0.25 * C[:-2] + 0.5 * C[1:-1] + 0.25 * C[2:]
+        sC = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
+        ss = np.linspace(0, sC[-1], J)
+        S[k] = np.c_[[np.interp(ss, sC, C[:, d]) for d in range(3)]].T
+    # fibre coordinates of every vertex: between its two nearest strands, and how far along them
+    dense = 200
+    Sd = np.zeros((K, dense, 3))
+    for k in range(K):
+        sk = np.r_[0, np.cumsum(np.linalg.norm(np.diff(S[k], axis=0), axis=1))]
+        ss = np.linspace(0, sk[-1], dense)
+        Sd[k] = np.c_[[np.interp(ss, sk, S[k][:, d]) for d in range(3)]].T
+    D = np.zeros((K, len(V))); Tt = np.zeros((K, len(V)))
+    for k in range(K):
+        d, j = cKDTree(Sd[k]).query(V)
+        D[k], Tt[k] = d, j / (dense - 1)
+    k0 = np.argmin(D, axis=0)
+    ar = np.arange(len(V))
+    up = np.minimum(k0 + 1, K - 1); dn = np.maximum(k0 - 1, 0)
+    k1 = np.where(D[up, ar] < D[dn, ar], up, dn)
+    k1 = np.where(k1 == k0, np.where(k0 == 0, 1, K - 2), k1)
+    da, db = D[k0, ar], D[k1, ar]
+    f = da / np.maximum(da + db, 1e-9)
+    uh = np.clip((k0 + (k1 - k0) * f) / (K - 1), 0, 1)
+    t = (1 - f) * Tt[k0, ar] + f * Tt[k1, ar]
+    return dict(V=V, F=F, t=t, uh=uh, S=S, isO=isO, isI=isI)
+
+
+# Flat muscles. Each part is a sheet of fibres from a broad origin on the trunk to an insertion
+# on a moving bone; the viewer deforms it along "strands" (fibre lines on its mid-surface).
+# Z-Anatomy names the trapezius parts the other way round from the fibre directions: its
+# "ascending part" mesh is the upper (descending) fibres and its "descending part" the lower.
+TV = ['Vertebra T%d' % i for i in range(1, 13)]
+LV = ['Vertebra L%d' % i for i in range(1, 6)]
+CV = ['Atlas (C1)', 'Axis (C2)'] + ['Vertebra C%d' % i for i in range(3, 8)]
+SHEETS = [
+    dict(id='latissimus_dorsi', label='Latissimus dorsi', region='Trunk', group='Back · superficial', outward='posterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Latissimus dorsi', obj='Latissimus dorsi muscle.{s}', K=14, J=48,
+                     origin_bones=TV[6:] + LV + ['Sacrum', 'Hip bone.{s}'], insertion_bones=['Humerus.{s}'], moves_with='humerus',
+                     # free of the chest wall over the last 13 cm (the posterior axillary fold)
+                     free_m=0.13, prox_tendon_m=(0.012, 0.06), dist_tendon_m=0.035)]),
+    dict(id='trapezius', label='Trapezius', region='Trunk', group='Back · superficial', outward='posterior',
+         insertion_bone='Scapula',
+         parts=[dict(id='upper', label='Upper fibres', obj='Ascending part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
+                     origin_bones=['Occipital bone'] + CV, insertion_bones=['Clavicle.{s}'], moves_with='clavicle',
+                     fixed_m=0.04, prox_tendon_m=(0.008, 0.008), dist_tendon_m=0.008),
+                dict(id='middle', label='Middle fibres', obj='Transverse part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
+                     origin_bones=CV[-1:] + TV[:3], insertion_bones=['Scapula.{s}'], moves_with='scapula',
+                     fixed_m=0.02, prox_tendon_m=(0.025, 0.02), dist_tendon_m=0.01),
+                dict(id='lower', label='Lower fibres', obj='Descending part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
+                     origin_bones=TV[3:], insertion_bones=['Scapula.{s}'], moves_with='scapula', carried_by_scapula=True,
+                     fixed_m=0.04, prox_tendon_m=(0.015, 0.015), dist_tendon_m=0.025)]),
+]
+
 
 def patch_mesh(spec, s):
     if isinstance(spec, dict):
@@ -281,13 +473,69 @@ for M in MUSCLES:
                       'positions': put(V, np.float32), 'indices': put(F, np.uint16)})
         sides[s] = {'parts': out_parts, 'attachments': marks,
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}
-    out_muscles.append({k: M[k] for k in ('id', 'label', 'region', 'group', 'outward', 'insertion_bone', 'wrap', 'contact')} | {'sides': sides})
+    out_muscles.append({k: M[k] for k in ('id', 'label', 'region', 'group', 'outward', 'insertion_bone', 'wrap', 'contact')} | {'kind': 'line', 'sides': sides})
+
+# shoulder girdle: joints and the bones' shapes for contact
+piv = lambda n: np.array(pivots[n]['pivot_yup_m'])
+SCAP, _ = mesh('Scapula.r')
+c = SCAP.mean(0); _, _, vt = np.linalg.svd(SCAP - c, full_matrices=False)
+scap_n = vt[2] * (1 if vt[2][2] < 0 else -1)            # normal of the scapular plane, pointing back
+def hull_planes(P, n=162):
+    """A convex polytope round the points: supporting planes in n even directions (n . x + d <= 0 inside)."""
+    k = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * k / n); th = np.pi * (1 + 5 ** 0.5) * k
+    D = np.c_[np.cos(th) * np.sin(phi), np.cos(phi), np.sin(th) * np.sin(phi)]
+    return np.round(np.c_[D, -(P @ D.T).max(0)], 6).tolist()
+girdle = {'r': dict(sc_point=piv('Clavicle.r'), ac_point=piv('Scapula.r'), scapula_normal=scap_n,
+                    inferior_angle=SCAP[np.argmin(SCAP[:, 1])])}
+girdle['l'] = dict(sc_point=piv('Clavicle.l'), ac_point=piv('Scapula.l'), scapula_normal=scap_n * np.array([-1, 1, 1]),
+                   inferior_angle=mirror(girdle['r']['inferior_angle']))
+# the scapula as overlapping spheres (the muscles that lie on it slide over them)
+from scipy.cluster.vq import kmeans2
+np.random.seed(1)
+cent, lbl = kmeans2(SCAP, 48, minit='++', seed=1)
+sph = []
+for i in range(len(cent)):
+    d = np.linalg.norm(SCAP[lbl == i] - cent[i], axis=1)
+    if len(d): sph.append([*cent[i], np.percentile(d, 95)])
+scap_spheres = {'r': np.round(sph, 5).tolist()}
+scap_spheres['l'] = [[-x, y, z, r] for x, y, z, r in scap_spheres['r']]
+thorax_names = [o.name for o in O if o.type == 'MESH' and (o.name.startswith(tuple(TV)) or ' rib.' in o.name
+                or o.name.startswith(('Costal cartilage', 'Manubrium', 'Body of sternum', 'Xiphoid'))) and o.name[-2:] in ('.r', '.l', '')
+                and not o.name.endswith('.j')]
+THX = bone_points(thorax_names)
+thorax_hull = hull_planes(THX, 256)
+print('thorax hull from', len(thorax_names), 'bones,', len(thorax_hull), 'planes; scapula', len(sph), 'spheres, radius mm', np.round(np.percentile(np.array(sph)[:, 3], [0, 50, 100]) * 1000, 1))
+
+for M in SHEETS:
+    sides = {}
+    parts_r = []
+    for P in M['parts']:
+        r = sheet_part(P, 'r')
+        print(M['id'], P['id'], len(r['V']), 'verts, origin', int(r['isO'].sum()), 'insertion', int(r['isI'].sum()))
+        parts_r.append(r)
+    for s in 'rl':
+        out_parts = []
+        for P, r in zip(M['parts'], parts_r):
+            V, F, S = (r['V'], r['F'], r['S']) if s == 'r' else (mirror(r['V']), r['F'][:, ::-1], mirror(r['S']))
+            out_parts.append({
+                'id': P['id'], 'label': P['label'], 'moves_with': P['moves_with'],
+                'positions': put(V, np.float32), 'indices': put(F, np.uint16 if len(V) < 65536 else np.uint32),
+                'fibre_t': put(r['t'], np.float32), 'fibre_u': put(r['uh'], np.float32),
+                'strands': put(S, np.float32), 'K': P['K'], 'J': P['J'],
+                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'carried_by_scapula') if k in P},
+            })
+        sides[s] = {'parts': out_parts, 'attachments': [],
+                    'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}
+    out_muscles.append({k: M[k] for k in ('id', 'label', 'region', 'group', 'outward', 'insertion_bone')} | {'kind': 'sheet', 'sides': sides})
 
 meta = {
     'units': 'metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb)',
     'source': 'Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)',
     'axis_fit': axes_meta,
     'muscles': out_muscles,
+    'girdle': {k: {a: np.round(b, 6).tolist() for a, b in v.items()} | {'scapula_spheres': scap_spheres[k]} for k, v in girdle.items()},
+    'thorax_hull': thorax_hull,
 }
 json.dump(meta, open(OUT + '.json', 'w'), indent=1)
 open(OUT + '.bin', 'wb').write(bytes(blob))

@@ -31,8 +31,12 @@ The muscle files were made by `tools/build_muscles.py`:
   their origin and insertion patches were
   baked into world space and smoothed with one level of subdivision. The short head's origin
   patch exists only on the right side in the source, so it was mirrored for the left.
-- Centrelines, tendon and belly zones and joint axes (elbow flexion, forearm rotation) were
-  computed from the geometry. They are estimates, not part of the source data.
+- The latissimus dorsi and the three parts of the trapezius were baked into world space (the
+  trapezius smoothed with one level of subdivision) and mirrored from the right side for the
+  left. Their fibre maps and strands were computed from the geometry.
+- Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
+  and the contact shapes for the rib cage and scapula were computed from the geometry. They are
+  estimates, not part of the source data.
 
 ## Share-alike
 

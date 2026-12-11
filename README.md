@@ -22,10 +22,12 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
 
 ## Muscles
 
-Two muscles so far, both on both arms:
+Four muscles so far, each on both sides:
 
 - **Biceps brachii**, with its long and short heads.
 - **Triceps brachii**, with its long, lateral and medial heads.
+- **Latissimus dorsi**.
+- **Trapezius**, with its upper, middle and lower fibres.
 
 A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`.
 
@@ -40,9 +42,21 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
   - *Elbow extension*: from 130° of flexion to straight. All three heads act.
   - *Shoulder extension*: from 60° of flexion to 40° of extension. Only the long head crosses the shoulder.
   - *Shoulder adduction*: from 60° of abduction back to the side. This is the long head again.
+
+  For the latissimus dorsi:
+  - *Shoulder extension*: from 100° of flexion down to the side. The scapula turns back down with the arm.
+  - *Shoulder adduction*: from 90° of abduction down to the side, again with the scapula.
+  - *Shoulder internal rotation*: from 40° of external rotation to 60° of internal rotation, elbow at 90°.
+  - *Shoulder girdle depression*: from 14° of elevation to 6° of depression.
+
+  For the trapezius (the fibres that do each action brighten; the others stay dim):
+  - *Elevation (shrug)*: 22° of elevation at the sternoclavicular joint. Upper fibres.
+  - *Retraction*: from 12° of protraction to 12° of retraction. Mainly the middle fibres.
+  - *Depression*: from 14° of elevation to 6° of depression. Lower fibres.
+  - *Upward rotation*: 32° of upward rotation of the scapula, with the arm held at 60° of abduction. Upper and lower fibres.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
-- **Focus** moves the camera to the arm that's firing. **Reset pose** returns both arms to anatomical position.
-- Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints). The readout shows the joint angles and the belly's length as a percentage of its rest length.
+- **Focus** moves the camera to the arm that's firing, or to the back for a trunk muscle. **Reset pose** returns both arms and shoulder girdles to anatomical position.
+- Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints) on the arm muscles. The readout shows the joint angles and the belly's length (for a flat muscle, its fleshy fibres' length) as a percentage of rest.
 - Muscles that aren't firing still respond to the joints. When the biceps flexes the elbow, the triceps lengthens, as an antagonist does.
 
 ### How the muscle deforms
@@ -62,18 +76,32 @@ The bar was that the muscle should never take a shape a real one couldn't. So th
 7. In pronation the distal tendon winds around the radius, and it unwinds as the forearm supinates.
 8. Timing eases in and out. The contraction takes 1.5 s, the hold 0.6 s and the relaxation 1.3 s at normal speed.
 
+### How the flat muscles deform
+
+The latissimus dorsi and the trapezius are broad sheets whose fibres fan out from a long origin on the trunk to a short insertion on a bone that moves. One centreline can't describe them, so they're driven by many fibre lines instead:
+
+1. At build time, each sheet gets a fibre map. A harmonic field over the mesh gives every vertex its place from origin (0) to insertion (1). Then 10 to 14 **strands**, fibres evenly spaced along the origin and the insertion, are traced as shortest paths over the surface and moved to the sheet's mid-surface. Each vertex is stored between its two nearest strands, as an offset in their local frame.
+2. When the bones move, each strand is rebuilt:
+   - The latissimus stays on the chest wall until its last 13 cm, the posterior axillary fold. From there it runs as a smooth curve to the humerus, with its rest bowing put back. A strand pulled taut straightens.
+   - The trapezius' insertions move a few centimetres with the girdle. Each strand follows its insertion more and more toward the end, so neighbouring fibres move together. The lower fibres also ride with the scapula where they lie on it.
+3. **The sheet slides over bone, never through it.** Strands are kept outside the rib cage, which is a convex hull of the ribs and spine. The latissimus also stays outside the scapula, which is modelled as 48 overlapping spheres, as the inferior angle glides under it.
+4. **Tendons and aponeuroses keep their length,** and the fleshy fibres take the change.
+5. **The sheet keeps its volume.** Where the fibres shorten and crowd together, a patch of the sheet thickens. It thickens outward only, because its deep surface lies on the ribs and the muscles under it.
+
 ### Joint axes
 
 The biceps needs real hinge axes rather than contact-point pivots, so `tools/build_muscles.py` fits them to the bone surfaces:
 
 - **Elbow flexion axis:** the line that makes the humeral trochlea and capitulum closest to a surface of revolution. The fit error is 0.7 mm RMS. The ulna and radius turn about it together.
 - **Forearm rotation axis:** from the centre of the radial head to the centre of the ulnar head. The radius and the hand turn about it, and the ulna stays put.
-- **Shoulder:** the glenohumeral centre, which is the humerus pivot already in the skeleton.
+- **Shoulder:** the glenohumeral centre, which is the humerus pivot already in the skeleton. Internal and external rotation turn the humerus about the line from that centre to the elbow.
+- **Shoulder girdle:** the clavicle turns at the sternoclavicular joint (elevation and depression about the front-to-back axis, retraction and protraction about the vertical axis) and carries the scapula and the arm. The scapula turns back by most of the clavicle's elevation, so in a shrug it mostly rises. Upward rotation turns the scapula about the normal of its own plane, through the acromioclavicular joint.
 
 At runtime the viewer inserts two nodes on these axes, `Elbow hinge.r/l` and `Forearm rotation.r/l`, and reparents the ulna and radius under them without moving anything. From the console:
 
 ```js
 skeleton.muscles.rigs.right.apply({ shoulder: 0, elbow: 90, pron: 45 });  // degrees
+// all keys: shoulder, abd, rot, elbow, pron, elev, retr, upRot
 ```
 
 ## Running locally
@@ -135,7 +163,11 @@ humerus.rotation.z = -0.6;                         // abducts the right arm abou
 
 Muscles:
 
-- **Shoulder movements use only the glenohumeral joint.** The scapula and clavicle don't rotate yet, so there's no scapulohumeral rhythm. That's why flexion and abduction stop at 60°.
+- **There's no automatic scapulohumeral rhythm.** The scapula and clavicle move only when an action says so. The biceps and triceps actions use the glenohumeral joint alone, so they stop at 60°. The latissimus actions start from a raised arm with the scapula turned upward by hand.
+- **The shoulder girdle motion is simplified.** It uses rotations about fixed axes at the sternoclavicular and acromioclavicular joints. A real scapula glides over the rib cage along a path that this doesn't follow exactly.
+- **The neck doesn't move.** The trapezius' actions on the head and neck (extension, side bending, turning the head) aren't shown.
+- **The trapezius parts are named the other way round in Z-Anatomy.** Its "ascending part" mesh holds the upper (descending) fibres, and its "descending part" the lower ones. The viewer labels them by what they are.
+- **Flat muscles have small creases at full range.** Near the acromion and the spine of the scapula, the trapezius can fold slightly at the end of a shrug or of upward rotation.
 - **Only bones are present for contact.** Without brachialis or the forearm muscles, the biceps flattens against the forearm bones, not against soft tissue. Elbow flexion stops at 130°, because beyond that a real arm is limited by soft tissue that isn't modelled. Different muscles don't collide with each other yet.
 - **The triceps' tendon lengths are set by hand.** The triceps is flat, so its tendons can't be found from the cross-section radius the way the biceps' are. Its tendon lengths in `tools/build_muscles.py` come from anatomy, not from the mesh. The broad aponeurosis on the back of the triceps is coloured as muscle, apart from its last few centimetres.
 - **The triceps wrap cylinder (2 cm) is an estimate.** It is sized to the olecranon, not fitted to the bone.
@@ -182,7 +214,7 @@ pip install bpy==5.3.1 scipy
 python tools/build_muscles.py -- Z-Anatomy/Startup.blend models/muscles
 ```
 
-This writes `models/muscles.json` (centrelines, tendon and belly zones, fitted joint axes, attachment footprints) and `models/muscles.bin` (vertex positions and triangles, about 2.5 MB). Muscles are listed in `MUSCLES` at the top of the muscle section of the script. It reads `models/joint_pivots.json` for the shoulder centre.
+This writes `models/muscles.json` (centrelines, tendon and belly zones, fibre strands, fitted joint axes, shoulder girdle joints, contact shapes, attachment footprints) and `models/muscles.bin` (vertex positions, triangles and fibre maps, about 6 MB). Arm muscles are listed in `MUSCLES` and flat trunk muscles in `SHEETS`. It reads `models/joint_pivots.json` for the shoulder centre and the girdle joints.
 
 ### Skeleton
 

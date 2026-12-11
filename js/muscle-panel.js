@@ -127,6 +127,7 @@ export function createMusclePanel({ lib, player, flyTo }) {
   // Look at the arm(s) that will move, from the side that shows the action best.
   function focus() {
     if (!current) return;
+    if (current.kind === 'sheet') return focusTrunk();
     const sides = which === 'both' ? ['right', 'left'] : [which];
     const target = new THREE.Vector3();
     for (const s of sides) target.add(current.sides[s].rig.elbowPoint);
@@ -140,6 +141,21 @@ export function createMusclePanel({ lib, player, flyTo }) {
     dir.normalize();
     const dist = which === 'both' ? 1.25 : 0.85;
     flyTo(target, target.clone().addScaledVector(dir, dist));
+  }
+
+  // Trunk muscles: look at the back, or from behind and a little to the side for one side.
+  function focusTrunk() {
+    const sides = which === 'both' ? ['right', 'left'] : [which];
+    const box = new THREE.Box3();
+    for (const s of sides) for (const p of current.sides[s].parts) {
+      p.geometry.computeBoundingBox();
+      box.union(p.geometry.boundingBox);
+    }
+    const target = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    const sx = which === 'right' ? -1 : which === 'left' ? 1 : 0;
+    const dir = new THREE.Vector3(0.45 * sx, 0.18, -1).normalize();
+    flyTo(target, target.clone().addScaledVector(dir, Math.max(0.7, 1.9 * size)));
   }
 
   function selectByMesh(mesh) {
@@ -162,9 +178,19 @@ export function createMusclePanel({ lib, player, flyTo }) {
     const ms = current.sides[s];
     if (!ms) return;
     const p = ms.rig.pose;
-    const len = Math.round((1 - ms.shortening) * 100);
-    const sh = p.shoulder < -0.5 ? `Shoulder extension ${(-p.shoulder).toFixed(0)}°` : `Shoulder flexion ${p.shoulder.toFixed(0)}°`;
-    const txt = `Elbow flexion ${p.elbow.toFixed(0)}° · Pronation ${p.pron.toFixed(0)}° · ${sh} · Abduction ${p.abd.toFixed(0)}° · Belly length ${len} % of rest`;
+    const len = Math.round((1 - (ms.shorteningFor ? ms.shorteningFor(action) : ms.shortening)) * 100);
+    const d = (x) => `${Math.abs(x).toFixed(0)}°`;
+    const sh = p.shoulder < -0.5 ? `Shoulder extension ${d(p.shoulder)}` : `Shoulder flexion ${d(p.shoulder)}`;
+    const rot = p.rot < -0.5 ? `External rotation ${d(p.rot)}` : `Internal rotation ${d(p.rot)}`;
+    const gir = p.elev < -0.5 ? `Girdle depression ${d(p.elev)}` : `Girdle elevation ${d(p.elev)}`;
+    const rt = p.retr < -0.5 ? `Protraction ${d(p.retr)}` : `Retraction ${d(p.retr)}`;
+    const parts = {
+      biceps_brachii: [`Elbow flexion ${d(p.elbow)}`, `Pronation ${d(p.pron)}`, sh, `Abduction ${d(p.abd)}`],
+      triceps_brachii: [`Elbow flexion ${d(p.elbow)}`, sh, `Abduction ${d(p.abd)}`],
+      latissimus_dorsi: [sh, `Abduction ${d(p.abd)}`, rot, gir],
+      trapezius: [gir, rt, `Upward rotation ${d(p.upRot)}`],
+    }[current.id] || [sh, `Elbow flexion ${d(p.elbow)}`];
+    const txt = `${parts.join(' · ')} · ${current.kind === 'sheet' ? 'Fibre' : 'Belly'} length ${len} % of rest`;
     if (el.readout.textContent !== txt) el.readout.textContent = txt;
     const st = player.state[s];
     if (st && st.phase !== 'manual' && st.muscle === current && st.action === action) {

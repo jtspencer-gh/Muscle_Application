@@ -31,13 +31,15 @@ export const MUSCLE_ACTIONS = {
   biceps_brachii: [
     { id: 'elbow_flexion', label: 'Elbow flexion', start: { shoulder: 0, elbow: 0, pron: 0 }, end: { shoulder: 0, elbow: 130, pron: 0 } },
     { id: 'supination', label: 'Forearm supination', start: { shoulder: 0, elbow: 90, pron: 130 }, end: { shoulder: 0, elbow: 90, pron: 0 } },
-    { id: 'shoulder_flexion', label: 'Shoulder flexion', start: { shoulder: 0, elbow: 0, pron: 0 }, end: { shoulder: 60, elbow: 0, pron: 0 } },
+    // both heads cross the shoulder in front; the long head does more of the flexing
+    { id: 'shoulder_flexion', label: 'Shoulder flexion', work: { long: 1, short: 0.6 }, start: { shoulder: 0, elbow: 0, pron: 0 }, end: { shoulder: 60, elbow: 0, pron: 0 } },
   ],
   // All three heads extend the elbow; the long head also crosses the shoulder.
   triceps_brachii: [
     { id: 'elbow_extension', label: 'Elbow extension', start: { shoulder: 0, elbow: 130, pron: 0 }, end: { shoulder: 0, elbow: 0, pron: 0 } },
-    { id: 'shoulder_extension', label: 'Shoulder extension', start: { shoulder: 60, elbow: 0, pron: 0 }, end: { shoulder: -40, elbow: 0, pron: 0 } },
-    { id: 'shoulder_adduction', label: 'Shoulder adduction', start: { abd: 60, elbow: 0, pron: 0 }, end: { abd: 0, elbow: 0, pron: 0 } },
+    // only the long head crosses the shoulder: the lateral and medial heads are carried along
+    { id: 'shoulder_extension', label: 'Shoulder extension', work: { long: 1 }, start: { shoulder: 60, elbow: 0, pron: 0 }, end: { shoulder: -40, elbow: 0, pron: 0 } },
+    { id: 'shoulder_adduction', label: 'Shoulder adduction', work: { long: 1 }, start: { abd: 60, elbow: 0, pron: 0 }, end: { abd: 0, elbow: 0, pron: 0 } },
   ],
   // The latissimus dorsi pulls the raised arm down and back, and turns it in. When the arm is
   // raised the scapula is turned upward with it; the latissimus also brings the scapula back down.
@@ -213,6 +215,57 @@ const FREE_SAMPLES = 96;
 const APONEUROSIS_SHARE = 0.28;
 const DENSE = 160;
 
+// Keep a point of an arm muscle off the bones it lies on, and wind the biceps' distal tendon
+// round the radius with the forearm. `inBelly`: the point is in the fleshy part; `w`: how much
+// it winds with the tendon.
+function contactAndWrap(muscle, rig, x, y, z, inBelly, w, out) {
+  const wrap = rig.wrapAngle;
+  const wp = rig.wrapPoint, wa = rig.wrapAxis;
+  const cap = muscle.contact === 'forearm' ? rig.forearmCapsule : null;
+  const cyl = muscle.contact === 'elbow' ? rig.elbowCylinder : null;
+  // the belly cannot pass through the forearm: push it out of a capsule round the ulna
+  if (cap && inBelly) {
+    const dx = x - cap.a.x, dy = y - cap.a.y, dz = z - cap.a.z;
+    let t = (dx * cap.d.x + dy * cap.d.y + dz * cap.d.z) / cap.len;
+    t = Math.min(1, Math.max(0, t));
+    const qx = cap.a.x + cap.d.x * cap.len * t, qy = cap.a.y + cap.d.y * cap.len * t, qz = cap.a.z + cap.d.z * cap.len * t;
+    const rx = x - qx, ry = y - qy, rz = z - qz;
+    const r = Math.hypot(rx, ry, rz);
+    // soft contact: flattens smoothly over a few millimetres instead of a hard edge
+    const R = cap.r, soft = 0.008;
+    if (r < R + soft && r > 1e-6) {
+      const e = r - R;
+      const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
+      x = qx + (rx / r) * nr; y = qy + (ry / r) * nr; z = qz + (rz / r) * nr;
+    }
+  }
+  // ...and its deep fibres rest on the bone there rather than sinking into it
+  if (cyl) {
+    const dx = x - cyl.p.x, dy = y - cyl.p.y, dz = z - cyl.p.z;
+    const along = dx * cyl.a.x + dy * cyl.a.y + dz * cyl.a.z;
+    const rx = dx - cyl.a.x * along, ry = dy - cyl.a.y * along, rz = dz - cyl.a.z * along;
+    const r = Math.hypot(rx, ry, rz);
+    const R = 0.014, soft = 0.006;
+    if (r < R + soft && r > 1e-6 && Math.abs(along) < 0.035) {
+      const e = r - R;
+      const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
+      x += (rx / r) * (nr - r); y += (ry / r) * (nr - r); z += (rz / r) * (nr - r);
+    }
+  }
+  if (w > 0 && wrap !== 0) {
+    // the distal tendon winds around the radius with the forearm (Rodrigues rotation)
+    const ang = wrap * w, cs = Math.cos(ang), sn = Math.sin(ang);
+    const px = x - wp.x, py = y - wp.y, pz = z - wp.z;
+    const dot = px * wa.x + py * wa.y + pz * wa.z;
+    const cx = wa.y * pz - wa.z * py, cy = wa.z * px - wa.x * pz, cz = wa.x * py - wa.y * px;
+    x = wp.x + px * cs + cx * sn + wa.x * dot * (1 - cs);
+    y = wp.y + py * cs + cy * sn + wa.y * dot * (1 - cs);
+    z = wp.z + pz * cs + cz * sn + wa.z * dot * (1 - cs);
+  }
+  out[0] = x; out[1] = y; out[2] = z;
+  return out;
+}
+
 // ------------------------------------------------------------------ one muscle part
 class MusclePart {
   constructor(def, buf, side, label, muscle) {
@@ -252,6 +305,7 @@ class MusclePart {
     this.P = Array.from({ length: this.n }, () => new THREE.Vector3());
     this.F = makeFrames(this.n);
     this.g = new Float64Array(this.n).fill(1);
+    this.work = 1; // how hard this head works in the current action (0 = carried along passively)
     this.dense = Array.from({ length: DENSE }, () => new THREE.Vector3());
     this.denseLen = new Float64Array(DENSE);
     this.hermiteRest = null;
@@ -465,7 +519,13 @@ class MusclePart {
     const um = this.umin[j - 1] + (this.umin[j] - this.umin[j - 1]) * t;
     // incompressible cross-section: area x length stays constant; most of the widening goes
     // forward, and the back of the belly (on brachialis) stays where it is
-    const area = 1 / g;
+    // only a working head thickens as it shortens; a resting one that goes slack keeps its
+    // thickness, and a stretched one thins a little
+    let area = 1 / g;
+    if (this.work < 1) {
+      const ap = area > 1 ? 1 : 1 - (1 - area) * 0.5;
+      area = ap + (area - ap) * this.work;
+    }
     // when the belly is stretched it thins in depth only: its edges stay on the bone they arise from
     const su = area < 1 ? area : Math.pow(area, 0.72), sv = area < 1 ? 1 : Math.pow(area, 0.28);
     const u = um + (L[3 * i + 1] - um) * su;
@@ -510,22 +570,27 @@ class MusclePart {
       this.hosted = host.bindPoints(this.rest);
       const Lb = this.sB - this.sA;
       this.hostW = new Float32Array(nV);
-      for (let i = 0; i < nV; i++) this.hostW[i] = smooth(this.sA - 0.02, this.sA + 0.3 * Lb, this.sv[i]);
+      for (let i = 0; i < nV; i++) this.hostW[i] = this.hostWeight(this.sv[i]);
       host.addGuest(this);
     }
     // tendon / belly colour weight, per centreline point from the build
     this.tendon = new Float32Array(nV);
-    const tw = this.def.tendon_weight;
-    for (let i = 0; i < nV; i++) {
-      const k = (this.sv[i] / this.L) * (tw.length - 1), i0 = Math.min(tw.length - 2, Math.floor(k));
-      this.tendon[i] = tw[i0] + (tw[i0 + 1] - tw[i0]) * (k - i0);
-    }
+    for (let i = 0; i < nV; i++) this.tendon[i] = this.tendonAt(this.sv[i]);
     this.wrapW = new Float32Array(nV);
-    if (this.muscle.wrap && !this.def.joins) {
-      const Td = this.L - this.sB;
-      for (let i = 0; i < nV; i++) this.wrapW[i] = smooth(this.L - 0.022, this.L - 0.004, this.sv[i]);
-    }
+    for (let i = 0; i < nV; i++) this.wrapW[i] = this.wrapWeight(this.sv[i]);
     this.setActivation(0);
+  }
+
+  tendonAt(sv) {
+    const tw = this.def.tendon_weight;
+    const k = Math.min(1, Math.max(0, sv / this.L)) * (tw.length - 1), i0 = Math.min(tw.length - 2, Math.floor(k));
+    return tw[i0] + (tw[i0 + 1] - tw[i0]) * (k - i0);
+  }
+  hostWeight(sv) {
+    return smooth(this.sA - 0.02, this.sA + 0.3 * (this.sB - this.sA), sv);
+  }
+  wrapWeight(sv) {
+    return this.muscle.wrap && !this.def.joins ? smooth(this.L - 0.022, this.L - 0.004, sv) : 0;
   }
 
   // The deep surface the belly rests on is shared by every head bound to this curve, so the
@@ -555,10 +620,6 @@ class MusclePart {
   deform(rig) {
     const pos = this.position.array;
     const nV = this.sv.length;
-    const wrap = rig.wrapAngle;
-    const wp = rig.wrapPoint, wa = rig.wrapAxis;
-    const cap = this.muscle.contact === 'forearm' ? rig.forearmCapsule : null;
-    const cyl = this.muscle.contact === 'elbow' ? rig.elbowCylinder : null;
     const p1 = [0, 0, 0], p2 = [0, 0, 0];
     const host = this.host;
     for (let i = 0; i < nV; i++) {
@@ -571,46 +632,8 @@ class MusclePart {
           x += (p2[0] - x) * w; y += (p2[1] - y) * w; z += (p2[2] - z) * w;
         }
       }
-      // the belly cannot pass through the forearm: push it out of a capsule round the ulna
-      if (cap && this.sv[i] < this.sB) {
-        const dx = x - cap.a.x, dy = y - cap.a.y, dz = z - cap.a.z;
-        let t = (dx * cap.d.x + dy * cap.d.y + dz * cap.d.z) / cap.len;
-        t = Math.min(1, Math.max(0, t));
-        const qx = cap.a.x + cap.d.x * cap.len * t, qy = cap.a.y + cap.d.y * cap.len * t, qz = cap.a.z + cap.d.z * cap.len * t;
-        const rx = x - qx, ry = y - qy, rz = z - qz;
-        const r = Math.hypot(rx, ry, rz);
-        // soft contact: flattens smoothly over a few millimetres instead of a hard edge
-        const R = cap.r, soft = 0.008;
-        if (r < R + soft && r > 1e-6) {
-          const e = r - R;
-          const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
-          x = qx + (rx / r) * nr; y = qy + (ry / r) * nr; z = qz + (rz / r) * nr;
-        }
-      }
-      // ...and its deep fibres rest on the bone there rather than sinking into it
-      if (cyl) {
-        const dx = x - cyl.p.x, dy = y - cyl.p.y, dz = z - cyl.p.z;
-        const along = dx * cyl.a.x + dy * cyl.a.y + dz * cyl.a.z;
-        const rx = dx - cyl.a.x * along, ry = dy - cyl.a.y * along, rz = dz - cyl.a.z * along;
-        const r = Math.hypot(rx, ry, rz);
-        const R = 0.014, soft = 0.006;
-        if (r < R + soft && r > 1e-6 && Math.abs(along) < 0.035) {
-          const e = r - R;
-          const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
-          x += (rx / r) * (nr - r); y += (ry / r) * (nr - r); z += (rz / r) * (nr - r);
-        }
-      }
-      const w = this.wrapW[i];
-      if (w > 0 && wrap !== 0) {
-        // the distal tendon winds around the radius with the forearm (Rodrigues rotation)
-        const ang = wrap * w, cs = Math.cos(ang), sn = Math.sin(ang);
-        const px = x - wp.x, py = y - wp.y, pz = z - wp.z;
-        const dot = px * wa.x + py * wa.y + pz * wa.z;
-        const cx = wa.y * pz - wa.z * py, cy = wa.z * px - wa.x * pz, cz = wa.x * py - wa.y * px;
-        x = wp.x + px * cs + cx * sn + wa.x * dot * (1 - cs);
-        y = wp.y + py * cs + cy * sn + wa.y * dot * (1 - cs);
-        z = wp.z + pz * cs + cz * sn + wa.z * dot * (1 - cs);
-      }
+      const q = contactAndWrap(this.muscle, rig, x, y, z, this.sv[i] < this.sB, this.wrapW[i], p2);
+      x = q[0]; y = q[1]; z = q[2];
       pos[3 * i] = x; pos[3 * i + 1] = y; pos[3 * i + 2] = z;
     }
     this.position.needsUpdate = true;
@@ -678,7 +701,6 @@ class ArmRig {
     this.sc = v(girdle.sc_point);
     this.ac = v(girdle.ac_point);
     this.scapN = v(girdle.scapula_normal).normalize();
-    this.scapSpheres = girdle.scapula_spheres.map(([x, y, z, r]) => ({ c: new THREE.Vector3(x, y, z), r }));
     const ia = v(girdle.inferior_angle);
     const turned = (axis, about, ang, p) => p.clone().applyMatrix4(rotAbout(about, axis, ang));
     const medial = side === 'right' ? 1 : -1;
@@ -795,6 +817,102 @@ function drawGuides(side, polylines) {
   obj.visible = guides.visible;
 }
 
+// ------------------------------------------------------------------ one muscle, one surface
+//
+// A muscle with several heads is drawn as one seamless surface (the build merges the heads'
+// meshes; they fuse where they touch). The heads stay as deformers: each vertex of the surface
+// follows the heads it lies on, weighted by how close it is to each head's own surface, so
+// where the heads meet they blend into each other with no seam, and each head's line of action,
+// tendons and thickening still apply to the part of the muscle that is that head.
+class MuscleSkin {
+  constructor(def, buf, label) {
+    this.rest = readArray(buf, def.positions);
+    this.heads = def.heads;
+    this.W = readArray(buf, def.head_weights);
+    this.nV = this.rest.length / 3;
+    this.geometry = new THREE.BufferGeometry();
+    this.position = new THREE.BufferAttribute(new Float32Array(this.rest), 3);
+    this.position.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('position', this.position);
+    this.geometry.setIndex(new THREE.BufferAttribute(readArray(buf, def.indices), 1));
+    this.colors = new THREE.BufferAttribute(new Float32Array(this.rest.length), 3);
+    this.geometry.setAttribute('color', this.colors);
+    this.geometry.computeVertexNormals();
+    this.label = label;
+  }
+
+  // Bind the surface to every head (each part's rest curve must be built).
+  bind(byId) {
+    const H = this.heads.length, nV = this.nV;
+    this.tendon = new Float32Array(nV);
+    this.wrapW = new Float32Array(nV);
+    this.bellyW = new Float32Array(nV);
+    this.binds = this.heads.map((id, h) => {
+      const part = byId[id];
+      const idx = [];
+      for (let i = 0; i < nV; i++) if (this.W[i * H + h] > 0) idx.push(i);
+      const V = new Float32Array(idx.length * 3);
+      idx.forEach((i, k) => { V[3 * k] = this.rest[3 * i]; V[3 * k + 1] = this.rest[3 * i + 1]; V[3 * k + 2] = this.rest[3 * i + 2]; });
+      const own = part.bindPoints(V);
+      const hosted = part.host ? part.host.bindPoints(V) : null;
+      const w = new Float32Array(idx.length), hostW = new Float32Array(idx.length);
+      idx.forEach((i, k) => {
+        const sv = own.sv[k];
+        w[k] = this.W[i * H + h];
+        if (hosted) hostW[k] = part.hostWeight(sv);
+        this.tendon[i] += w[k] * part.tendonAt(sv);
+        this.wrapW[i] += w[k] * part.wrapWeight(sv);
+        this.bellyW[i] += w[k] * (sv < part.sB ? 1 : 0);
+      });
+      return { part, h, idx: Int32Array.from(idx), w, own, hosted, hostW };
+    });
+  }
+
+  deform(rig, muscle) {
+    const acc = this.acc || (this.acc = new Float64Array(this.nV * 3));
+    acc.fill(0);
+    const p1 = [0, 0, 0], p2 = [0, 0, 0];
+    for (const b of this.binds) {
+      const { part, idx, w, own, hosted, hostW } = b, host = part.host;
+      for (let k = 0; k < idx.length; k++) {
+        part.place(own, k, p1);
+        if (hosted && hostW[k] > 0) {
+          host.place(hosted, k, p2);
+          const hw = hostW[k];
+          p1[0] += (p2[0] - p1[0]) * hw; p1[1] += (p2[1] - p1[1]) * hw; p1[2] += (p2[2] - p1[2]) * hw;
+        }
+        const i = idx[k], wk = w[k];
+        acc[3 * i] += p1[0] * wk; acc[3 * i + 1] += p1[1] * wk; acc[3 * i + 2] += p1[2] * wk;
+      }
+    }
+    const pos = this.position.array;
+    for (let i = 0; i < this.nV; i++) {
+      contactAndWrap(muscle, rig, acc[3 * i], acc[3 * i + 1], acc[3 * i + 2], this.bellyW[i] > 0.5, this.wrapW[i], p1);
+      pos[3 * i] = p1[0]; pos[3 * i + 1] = p1[1]; pos[3 * i + 2] = p1[2];
+    }
+    this.position.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
+  }
+
+  // Each vertex glows as much as the heads it belongs to work.
+  setActivation(a, work) {
+    const H = this.heads.length, col = this.colors.array, td = this.tendon, W = this.W;
+    const B0 = COLORS.belly, B1 = COLORS.bellyActive, T0 = COLORS.tendon, T1 = COLORS.tendonActive;
+    for (let i = 0; i < this.nV; i++) {
+      let wv = 0;
+      for (let h = 0; h < H; h++) wv += W[i * H + h] * work[h];
+      const g = a * (0.1 + 0.9 * wv), k = td[i];
+      const br = B0.r + (B1.r - B0.r) * g, bg = B0.g + (B1.g - B0.g) * g, bb = B0.b + (B1.b - B0.b) * g;
+      const tr = T0.r + (T1.r - T0.r) * g, tg = T0.g + (T1.g - T0.g) * g, tb = T0.b + (T1.b - T0.b) * g;
+      col[3 * i] = br + (tr - br) * k;
+      col[3 * i + 1] = bg + (tg - bg) * k;
+      col[3 * i + 2] = bb + (tb - bb) * k;
+    }
+    this.colors.needsUpdate = true;
+  }
+}
+
 class MuscleSide {
   constructor(def, sideKey, buf, rig, group, material, label, muscle) {
     this.rig = rig;
@@ -804,7 +922,10 @@ class MuscleSide {
     group.add(this.group);
     this.parts = def.parts.map((p) => new MusclePart(p, buf, sideKey, `${label} (${p.label.toLowerCase()})`, muscle));
     this.byId = Object.fromEntries(this.parts.map((p) => [p.def.id, p]));
-    this.meshes = this.parts.map((p) => {
+    // one surface for the whole muscle (the heads drive it); older data has a mesh per head
+    this.skin = def.skin ? new MuscleSkin(def.skin, buf, label) : null;
+    const drawn = this.skin ? [this.skin] : this.parts;
+    this.meshes = drawn.map((p) => {
       const mesh = new THREE.Mesh(p.geometry, material);
       mesh.name = p.label;
       mesh.userData = { kind: 'muscle', label: p.label };
@@ -816,7 +937,8 @@ class MuscleSide {
     this.primary = this.parts.find((p) => !p.def.host);
     this.primary.bind(rig);
     this.parts.forEach((p) => { if (p !== this.primary) p.bind(rig, p.def.host ? this.byId[p.def.host] : null); });
-    this.activation = 0;
+    if (this.skin) this.skin.bind(this.byId);
+    this.setActivation(0, null);
   }
 
   update(isRest = false) {
@@ -854,7 +976,10 @@ class MuscleSide {
       const tan = new THREE.Vector3().addScaledVector(f.T, tl.x).addScaledVector(f.N, tl.y).addScaledVector(f.B, tl.z).normalize();
       p.buildCurve(rig, { point, tangent: tan }, rig.pose, isRest);
     }
-    if (!isRest) this.parts.forEach((p) => p.deform(rig));
+    if (!isRest) {
+      if (this.skin) this.skin.deform(rig, this.parts[0].muscle);
+      else this.parts.forEach((p) => p.deform(rig));
+    }
     this.placeGroup();
     if (guides.visible) this.refreshGuides();
   }
@@ -878,12 +1003,34 @@ class MuscleSide {
     else if (girdle !== this.lastGirdle) { this.placeGroup(); this.lastGirdle = girdle; }
   }
 
-  get shortening() { return this.primary.shortening || 0; }
+  // How hard each head works in an action: `work` gives { head: weight }; heads it leaves out
+  // are carried along passively. With no `work`, every head works.
+  workFor(action) {
+    return this.parts.map((p) => (action?.work ? action.work[p.def.id] || 0 : 1));
+  }
 
-  setActivation(a) {
-    if (Math.abs(a - this.activation) < 0.01) return;
-    this.activation = a;
-    this.parts.forEach((p) => p.setActivation(a));
+  // Mean shortening of the bellies of the heads that do the action.
+  shorteningFor(action) {
+    const w = this.workFor(action);
+    let num = 0, den = 0;
+    this.parts.forEach((p, i) => { num += w[i] * (p.shortening || 0); den += w[i]; });
+    return den > 0 ? num / den : 0;
+  }
+  get shortening() { return this.shorteningFor(null); }
+
+  setActivation(a, action) {
+    const key = `${a.toFixed(2)}|${action?.id || ''}`;
+    if (key === this.activationKey) return;
+    this.activationKey = key;
+    const w = this.workFor(action);
+    // only the working heads thicken: reshape when that changes
+    let changed = false;
+    this.parts.forEach((p, i) => { if (p.work !== w[i]) { p.work = w[i]; changed = true; } });
+    if (changed) this.lastShape = null;
+    if (this.skin) {
+      const byHead = this.skin.heads.map((id) => w[this.parts.indexOf(this.byId[id])]);
+      this.skin.setActivation(a, byHead);
+    } else this.parts.forEach((p, i) => p.setActivation(a * (0.1 + 0.9 * w[i])));
   }
 }
 
@@ -906,31 +1053,7 @@ class MuscleSide {
 
 const SHEET_DENSE = 64;
 const SHEET_MARGIN = 0.004; // how close the mid-surface may come to a bone it slides over
-const SCAP_MARGIN = 0.007;  // ...and to the scapula, which has sharp edges
 const SHEET_DEPTH = 0.012;  // the most a flat muscle is thick
-
-// Move x along the trunk's outward direction until it is `clear` outside every sphere; returns how far it moved.
-function liftOffSpheres(x, spheres, clear) {
-  const n = new THREE.Vector3(x.x, 0, x.z).normalize(), q = new THREE.Vector3();
-  let moved = 0;
-  for (const b of spheres) {
-    q.subVectors(x, b.c);
-    const R = b.r + clear, c2 = q.lengthSq() - R * R;
-    if (c2 >= -1e-7) continue;
-    // leave the sphere on the side the point is on (the side it was on at rest)
-    const bq = q.dot(n), r = Math.sqrt(bq * bq - c2);
-    const step = bq >= 0 ? -bq + r : -bq - r;
-    x.addScaledVector(n, step); moved += Math.abs(step);
-  }
-  return moved;
-}
-
-// How far x is outside a set of spheres (negative inside).
-function sphereClearance(spheres, x) {
-  let best = Infinity;
-  for (const b of spheres) best = Math.min(best, x.distanceTo(b.c) - b.r);
-  return best;
-}
 
 // Signed distance to a convex polytope given as planes [nx, ny, nz, d] (n . x + d <= 0 inside);
 // writes the push-out direction to `out`.
@@ -1024,30 +1147,43 @@ class SheetPart {
     const st = this.strands[k], J = this.J;
     const { C0, s0, L, sF } = st;
     const H = st.dense, D = SHEET_DENSE;
+    let sE = sF; // where the strand leaves the trunk now
     if (this.def.moves_with === 'humerus') {
       // The insertion swings far with the arm: from where it leaves the trunk the strand is a
       // smooth curve to the insertion, with its rest bowing put back on.
-      const PA = this.restPoint(st, sF, new THREE.Vector3());
-      const tA = this.restTangent(st, sF, new THREE.Vector3());
       const end = C0[J - 1].clone().applyMatrix4(M);
+      if (isRest) st.chord0 = this.restPoint(st, sF, new THREE.Vector3()).distanceTo(end);
+      // A strand pulled taut straightens: its rest bowing fades, it meets its insertion along the
+      // line from where it leaves the trunk, and it lifts off the trunk further back toward its
+      // origin, so it doesn't bend sharply where it leaves the chest wall.
+      const taut0 = isRest ? 0 : smooth(0, 0.25, this.restPoint(st, sF, new THREE.Vector3()).distanceTo(end) / st.chord0 - 1);
+      const sMin = Math.max(0.3 * L, sF - 0.12);
+      sE = sF - (sF - sMin) * taut0;
+      const PA = this.restPoint(st, sE, new THREE.Vector3());
+      const tA = this.restTangent(st, sE, new THREE.Vector3());
       const tE = this.restTangent(st, L, new THREE.Vector3()).transformDirection(M);
       const chord = PA.distanceTo(end);
-      if (isRest) st.chord0 = chord;
-      // A strand pulled taut straightens: its rest bowing fades, and it meets its insertion along
-      // the line from where it leaves the trunk, instead of at its rest angle.
-      const taut = isRest ? 0 : smooth(0, 0.25, chord / st.chord0 - 1);
+      const taut = taut0;
       tE.lerp(end.clone().sub(PA).normalize(), taut).normalize();
       const m0 = tA.clone().multiplyScalar(chord), m1 = tE.multiplyScalar(chord);
       for (let i = 0; i < D; i++) hermite(PA, m0, end, m1, i / (D - 1), H[i]);
       const fr = st.frames || (st.frames = makeFrames(D));
-      if (!st.n0) st.n0 = new THREE.Vector3(0, 1, 0).addScaledVector(tA, -tA.y).normalize();
-      rmf(H, st.n0, fr);
-      if (isRest) {
-        st.res = [];
+      const n0 = new THREE.Vector3(0, 1, 0).addScaledVector(tA, -tA.y).normalize();
+      rmf(H, n0, fr);
+      // the rest bowing, measured from the same curve built at rest from this release point
+      if (isRest || Math.abs(sE - (st.resAt ?? -1)) > 1e-4) {
+        const E0 = C0[J - 1], c0 = PA.distanceTo(E0);
+        const R0 = st.R0 || (st.R0 = Array.from({ length: D }, () => new THREE.Vector3()));
+        const a0 = tA.clone().multiplyScalar(c0), b0 = this.restTangent(st, L, new THREE.Vector3()).multiplyScalar(c0);
+        for (let i = 0; i < D; i++) hermite(PA, a0, E0, b0, i / (D - 1), R0[i]);
+        const f0 = st.frames0 || (st.frames0 = makeFrames(D));
+        rmf(R0, n0, f0);
+        st.res = st.res || Array.from({ length: D }, () => new THREE.Vector3());
         for (let i = 0; i < D; i++) {
-          const r = this.restPoint(st, sF + ((L - sF) * i) / (D - 1), new THREE.Vector3()).sub(H[i]);
-          st.res.push(new THREE.Vector3(r.dot(fr.T[i]), r.dot(fr.N[i]), r.dot(fr.B[i])));
+          const r = this.restPoint(st, sE + ((L - sE) * i) / (D - 1), new THREE.Vector3()).sub(R0[i]);
+          st.res[i].set(r.dot(f0.T[i]), r.dot(f0.N[i]), r.dot(f0.B[i]));
         }
+        st.resAt = sE;
       }
       for (let i = 1; i < D - 1; i++) {
         const r = st.res[i], w = 1 - taut;
@@ -1077,15 +1213,14 @@ class SheetPart {
       const delta = a.lerp(b, cw).sub(E);
       for (let i = 0; i < D; i++) H[i].copy(st.restDense[i]).addScaledVector(delta, st.carry[i]);
     }
-    // slide over the rib cage and the scapula, never through them
+    // slide over the rib cage, never through it (the scapula is handled per vertex, below)
     const n = new THREE.Vector3(), q = new THREE.Vector3();
     const push = st.push || (st.push = new Float32Array(D));
     push.fill(0);
     if (isRest) {
-      st.sdT = new Float32Array(D); st.sdS = new Float32Array(D);
+      st.sdT = new Float32Array(D);
       for (let i = 0; i < D; i++) {
         st.sdT[i] = Math.min(SHEET_MARGIN, polytopeDistance(ctx.thorax, H[i]));
-        st.sdS[i] = Math.min(SCAP_MARGIN, sphereClearance(ctx.scapula, H[i]));
       }
     } else {
       for (let i = 1; i < D - 1; i++) {
@@ -1094,27 +1229,26 @@ class SheetPart {
           if (d >= st.sdT[i]) break;
           H[i].addScaledVector(n, st.sdT[i] - d); push[i] += st.sdT[i] - d;
         }
-        if (this.def.moves_with === 'humerus') push[i] += liftOffSpheres(H[i], ctx.scapula, st.sdS[i]);
       }
     }
     // the whole path: the part on the trunk (lifted only where the scapula moves under it),
     // then the free part; arc lengths in rest units
     if (!st.fixedBuf) {
       st.fixedBuf = [];
-      st.fixedClear = [];
       for (let j = 0; j < J && s0[j] < sF - 1e-5; j++) {
         st.fixedBuf.push(C0[j].clone());
-        st.fixedClear.push(Math.min(SCAP_MARGIN, sphereClearance(ctx.scapRest, C0[j])));
       }
     }
+    let nFixed = 0;
+    while (nFixed < st.fixedBuf.length && s0[nFixed] < sE - 1e-5) nFixed++;
     const path = st.path, arc = st.arc;
     path.length = 0; arc.length = 0;
     const pushed = st.pushed || (st.pushed = []);
     pushed.length = 0;
-    for (let j = 0; j < st.fixedBuf.length; j++) {
+    for (let j = 0; j < nFixed; j++) {
       const f = st.fixedBuf[j].copy(C0[j]);
       path.push(f);
-      pushed.push(isRest || j === 0 || this.def.moves_with !== 'humerus' ? 0 : liftOffSpheres(f, ctx.scapula, st.fixedClear[j]));
+      pushed.push(0);
     }
     for (let i = 0; i < D; i++) { path.push(H[i]); pushed.push(push[i]); }
     // round off the dents the contact made, only around them
@@ -1265,6 +1399,8 @@ class SheetPart {
       deep.set(nd);
     }
     this.deepNode = deep;
+    this.G0 = this.G.map((g) => g.clone());
+    this.N0r = this.N.map((n) => n.clone());
     // tendon colour: from the build where it mapped the tendons, else from each vertex's place along its strand
     this.tendon = new Float32Array(nV);
     if (this.tendonW) this.tendon.set(this.tendonW);
@@ -1325,9 +1461,172 @@ class SheetPart {
       pos[3 * i + 1] = P.y + T.y * L[3 * i] + W.y * L[3 * i + 1] + N.y * n;
       pos[3 * i + 2] = P.z + T.z * L[3 * i] + W.z * L[3 * i + 1] + N.z * n;
     }
+    // The scapula glides under the latissimus: its deep surface rests on the bone (softly, over a
+    // few millimetres) instead of letting the inferior angle poke through.
+    if (this.def.moves_with === 'humerus') this.restOnScapula(ctx);
     this.position.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
+  }
+
+  // The scapula's own surface, at rest, as points with outward normals in a grid of 1 cm cells.
+  static scapulaSurface(rig, scapM) {
+    if (rig.scapSurface) return rig.scapSurface;
+    const pts = [], nrm = [];
+    rig.scapula.updateWorldMatrix(true, true);
+    const toRest = new THREE.Matrix4().copy(scapM).invert();  // wherever the scapula is now, back to rest
+    // the scapula's own mesh only: the arm's bones hang from it in the scene graph
+    [rig.scapula, ...rig.scapula.children.filter((c) => c.isMesh && !c.children.length && c.name.startsWith('Scapula'))].forEach((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.computeVertexNormals();
+      const W = new THREE.Matrix4().multiplyMatrices(toRest, o.matrixWorld);
+      const P = g.attributes.position, N = g.attributes.normal, nm = new THREE.Matrix3().getNormalMatrix(W);
+      const step = Math.max(1, Math.floor(P.count / 20000));
+      for (let i = 0; i < P.count; i += step) {
+        pts.push(new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(W));
+        nrm.push(new THREE.Vector3().fromBufferAttribute(N, i).applyMatrix3(nm).normalize());
+      }
+    });
+    const cell = 0.01, grid = new Map();
+    const key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    pts.forEach((p, i) => { const k = key(p.x, p.y, p.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+    const nearest = (x) => {
+      const cx = Math.floor(x.x / cell), cy = Math.floor(x.y / cell), cz = Math.floor(x.z / cell);
+      let best = Infinity, bi = -1;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+        const l = grid.get(`${cx + a},${cy + b},${cz + c}`);
+        if (!l) continue;
+        for (const i of l) { const d = pts[i].distanceToSquared(x); if (d < best) { best = d; bi = i; } }
+      }
+      return bi;
+    };
+    return (rig.scapSurface = { pts, nrm, nearest });
+  }
+
+  // The back of the scapula as a height field over its own plane (rest frame): for each 4 mm
+  // cell, how far back the bone reaches, draped smoothly past its edges.
+  static scapulaHeight(rig, scapM) {
+    if (rig.scapHeight) return rig.scapHeight;
+    const S = SheetPart.scapulaSurface(rig, scapM);
+    const n = rig.scapN.clone(), e1 = new THREE.Vector3(0, 1, 0).addScaledVector(n, -n.y).normalize(), e2 = new THREE.Vector3().crossVectors(n, e1);
+    const o = S.pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / S.pts.length);
+    const cell = 0.004, pad = 0.03, q = new THREE.Vector3();
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const p of S.pts) { q.subVectors(p, o); const u = q.dot(e1), v = q.dot(e2); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    u0 -= pad; v0 -= pad; u1 += pad; v1 += pad;
+    const nu = Math.ceil((u1 - u0) / cell) + 1, nv = Math.ceil((v1 - v0) / cell) + 1;
+    let h = new Float32Array(nu * nv).fill(-Infinity);
+    for (const p of S.pts) {
+      q.subVectors(p, o);
+      const iu = Math.round((q.dot(e1) - u0) / cell), iv = Math.round((q.dot(e2) - v0) / cell);
+      h[iu * nv + iv] = Math.max(h[iu * nv + iv], q.dot(n));
+    }
+    // drape past the edges (falling 1 mm per mm), then smooth so the sheet bends gently over them
+    for (let it = 0; it < Math.ceil(pad / cell); it++) {
+      const g = h.slice();
+      for (let iu = 1; iu < nu - 1; iu++) for (let iv = 1; iv < nv - 1; iv++) {
+        let m = g[iu * nv + iv];
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) m = Math.max(m, g[(iu + a) * nv + iv + b] - cell);
+        h[iu * nv + iv] = m;
+      }
+    }
+    for (let it = 0; it < 2; it++) {
+      const g = h.slice();
+      for (let iu = 1; iu < nu - 1; iu++) for (let iv = 1; iv < nv - 1; iv++) {
+        let sum = 0, cnt = 0;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const x = g[(iu + a) * nv + iv + b]; if (x > -1) { sum += x; cnt++; } }
+        if (cnt === 9) h[iu * nv + iv] = Math.max(g[iu * nv + iv], sum / cnt);
+      }
+    }
+    const at = (x) => {   // x in the rest frame: [u, v, w, height of the bone there]
+      q.subVectors(x, o);
+      const u = q.dot(e1), v = q.dot(e2), w = q.dot(n);
+      const fu = (u - u0) / cell, fv = (v - v0) / cell;
+      const iu = Math.floor(fu), iv = Math.floor(fv);
+      if (iu < 0 || iv < 0 || iu >= nu - 1 || iv >= nv - 1) return [w, -Infinity];
+      const a = fu - iu, b = fv - iv;
+      const H = h[iu * nv + iv] * (1 - a) * (1 - b) + h[(iu + 1) * nv + iv] * a * (1 - b) + h[iu * nv + iv + 1] * (1 - a) * b + h[(iu + 1) * nv + iv + 1] * a * b;
+      return [w, H];
+    };
+    return (rig.scapHeight = { n, at });
+  }
+
+  // The scapula glides under the muscle: each point keeps the clearance it had behind the bone at
+  // rest (up to a few millimetres), easing over it softly instead of letting the inferior angle
+  // poke through. Points that lie in front of the scapula at rest are left alone.
+  restOnScapula(ctx) {
+    // Worked out on the fibre grid's deep surface and spread over the grid, so the whole thickness
+    // of the sheet lifts together and smoothly.
+    const K = this.K, J = this.J, G = this.G, Nn = this.N, dp = this.deepNode;
+    const SH = SheetPart.scapulaHeight(ctx.rig, ctx.scapM);
+    const x = new THREE.Vector3();
+    const deepAt = (i) => x.copy(G[i]).addScaledVector(Nn[i], dp[i] * this.thick[i]);
+    if (!this.scapC0) {
+      this.scapC0 = new Float32Array(K * J);
+      const G0 = this.G0;
+      for (let i = 0; i < K * J; i++) {
+        const [w, H] = SH.at(x.copy(G0[i]).addScaledVector(this.N0r[i], dp[i]));
+        this.scapC0[i] = H > -1 ? w - H : 1;   // clear of the scapula at rest (beside it, or behind it)
+      }
+    }
+    const inv = new THREE.Matrix4().copy(ctx.scapM).invert();
+    const nW = SH.n.clone().transformDirection(ctx.scapM);
+    const soft = 0.004, C0 = this.scapC0, pos = this.position.array;
+    const lift = this.scapLift || (this.scapLift = new Float32Array(K * J));
+    lift.fill(0);
+    let any = false;
+    for (let i = 0; i < K * J; i++) {
+      const c0 = C0[i];
+      if (c0 < -0.004) continue;               // lies in front of the scapula at rest
+      const [w, H] = SH.at(deepAt(i).applyMatrix4(inv));
+      if (!(H > -1)) continue;
+      const d = w - H;
+      const want = Math.min(c0, 0.002 + soft) - soft;   // the soft zone ends where it was at rest
+      if (d >= want + soft || d < want - 0.03) continue;
+      const e = d - want;
+      lift[i] = (e < -soft ? want : want + (e + soft) * (e + soft) / (4 * soft)) - d;
+      any = true;
+    }
+    if (any) {
+    for (let it = 0; it < 3; it++) {
+      const l = lift.slice();
+      for (let k = 0; k < K; k++) for (let j = 0; j < J; j++) {
+        let m = l[k * J + j];
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const kk = k + a, jj = j + b;
+          if (kk >= 0 && kk < K && jj >= 0 && jj < J) m = Math.max(m, 0.6 * l[kk * J + jj]);
+        }
+        lift[k * J + j] = m;
+      }
+    }
+    for (let i = 0; i < this.vt.length; i++) {
+      const c = this.cells[i], fk = this.fk[i], fj = this.fj[i];
+      const k = lift[c] * (1 - fk) * (1 - fj) + lift[c + 1] * (1 - fk) * fj + lift[c + J] * fk * (1 - fj) + lift[c + J + 1] * fk * fj;
+      if (k <= 0) continue;
+      pos[3 * i] += nW.x * k; pos[3 * i + 1] += nW.y * k; pos[3 * i + 2] += nW.z * k;
+    }
+    }
+    // then any point still short of the bone (between grid nodes) eases out the rest of the way
+    const R0 = this.rest, nV = this.vt.length;
+    if (!this.scapV0) {
+      this.scapV0 = new Float32Array(nV);
+      for (let i = 0; i < nV; i++) {
+        const [w, H] = SH.at(x.set(R0[3 * i], R0[3 * i + 1], R0[3 * i + 2]));
+        this.scapV0[i] = H > -1 ? w - H : 1;
+      }
+    }
+    for (let i = 0; i < nV; i++) {
+      const c0 = this.scapV0[i];
+      if (c0 < -0.004) continue;
+      const [w, H] = SH.at(x.set(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]).applyMatrix4(inv));
+      if (!(H > -1)) continue;
+      const d = w - H, want = Math.min(c0, 0.001 + soft) - soft;
+      if (d >= want + soft || d < want - 0.03) continue;
+      const e = d - want;
+      const k = (e < -soft ? want : want + (e + soft) * (e + soft) / (4 * soft)) - d;
+      pos[3 * i] += nW.x * k; pos[3 * i + 1] += nW.y * k; pos[3 * i + 2] += nW.z * k;
+    }
   }
 
   // Work of each strand for an action's { region: weight }, blended across neighbouring strands
@@ -1403,7 +1702,7 @@ class SheetSide {
   update(isRest = false) {
     const rig = this.rig;
     const scapM = rig.girdleMatrix();
-    const ctx = { thorax: this.thorax, scapRest: rig.scapSpheres, scapula: rig.scapSpheres.map((b) => ({ c: b.c.clone().applyMatrix4(scapM), r: b.r })) };
+    const ctx = { rig, scapM, thorax: this.thorax };
     const clavM = rig.clavicleMatrix();
     const M = { humerus: scapM.clone().multiply(rig.H1), scapula: scapM, clavicle: clavM, girdle: { scapula: scapM, clavicle: clavM } };
     for (const p of this.parts) p.update(M[p.def.moves_with], ctx, isRest);

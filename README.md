@@ -22,7 +22,12 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
 
 ## Muscles
 
-The first muscle is the **biceps brachii** (long and short heads, both arms). More muscles will follow the same pattern.
+Two muscles so far, both on both arms:
+
+- **Biceps brachii**, with its long and short heads.
+- **Triceps brachii**, with its long, lateral and medial heads.
+
+A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`.
 
 - The **Muscles** panel lists muscles by region. Each has a checkbox to show or hide it. Click a name, or click the muscle in the 3D view, to choose it.
 - **Fire** picks the side: Both, Left or Right.
@@ -30,20 +35,30 @@ The first muscle is the **biceps brachii** (long and short heads, both arms). Mo
   - *Elbow flexion*: 0° to 130°, forearm supinated.
   - *Forearm supination*: from 130° of pronation back to full supination, with the elbow held at 90°.
   - *Shoulder flexion*: 0° to 60° at the glenohumeral joint, elbow straight.
+
+  For the triceps:
+  - *Elbow extension*: from 130° of flexion to straight. All three heads act.
+  - *Shoulder extension*: from 60° of flexion to 40° of extension. Only the long head crosses the shoulder.
+  - *Shoulder adduction*: from 60° of abduction back to the side. This is the long head again.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
 - **Focus** moves the camera to the arm that's firing. **Reset pose** returns both arms to anatomical position.
-- Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints). The readout shows the joint angles and how much the belly has shortened.
+- Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints). The readout shows the joint angles and the belly's length as a percentage of its rest length.
+- Muscles that aren't firing still respond to the joints. When the biceps flexes the elbow, the triceps lengthens, as an antagonist does.
 
 ### How the muscle deforms
 
 The bar was that the muscle should never take a shape a real one couldn't. So the mesh isn't skinned to the bones like a sleeve. Instead it's driven by its line of action:
 
-1. Each head has a centreline, computed from the mesh at build time. Every vertex is stored as a position along that line plus an offset in the line's local frame.
-2. When the joints move, the line is rebuilt. The proximal tendons stay on the bones they lie on, and where the long head wraps the humeral head it turns about the shoulder centre. From the belly to the insertion on the radius, the line is a smooth curve. Its rest bowing is stored and put back, so at rest the shape is exactly the source mesh.
+1. Each head has a centreline, computed from the mesh at build time and smoothed. Every vertex is stored as a position along that line plus an offset in the line's local frame.
+2. When the joints move, the line becomes a **path**, and the muscle's material slides along it:
+   - The upper part of the path stays on the bones. A tendon from the scapula turns about the shoulder centre, while a head that arises from the humerus moves wholly with it.
+   - The lower part is a smooth curve to the insertion. Its rest bowing is stored and put back, so at rest the shape is exactly the source mesh.
+   - The biceps leaves the bone at the start of its belly and bowstrings in front of the elbow.
+   - The triceps stays on the humerus until about 13 cm above the elbow. When the elbow bends, its path wraps over the end of the humerus and the olecranon, along the taut route round a cylinder on the elbow axis.
 3. **Tendons keep their length.** The belly takes the shortening. A little of it is taken up as the belly slides along its distal aponeurosis, so less of the distal tendon shows.
-4. **The belly keeps its volume.** Each cross-section's area grows as its length shrinks. The extra width goes mostly to the front, because the back of the biceps lies on brachialis. This gives a peaked contraction rather than a balloon.
-5. The two heads share one deformation over the belly, so they swell together and never cut into each other.
-6. The belly can't pass through the forearm bones. It flattens softly against them at deep flexion.
+4. **The belly keeps its volume.** Each cross-section's area grows as its length shrinks. The extra width goes mostly outward, away from the bone: forward for the biceps, which lies on brachialis, and backward for the triceps, which lies on the humerus. This gives a peaked contraction rather than a balloon. A stretched belly thins in depth only, so its edges stay on the bone they arise from.
+5. All heads share one deformation over the belly, so they swell together and never cut into each other. The deep surface they rest on stays put.
+6. The muscle never passes through bone. The biceps flattens softly against the forearm bones at deep flexion, and the triceps' deep fibres rest on the end of the humerus as they wrap it.
 7. In pronation the distal tendon winds around the radius, and it unwinds as the forearm supinates.
 8. Timing eases in and out. The contraction takes 1.5 s, the hold 0.6 s and the relaxation 1.3 s at normal speed.
 
@@ -120,8 +135,10 @@ humerus.rotation.z = -0.6;                         // abducts the right arm abou
 
 Muscles:
 
-- **Shoulder flexion moves only the glenohumeral joint.** The scapula and clavicle don't rotate yet, so there's no scapulohumeral rhythm. That's why the range stops at 60°.
-- **Only bones are present for contact.** Without brachialis or the forearm muscles, the biceps flattens against the forearm bones, not against soft tissue. Elbow flexion stops at 130°, because beyond that a real arm is limited by soft tissue that isn't modelled.
+- **Shoulder movements use only the glenohumeral joint.** The scapula and clavicle don't rotate yet, so there's no scapulohumeral rhythm. That's why flexion and abduction stop at 60°.
+- **Only bones are present for contact.** Without brachialis or the forearm muscles, the biceps flattens against the forearm bones, not against soft tissue. Elbow flexion stops at 130°, because beyond that a real arm is limited by soft tissue that isn't modelled. Different muscles don't collide with each other yet.
+- **The triceps' tendon lengths are set by hand.** The triceps is flat, so its tendons can't be found from the cross-section radius the way the biceps' are. Its tendon lengths in `tools/build_muscles.py` come from anatomy, not from the mesh. The broad aponeurosis on the back of the triceps is coloured as muscle, apart from its last few centimetres.
+- **The triceps wrap cylinder (2 cm) is an estimate.** It is sized to the olecranon, not fitted to the bone.
 - **The aponeurosis share is a visual setting.** The 28 % of shortening taken up along the distal aponeurosis (`APONEUROSIS_SHARE` in `js/muscles.js`) was tuned by eye, not measured.
 - **Fitted axes are geometric.** They come from this mesh's articular surfaces, not from motion-capture data. The right side is fitted and mirrored to the left.
 - **Tested in headless Chrome only,** from screenshots of each action at several points in the motion.
@@ -165,7 +182,7 @@ pip install bpy==5.3.1 scipy
 python tools/build_muscles.py -- Z-Anatomy/Startup.blend models/muscles
 ```
 
-This writes `models/muscles.json` (centrelines, tendon and belly zones, fitted joint axes, attachment footprints) and `models/muscles.bin` (vertex positions and triangles). It reads `models/joint_pivots.json` for the shoulder centre.
+This writes `models/muscles.json` (centrelines, tendon and belly zones, fitted joint axes, attachment footprints) and `models/muscles.bin` (vertex positions and triangles, about 2.5 MB). Muscles are listed in `MUSCLES` at the top of the muscle section of the script. It reads `models/joint_pivots.json` for the shoulder centre.
 
 ### Skeleton
 

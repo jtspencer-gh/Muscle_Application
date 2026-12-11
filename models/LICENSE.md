@@ -27,7 +27,8 @@ The meshes were modified for this viewer by `tools/build_skeleton.py`:
 
 The muscle files were made by `tools/build_muscles.py`:
 
-- The long and short heads of the biceps brachii and their origin and insertion patches were
+- The heads of the biceps brachii (long, short) and triceps brachii (long, lateral, medial) and
+  their origin and insertion patches were
   baked into world space and smoothed with one level of subdivision. The short head's origin
   patch exists only on the right side in the source, so it was mirrored for the left.
 - Centrelines, tendon and belly zones and joint axes (elbow flexion, forearm rotation) were

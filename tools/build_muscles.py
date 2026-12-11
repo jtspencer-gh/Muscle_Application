@@ -1,4 +1,4 @@
-"""Build the muscle data for the viewer from the Z-Anatomy Blender file.
+"""Build the muscle data for the viewer (biceps and triceps brachii) from the Z-Anatomy Blender file.
 
     pip install bpy==5.3.1 scipy
     python tools/build_muscles.py -- Z-Anatomy/Startup.blend models/muscles
@@ -8,7 +8,7 @@ Writes models/muscles.json (metadata, centrelines, joint axes) and models/muscle
 models/skeleton.glb, so the muscles line up with the bones without any transform.
 
 What it computes
-- Each muscle part (for the biceps: long head and short head, both sides), smoothed with one
+- Each muscle part (biceps: long and short heads; triceps: long, lateral and medial heads; both sides), smoothed with one
   level of subdivision.
 - A centreline for each part: vertices are ordered by geodesic distance from the proximal
   end to the distal end over the mesh surface, binned, and the bin centroids are smoothed.
@@ -177,18 +177,46 @@ def zones(C, prof, thick=0.0062):
 
 
 # ---------------------------------------------------------------- muscle parts
-patch = {}
-for n in ['Biceps brachii muscle.er', 'Biceps brachii muscle.el', 'Long head of biceps brachii.or',
-          'Long head of biceps brachii.ol', 'Short head of biceps brachii.ol']:
-    patch[n] = mesh(n)
-# Z-Anatomy has only one short-head origin patch (on the right scapula, named .ol); mirror it for the left.
-patch_sets = {
-    'r': {'long_origin': patch['Long head of biceps brachii.or'], 'short_origin': patch['Short head of biceps brachii.ol'],
-          'insertion': patch['Biceps brachii muscle.er']},
-    'l': {'long_origin': patch['Long head of biceps brachii.ol'],
-          'short_origin': (mirror(patch['Short head of biceps brachii.ol'][0]), patch['Short head of biceps brachii.ol'][1][:, ::-1]),
-          'insertion': patch['Biceps brachii muscle.el']},
-}
+def side_name(name, s):
+    return name.replace('{s}', s)
+
+# One entry per muscle. Patch names use {s} for the side letter (r or l). A part either runs
+# to the muscle's insertion, or "joins" another part partway (its distal end merges into it).
+# "host": the part whose curve also drives this part's belly, so heads swell as one.
+MUSCLES = [
+    dict(id='biceps_brachii', label='Biceps brachii', region='Upper limb', group='Arm · anterior compartment',
+         outward='anterior', insertion_bone='Radius', wrap=True, contact='forearm',
+         insertion='Biceps brachii muscle.e{s}',
+         parts=[
+             dict(id='long', label='Long head', obj='Long head of biceps brachii.{s}',
+                  origin='Long head of biceps brachii.o{s}', origin_bone='Scapula'),
+             # Z-Anatomy has only one short-head origin patch (right scapula, named .ol): mirrored for the left.
+             dict(id='short', label='Short head', obj='Short head of biceps brachii.{s}',
+                  origin={'r': ('Short head of biceps brachii.ol', False), 'l': ('Short head of biceps brachii.ol', True)},
+                  origin_bone='Scapula', joins='long', host='long'),
+         ]),
+    dict(id='triceps_brachii', label='Triceps brachii', region='Upper limb', group='Arm · posterior compartment',
+         outward='posterior', insertion_bone='Ulna', wrap=False, contact='elbow',
+         insertion='Triceps brachii muscle.e{s}',
+         parts=[
+             dict(id='long', label='Long head', obj='Long head of triceps brachii.{s}',
+                  origin='Long head of triceps brachii.o{s}', origin_bone='Scapula', tendons_m=(0.03, 0.045)),
+             dict(id='lateral', label='Lateral head', obj='Lateral head of triceps brachii.{s}',
+                  origin='Lateral head of triceps brachii.o{s}', origin_bone='Humerus', host='long', tendons_m=(0.008, 0.04)),
+             dict(id='medial', label='Medial head', obj='Medial head of triceps brachii.{s}',
+                  origin='Medial head of triceps brachii.o{s}', origin_bone='Humerus', host='long', tendons_m=(0.0, 0.012),
+                  start='top'),  # its origin is a long strip on the humerus: run the line from its top
+         ]),
+]
+
+
+def patch_mesh(spec, s):
+    if isinstance(spec, dict):
+        name, flip = spec[s]
+        V, F = mesh(name)
+        return (mirror(V), F[:, ::-1]) if flip else (V, F)
+    return mesh(side_name(spec, s))
+
 
 blob = bytearray()
 def put(arr, dtype):
@@ -198,53 +226,68 @@ def put(arr, dtype):
     off = len(blob); blob += a.tobytes()
     return {'offset': off, 'count': int(a.size), 'type': {np.float32: 'f32', np.uint16: 'u16', np.uint32: 'u32'}[dtype]}
 
-sides = {}
-for s in 'rl':
-    pt = patch_sets[s]
-    ins = pt['insertion'][0].mean(0)
-    parts = {}
-    for key, obj, org in [('long', 'Long head of biceps brachii', pt['long_origin'][0].mean(0)),
-                          ('short', 'Short head of biceps brachii', pt['short_origin'][0].mean(0))]:
-        V, F = mesh(f'{obj}.{s}', 1)
-        distal = ins if key == 'long' else V[np.argmin(V[:, 1])]
-        C = centreline(V, F, org, distal)
-        prof = radius_profile(V, C)
-        sA, sB, L = zones(C, prof)
-        parts[key] = dict(V=V, F=F, C=C, prof=prof, sA=sA, sB=sB, L=L, label=obj)
-        print(s, key, len(V), 'verts', 'length %.1f cm' % (L * 100), 'belly %.1f-%.1f cm' % (sA * 100, sB * 100),
-              'max radius %.1f mm' % (prof.max() * 1000))
-    # where the short head joins the long head (arc length along the long head's centreline)
-    Cl = parts['long']['C']; sl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Cl, axis=0), axis=1))]
-    end = parts['short']['C'][-1]
-    parts['short']['join_s'] = float(sl[int(np.argmin(np.linalg.norm(Cl - end, axis=1)))])
-    out_parts = []
-    for key in ['long', 'short']:
-        p = parts[key]
-        out_parts.append({
-            'id': key, 'label': 'Long head' if key == 'long' else 'Short head',
-            'positions': put(p['V'], np.float32),
-            'indices': put(p['F'], np.uint16 if len(p['V']) < 65536 else np.uint32),
-            'centreline': np.round(p['C'], 5).tolist(),
-            'radius_profile_m': np.round(p['prof'], 5).tolist(),
-            'belly_start_m': round(p['sA'], 5), 'belly_end_m': round(p['sB'], 5), 'length_m': round(p['L'], 5),
-            **({'joins': 'long', 'join_at_m': round(p['join_s'], 5)} if 'join_s' in p else {}),
-        })
-    marks = []
-    for key, kind, bone in [('long_origin', 'origin', 'Scapula'), ('short_origin', 'origin', 'Scapula'), ('insertion', 'insertion', 'Radius')]:
-        V, F = pt[key]
-        marks.append({'id': key, 'kind': kind, 'bone': f'{bone}.{s}', 'centre': np.round(V.mean(0), 5).tolist(),
+out_muscles = []
+for M in MUSCLES:
+    sides = {}
+    for s in 'rl':
+        insP = patch_mesh(M['insertion'], s)
+        ins = insP[0].mean(0)
+        parts = {}
+        origins = {}
+        for P in M['parts']:
+            origins[P['id']] = patch_mesh(P['origin'], s)
+            V, F = mesh(side_name(P['obj'], s), 1)
+            distal = V[np.argmin(V[:, 1])] if 'joins' in P else ins
+            start = V[np.argmax(V[:, 1])] if P.get('start') == 'top' else origins[P['id']][0].mean(0)
+            C = centreline(V, F, start, distal)
+            prof = radius_profile(V, C)
+            sA, sB, L = zones(C, prof)
+            if 'tendons_m' in P:
+                # flat muscles (triceps) have no thin tendon to find by radius: lengths from anatomy
+                sA, sB = P['tendons_m'][0], L - P['tendons_m'][1]
+            sC = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))]
+            if 'tendons_m' in P:
+                tw = 1 - np.minimum(np.clip((sC - sA) / 0.012 + 0.5, 0, 1), np.clip((sB - sC) / 0.012 + 0.5, 0, 1))
+            else:
+                x = np.clip((prof - 0.0052) / (0.0085 - 0.0052), 0, 1); tw = 1 - x * x * (3 - 2 * x)
+            parts[P['id']] = dict(V=V, F=F, C=C, prof=prof, sA=sA, sB=sB, L=L, tw=tw)
+            print(M['id'], s, P['id'], len(V), 'verts', 'length %.1f cm' % (L * 100),
+                  'belly %.1f-%.1f cm' % (sA * 100, sB * 100), 'max radius %.1f mm' % (prof.max() * 1000))
+        out_parts = []
+        for P in M['parts']:
+            p = parts[P['id']]
+            extra = {}
+            if 'joins' in P:
+                Cj = parts[P['joins']]['C']; sj = np.r_[0, np.cumsum(np.linalg.norm(np.diff(Cj, axis=0), axis=1))]
+                extra = {'joins': P['joins'], 'join_at_m': round(float(sj[int(np.argmin(np.linalg.norm(Cj - p['C'][-1], axis=1)))]), 5)}
+            if 'host' in P: extra['host'] = P['host']
+            out_parts.append({
+                'id': P['id'], 'label': P['label'], 'origin_bone': P['origin_bone'],
+                'positions': put(p['V'], np.float32),
+                'indices': put(p['F'], np.uint16 if len(p['V']) < 65536 else np.uint32),
+                'centreline': np.round(p['C'], 5).tolist(),
+                'radius_profile_m': np.round(p['prof'], 5).tolist(),
+                'tendon_weight': np.round(p['tw'], 3).tolist(),
+                'belly_start_m': round(p['sA'], 5), 'belly_end_m': round(p['sB'], 5), 'length_m': round(p['L'], 5),
+                **extra,
+            })
+        marks = []
+        for P in M['parts']:
+            V, F = origins[P['id']]
+            marks.append({'id': P['id'] + '_origin', 'kind': 'origin', 'bone': f"{P['origin_bone']}.{s}", 'centre': np.round(V.mean(0), 5).tolist(),
+                          'positions': put(V, np.float32), 'indices': put(F, np.uint16)})
+        V, F = insP
+        marks.append({'id': 'insertion', 'kind': 'insertion', 'bone': f"{M['insertion_bone']}.{s}", 'centre': np.round(V.mean(0), 5).tolist(),
                       'positions': put(V, np.float32), 'indices': put(F, np.uint16)})
-    sides[s] = {'parts': out_parts, 'attachments': marks,
-                'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}
+        sides[s] = {'parts': out_parts, 'attachments': marks,
+                    'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}
+    out_muscles.append({k: M[k] for k in ('id', 'label', 'region', 'group', 'outward', 'insertion_bone', 'wrap', 'contact')} | {'sides': sides})
 
 meta = {
     'units': 'metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb)',
     'source': 'Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)',
     'axis_fit': axes_meta,
-    'muscles': [{
-        'id': 'biceps_brachii', 'label': 'Biceps brachii', 'region': 'Upper limb', 'group': 'Arm · anterior compartment',
-        'sides': sides,
-    }],
+    'muscles': out_muscles,
 }
 json.dump(meta, open(OUT + '.json', 'w'), indent=1)
 open(OUT + '.bin', 'wb').write(bytes(blob))

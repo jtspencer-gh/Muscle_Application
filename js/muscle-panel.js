@@ -99,7 +99,7 @@ export function createMusclePanel({ lib, player, flyTo }) {
   el.speed.addEventListener('change', () => { player.speed = parseFloat(el.speed.value); });
 
   el.reset.addEventListener('click', () => {
-    player.prepare(current, { start: { shoulder: 0, elbow: 0, pron: 0 } }, 'both');
+    player.prepare(current, { start: {} }, 'both');
     el.scrub.value = 0;
   });
 
@@ -132,9 +132,11 @@ export function createMusclePanel({ lib, player, flyTo }) {
     for (const s of sides) target.add(current.sides[s].rig.elbowPoint);
     target.divideScalar(sides.length);
     target.y += 0.08;
+    // front for the biceps, back for the triceps; from the side for one arm
+    const fz = current.outward === 'posterior' ? -1 : 1;
     let dir;
-    if (which === 'both' || action?.id === 'supination') dir = new THREE.Vector3(which === 'left' ? 0.35 : which === 'right' ? -0.35 : 0, 0.15, 1);
-    else dir = new THREE.Vector3(which === 'right' ? -1 : 1, 0.12, 0.55);
+    if (which === 'both' || action?.id === 'supination') dir = new THREE.Vector3(which === 'left' ? 0.35 : which === 'right' ? -0.35 : 0, 0.15, fz);
+    else dir = new THREE.Vector3(which === 'right' ? -1 : 1, 0.12, 0.55 * fz);
     dir.normalize();
     const dist = which === 'both' ? 1.25 : 0.85;
     flyTo(target, target.clone().addScaledVector(dir, dist));
@@ -160,8 +162,9 @@ export function createMusclePanel({ lib, player, flyTo }) {
     const ms = current.sides[s];
     if (!ms) return;
     const p = ms.rig.pose;
-    const short = Math.max(0, ms.shortening * 100);
-    const txt = `Elbow flexion ${p.elbow.toFixed(0)}° · Pronation ${p.pron.toFixed(0)}° · Shoulder flexion ${p.shoulder.toFixed(0)}° · Belly shortening ${short.toFixed(0)} %`;
+    const len = Math.round((1 - ms.shortening) * 100);
+    const sh = p.shoulder < -0.5 ? `Shoulder extension ${(-p.shoulder).toFixed(0)}°` : `Shoulder flexion ${p.shoulder.toFixed(0)}°`;
+    const txt = `Elbow flexion ${p.elbow.toFixed(0)}° · Pronation ${p.pron.toFixed(0)}° · ${sh} · Abduction ${p.abd.toFixed(0)}° · Belly length ${len} % of rest`;
     if (el.readout.textContent !== txt) el.readout.textContent = txt;
     const st = player.state[s];
     if (st && st.phase !== 'manual' && st.muscle === current && st.action === action) {

@@ -1294,8 +1294,9 @@ class SheetSide {
 // ------------------------------------------------------------------ public API
 export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
   const [meta, buf] = await Promise.all([
-    fetch(`${url}.json`).then((r) => r.json()),
-    fetch(`${url}.bin`).then((r) => r.arrayBuffer()),
+    // 'no-cache' revalidates with the server, so the data always matches this code after a release
+    fetch(`${url}.json`, { cache: 'no-cache' }).then((r) => r.json()),
+    fetch(`${url}.bin`, { cache: 'no-cache' }).then((r) => r.arrayBuffer()),
   ]);
   const group = new THREE.Group();
   group.name = 'Muscles';

@@ -8313,6 +8313,946 @@
      }
     }
    }
+  },
+  {
+   "id": "pectoralis_major",
+   "label": "Pectoralis major",
+   "region": "Trunk",
+   "group": "Chest",
+   "outward": "anterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Pectoralis major",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 6165704,
+        "count": 20349,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6247100,
+        "count": 40686,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6328472,
+        "count": 6783,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6355604,
+        "count": 6783,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6382736,
+        "count": 2880,
+        "type": "f32"
+       },
+       "K": 20,
+       "J": 48,
+       "free_m": 0.1,
+       "prox_tendon_m": [
+        0.006,
+        0.006
+       ],
+       "dist_tendon_m": 0.025,
+       "region_names": [
+        "clavicular",
+        "sternal",
+        "abdominal"
+       ],
+       "arm_path": "chord",
+       "arm_frame": "trunk",
+       "tendon": {
+        "offset": 6394256,
+        "count": 6783,
+        "type": "f32"
+       },
+       "strand_region": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.993,
+         0.007,
+         0.0
+        ],
+        [
+         0.783,
+         0.217,
+         0.0
+        ],
+        [
+         0.026,
+         0.974,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.996,
+         0.004
+        ],
+        [
+         0.0,
+         0.945,
+         0.055
+        ],
+        [
+         0.0,
+         0.606,
+         0.394
+        ],
+        [
+         0.0,
+         0.004,
+         0.996
+        ],
+        [
+         0.0,
+         0.001,
+         0.999
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "strand_clavicle": [
+        1.0,
+        0.993,
+        0.783,
+        0.026,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Pectoralis major",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 6421388,
+        "count": 20349,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6502784,
+        "count": 40686,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6584156,
+        "count": 6783,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6611288,
+        "count": 6783,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6638420,
+        "count": 2880,
+        "type": "f32"
+       },
+       "K": 20,
+       "J": 48,
+       "free_m": 0.1,
+       "prox_tendon_m": [
+        0.006,
+        0.006
+       ],
+       "dist_tendon_m": 0.025,
+       "region_names": [
+        "clavicular",
+        "sternal",
+        "abdominal"
+       ],
+       "arm_path": "chord",
+       "arm_frame": "trunk",
+       "tendon": {
+        "offset": 6649940,
+        "count": 6783,
+        "type": "f32"
+       },
+       "strand_region": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.993,
+         0.007,
+         0.0
+        ],
+        [
+         0.783,
+         0.217,
+         0.0
+        ],
+        [
+         0.026,
+         0.974,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         1.0,
+         0.0
+        ],
+        [
+         0.0,
+         0.996,
+         0.004
+        ],
+        [
+         0.0,
+         0.945,
+         0.055
+        ],
+        [
+         0.0,
+         0.606,
+         0.394
+        ],
+        [
+         0.0,
+         0.004,
+         0.996
+        ],
+        [
+         0.0,
+         0.001,
+         0.999
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ],
+       "strand_clavicle": [
+        1.0,
+        0.993,
+        0.783,
+        0.026,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "pectoralis_minor",
+   "label": "Pectoralis minor",
+   "region": "Trunk",
+   "group": "Chest",
+   "outward": "anterior",
+   "insertion_bone": "Scapula",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Pectoralis minor",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6677072,
+        "count": 3093,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6689444,
+        "count": 6210,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6701864,
+        "count": 1031,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6705988,
+        "count": 1031,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6710112,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.008,
+        0.008
+       ],
+       "dist_tendon_m": 0.015
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Pectoralis minor",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6713952,
+        "count": 3093,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6726324,
+        "count": 6210,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6738744,
+        "count": 1031,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6742868,
+        "count": 1031,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6746992,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.008,
+        0.008
+       ],
+       "dist_tendon_m": 0.015
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "subclavius",
+   "label": "Subclavius",
+   "region": "Trunk",
+   "group": "Chest",
+   "outward": "anterior",
+   "insertion_bone": "Clavicle",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Subclavius",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6750832,
+        "count": 594,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6753208,
+        "count": 1188,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6755584,
+        "count": 198,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6756376,
+        "count": 198,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6757168,
+        "count": 576,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 32,
+       "fixed_m": 0.005,
+       "prox_tendon_m": [
+        0.012,
+        0.012
+       ],
+       "strand_clavicle": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Subclavius",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6759472,
+        "count": 594,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6761848,
+        "count": 1188,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6764224,
+        "count": 198,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6765016,
+        "count": 198,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6765808,
+        "count": 576,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 32,
+       "fixed_m": 0.005,
+       "prox_tendon_m": [
+        0.012,
+        0.012
+       ],
+       "strand_clavicle": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "serratus_anterior",
+   "label": "Serratus anterior",
+   "region": "Trunk",
+   "group": "Chest",
+   "outward": "lateral",
+   "insertion_bone": "Scapula",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Serratus anterior",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6768112,
+        "count": 11352,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6813520,
+        "count": 22716,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 6858952,
+        "count": 3784,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 6874088,
+        "count": 3784,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 6889224,
+        "count": 2304,
+        "type": "f32"
+       },
+       "K": 16,
+       "J": 48,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.006,
+        0.006
+       ],
+       "scapula_contact": true,
+       "tendon": {
+        "offset": 6898440,
+        "count": 3784,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Serratus anterior",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 6913576,
+        "count": 11352,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 6958984,
+        "count": 22716,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 7004416,
+        "count": 3784,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 7019552,
+        "count": 3784,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 7034688,
+        "count": 2304,
+        "type": "f32"
+       },
+       "K": 16,
+       "J": 48,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.006,
+        0.006
+       ],
+       "scapula_contact": true,
+       "tendon": {
+        "offset": 7043904,
+        "count": 3784,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
   }
  ],
  "girdle": {

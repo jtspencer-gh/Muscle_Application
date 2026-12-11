@@ -353,6 +353,12 @@ def sheet_part(P, s):
         if dS[np.argmin(rI)] > dS[np.argmax(rI)]:
             rI = 1 - rI
         print('   insertion line starts on', P['insertion_starts_at'])
+    if 'insertion_start_dir' in P:
+        # the fibres from the top of the origin insert at the end of the insertion line that lies
+        # furthest this way (the deltoid's front fibres on the front limb of its V)
+        dd = V[iI] @ np.array(P['insertion_start_dir'], float)
+        if dd[np.argmin(rI)] < dd[np.argmax(rI)]:
+            rI = 1 - rI
     # Pair the two lines so the fibres do not cross: follow the fibre direction (steepest
     # ascent of t) from points along the origin and see where on the insertion they arrive.
     nb = [[] for _ in range(len(V))]
@@ -370,7 +376,7 @@ def sheet_part(P, s):
         if i in rpos:
             us.append(x); land.append(rpos[i])
     c = np.corrcoef(us, land)[0, 1] if len(us) > 2 else 0
-    if 'insertion_starts_at' in P:
+    if 'insertion_starts_at' in P or 'insertion_start_dir' in P:
         c = 1
     elif abs(c) < 0.5:
         # too few fibres arrived to tell: fall back on the harmonic field's order at the insertion
@@ -391,6 +397,9 @@ def sheet_part(P, s):
             w = np.exp(-((par - x) / (0.7 / K)) ** 2)
             c = (w[:, None] * V[idx]).sum(0) / w.sum()
             out.append(int(idx[np.argmin(np.linalg.norm(V[idx] - c, axis=1))]))
+        if P.get('edge_strands'):
+            # the outermost fibres run along the very edges of the muscle, so the grid covers it all
+            out[0], out[-1] = int(idx[np.argmin(par)]), int(idx[np.argmax(par)])
         return out
     a_idx, b_idx = ends(iO, uO), ends(iI, rI)
     G = coo_matrix((np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1), (E[:, 0], E[:, 1])), shape=(len(V),) * 2).tocsr()
@@ -470,7 +479,10 @@ def sheet_part(P, s):
               % (1000 * np.median(np.abs(ts - t)) * np.median([np.linalg.norm(np.diff(S[k], axis=0), axis=1).sum() for k in range(K)]),
                  1000 * np.abs(ts - t).max() * np.median([np.linalg.norm(np.diff(S[k], axis=0), axis=1).sum() for k in range(K)])))
         out['t'], out['uh'] = ts, np.clip(us, 0, 1)
-    if 'regions' in P:
+    if 'regions' in P and P.get('region_by_origin'):
+        out.update(regions_by_origin(P, s, S))
+        out['tendon'] = strand_tendon(P, S, out['t'], out['uh'])
+    elif 'regions' in P:
         out.update(fibre_anatomy(P, s, V, t, uh, S, isI, G))
     if P.get('tendon_from_pieces'):
         # Merged into one surface, the fibre coordinates come out a little differently from those
@@ -573,6 +585,16 @@ def spinous_tip_y(name):
     return float(B[np.argmin(B[:, 2]), 1])          # the most posterior point of the vertebra
 
 
+def regions_by_origin(P, s, S):
+    """Which of Z-Anatomy's parts each strand belongs to (the deltoid's front, middle and back
+    fibres), from where it arises: blended over a few millimetres where two parts meet."""
+    d = np.stack([cKDTree(mesh(n.replace('{s}', s))[0]).query(S[:, 0])[0] for n in P['regions']], axis=1)
+    w = np.exp(-(d - d.min(1, keepdims=True)) / P.get('region_blend_m', 0.004))
+    w /= w.sum(1, keepdims=True)
+    print('   strand regions %s: %s' % (P['region_names'], np.round(w.sum(0), 1)))
+    return dict(region=w)
+
+
 def fibre_anatomy(P, s, V, t, uh, S, isI, G):
     """Tendons, fibre regions and insertion bones of a merged sheet (the trapezius), from anatomy:
     - origin: a thin tendinous edge along the occiput and the spinous processes, widening into the
@@ -653,6 +675,53 @@ SHEETS = [
                      region_names=['upper', 'middle', 'lower'],
                      origin_bones=['Occipital bone'] + CV + TV, insertion_bones=['Clavicle.{s}', 'Scapula.{s}'],
                      insertion_starts_at='Clavicle.{s}', fixed_m=0.02, fill_fibre_coords=True, simplify=0.45)]),
+    # The deltoid and the muscles of the rotator cuff, and the teres major: from the shoulder
+    # girdle to the humerus. They ride on the scapula and their insertions move with the arm;
+    # their fibres wrap over the head of the humerus. Origins and insertions are Z-Anatomy's own
+    # attachment patches.
+    dict(id='deltoid', label='Deltoid', region='Upper limb', group='Shoulder', outward='lateral',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Deltoid', K=24, J=48, moves_with='arm',
+                     objs=['Clavicular part of deltoid muscle.{s}', 'Acromial part of deltoid muscle.{s}',
+                           'Scapular spinal part of deltoid muscle.{s}'], merge_keep=0.15,
+                     regions=['Clavicular part of deltoid muscle.{s}', 'Acromial part of deltoid muscle.{s}',
+                              'Scapular spinal part of deltoid muscle.{s}'],
+                     region_names=['front', 'middle', 'back'], region_by_origin=True, insertion_start_dir=(0, 0, 1), edge_strands=True,
+                     origin_bones=['Clavicular part of deltoid muscle.o{s}', 'Acromial part of deltoid muscle.o{s}',
+                                   'Scapular spinal part of deltoid muscle.o{s}'],
+                     insertion_bones=['Deltoid muscle.e{s}'], origin_gap=0.004, insertion_gap=0.006, midline=-1,
+                     fixed_m=0.012, prox_tendon_m=(0.01, 0.01), dist_tendon_m=0.02, head_wrap_m=0.045,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.35)]),
+    dict(id='supraspinatus', label='Supraspinatus', region='Upper limb', group='Shoulder · rotator cuff', outward='posterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Supraspinatus', obj='Supraspinatus muscle.{s}', K=8, J=40, moves_with='arm',
+                     origin_bones=['Supraspinatus muscle.o{s}'], insertion_bones=['Supraspinatus muscle.e{s}'],
+                     origin_gap=0.004, insertion_gap=0.006, midline=-1, free_m=0.06, dist_tendon_m=0.025, head_wrap_m=0.04,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.5)]),
+    dict(id='infraspinatus', label='Infraspinatus', region='Upper limb', group='Shoulder · rotator cuff', outward='posterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Infraspinatus', obj='Infraspinatus muscle.{s}', K=12, J=40, moves_with='arm',
+                     origin_bones=['Infraspinatus muscle.o{s}'], insertion_bones=['Infraspinatus muscle.e{s}'],
+                     origin_gap=0.004, insertion_gap=0.006, midline=-1, free_m=0.07, dist_tendon_m=0.025, head_wrap_m=0.04,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.5)]),
+    dict(id='teres_minor', label='Teres minor', region='Upper limb', group='Shoulder · rotator cuff', outward='posterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Teres minor', obj='Teres minor muscle.{s}', K=6, J=40, moves_with='arm',
+                     origin_bones=['Teres minor muscle.o{s}'], insertion_bones=['Teres minor muscle.e{s}'],
+                     origin_gap=0.004, insertion_gap=0.006, midline=-1, free_m=0.06, dist_tendon_m=0.015, head_wrap_m=0.04,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.5)]),
+    dict(id='subscapularis', label='Subscapularis', region='Upper limb', group='Shoulder · rotator cuff', outward='anterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Subscapularis', obj='Subscapularis muscle.{s}', K=12, J=40, moves_with='arm',
+                     origin_bones=['Subscapularis muscle.o{s}'], insertion_bones=['Subscapularis muscle.e{s}'],
+                     origin_gap=0.004, insertion_gap=0.006, midline=-1, free_m=0.06, dist_tendon_m=0.02, head_wrap_m=0.04,
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.5)]),
+    dict(id='teres_major', label='Teres major', region='Upper limb', group='Shoulder', outward='posterior',
+         insertion_bone='Humerus',
+         parts=[dict(id='main', label='Teres major', obj='Teres major muscle.{s}', K=8, J=40, moves_with='arm',
+                     origin_bones=['Teres major muscle.o{s}'], insertion_bones=['Humerus.{s}'],
+                     origin_gap=0.004, insertion_gap=0.004, midline=-1, free_m=0.12, dist_tendon_m=0.03, arm_path='chord',
+                     fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, smooth_fibre_steps=200, simplify=0.5)]),
     # Deep to the trapezius, from the spine to the medial border of the scapula. They move only
     # with the shoulder girdle.
     dict(id='levator_scapulae', label='Levator scapulae', region='Trunk', group='Back · deep', outward='posterior',
@@ -795,11 +864,12 @@ for M in SHEETS:
                 'positions': put(V, np.float32), 'indices': put(F, np.uint16 if len(V) < 65536 else np.uint32),
                 'fibre_t': put(r['t'], np.float32), 'fibre_u': put(r['uh'], np.float32),
                 'strands': put(S, np.float32), 'K': P['K'], 'J': P['J'],
-                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names') if k in P},
+                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names', 'head_wrap_m', 'arm_path') if k in P},
                 **({'tendon': put(r['tendon'], np.float32)} if 'tendon' in r else {}),
                 **({'strand_a': np.round(r['strand_a'], 5).tolist(),
-                    'strand_b': np.round(r['strand_b'], 5).tolist(), 'strand_region': np.round(r['region'], 3).tolist(),
+                    'strand_b': np.round(r['strand_b'], 5).tolist(),
                     'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'strand_a' in r else {}),
+                **({'strand_region': np.round(r['region'], 3).tolist()} if 'region' in r else {}),
             })
         sides[s] = {'parts': out_parts, 'attachments': [],
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}

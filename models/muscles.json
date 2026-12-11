@@ -6119,6 +6119,32 @@
         0.22169,
         0.22344
        ],
+       "strand_clavicle": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.961,
+        0.588,
+        0.142,
+        0.002,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
        "strand_region": [
         [
          1.0,
@@ -6240,32 +6266,6 @@
          0.0,
          1.0
         ]
-       ],
-       "strand_clavicle": [
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        0.961,
-        0.588,
-        0.142,
-        0.002,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0
        ]
       }
      ],
@@ -6399,6 +6399,32 @@
         0.22169,
         0.22344
        ],
+       "strand_clavicle": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        0.961,
+        0.588,
+        0.142,
+        0.002,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ],
        "strand_region": [
         [
          1.0,
@@ -6520,33 +6546,1259 @@
          0.0,
          1.0
         ]
-       ],
-       "strand_clavicle": [
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        1.0,
-        0.961,
-        0.588,
-        0.142,
-        0.002,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0
        ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "deltoid",
+   "label": "Deltoid",
+   "region": "Upper limb",
+   "group": "Shoulder",
+   "outward": "lateral",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Deltoid",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5227744,
+        "count": 21183,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5312476,
+        "count": 42354,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5397184,
+        "count": 7061,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5425428,
+        "count": 7061,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5453672,
+        "count": 3456,
+        "type": "f32"
+       },
+       "K": 24,
+       "J": 48,
+       "fixed_m": 0.012,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ],
+       "dist_tendon_m": 0.02,
+       "region_names": [
+        "front",
+        "middle",
+        "back"
+       ],
+       "head_wrap_m": 0.045,
+       "tendon": {
+        "offset": 5467496,
+        "count": 7061,
+        "type": "f32"
+       },
+       "strand_region": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.993,
+         0.007,
+         0.0
+        ],
+        [
+         0.935,
+         0.065,
+         0.0
+        ],
+        [
+         0.404,
+         0.596,
+         0.0
+        ],
+        [
+         0.207,
+         0.792,
+         0.0
+        ],
+        [
+         0.032,
+         0.966,
+         0.002
+        ],
+        [
+         0.004,
+         0.971,
+         0.024
+        ],
+        [
+         0.0,
+         0.778,
+         0.222
+        ],
+        [
+         0.0,
+         0.441,
+         0.559
+        ],
+        [
+         0.0,
+         0.089,
+         0.91
+        ],
+        [
+         0.0,
+         0.021,
+         0.979
+        ],
+        [
+         0.0,
+         0.002,
+         0.998
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Deltoid",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5495740,
+        "count": 21183,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5580472,
+        "count": 42354,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5665180,
+        "count": 7061,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5693424,
+        "count": 7061,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5721668,
+        "count": 3456,
+        "type": "f32"
+       },
+       "K": 24,
+       "J": 48,
+       "fixed_m": 0.012,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ],
+       "dist_tendon_m": 0.02,
+       "region_names": [
+        "front",
+        "middle",
+        "back"
+       ],
+       "head_wrap_m": 0.045,
+       "tendon": {
+        "offset": 5735492,
+        "count": 7061,
+        "type": "f32"
+       },
+       "strand_region": [
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         1.0,
+         0.0,
+         0.0
+        ],
+        [
+         0.993,
+         0.007,
+         0.0
+        ],
+        [
+         0.935,
+         0.065,
+         0.0
+        ],
+        [
+         0.404,
+         0.596,
+         0.0
+        ],
+        [
+         0.207,
+         0.792,
+         0.0
+        ],
+        [
+         0.032,
+         0.966,
+         0.002
+        ],
+        [
+         0.004,
+         0.971,
+         0.024
+        ],
+        [
+         0.0,
+         0.778,
+         0.222
+        ],
+        [
+         0.0,
+         0.441,
+         0.559
+        ],
+        [
+         0.0,
+         0.089,
+         0.91
+        ],
+        [
+         0.0,
+         0.021,
+         0.979
+        ],
+        [
+         0.0,
+         0.002,
+         0.998
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ],
+        [
+         0.0,
+         0.0,
+         1.0
+        ]
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "supraspinatus",
+   "label": "Supraspinatus",
+   "region": "Upper limb",
+   "group": "Shoulder \u00b7 rotator cuff",
+   "outward": "posterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Supraspinatus",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5763736,
+        "count": 1077,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5768044,
+        "count": 2142,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5772328,
+        "count": 359,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5773764,
+        "count": 359,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5775200,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.025,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5779040,
+        "count": 359,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Supraspinatus",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5780476,
+        "count": 1077,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5784784,
+        "count": 2142,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5789068,
+        "count": 359,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5790504,
+        "count": 359,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5791940,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.025,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5795780,
+        "count": 359,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "infraspinatus",
+   "label": "Infraspinatus",
+   "region": "Upper limb",
+   "group": "Shoulder \u00b7 rotator cuff",
+   "outward": "posterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Infraspinatus",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5797216,
+        "count": 2379,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5806732,
+        "count": 4746,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5816224,
+        "count": 793,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5819396,
+        "count": 793,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5822568,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "free_m": 0.07,
+       "dist_tendon_m": 0.025,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5828328,
+        "count": 793,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Infraspinatus",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5831500,
+        "count": 2379,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5841016,
+        "count": 4746,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5850508,
+        "count": 793,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5853680,
+        "count": 793,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5856852,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "free_m": 0.07,
+       "dist_tendon_m": 0.025,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5862612,
+        "count": 793,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "teres_minor",
+   "label": "Teres minor",
+   "region": "Upper limb",
+   "group": "Shoulder \u00b7 rotator cuff",
+   "outward": "posterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Teres minor",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5865784,
+        "count": 1146,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5870368,
+        "count": 2280,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5874928,
+        "count": 382,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5876456,
+        "count": 382,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5877984,
+        "count": 720,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.015,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5880864,
+        "count": 382,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Teres minor",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5882392,
+        "count": 1146,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5886976,
+        "count": 2280,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5891536,
+        "count": 382,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5893064,
+        "count": 382,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5894592,
+        "count": 720,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.015,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5897472,
+        "count": 382,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "subscapularis",
+   "label": "Subscapularis",
+   "region": "Upper limb",
+   "group": "Shoulder \u00b7 rotator cuff",
+   "outward": "anterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Subscapularis",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5899000,
+        "count": 2196,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5907784,
+        "count": 4428,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5916640,
+        "count": 732,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5919568,
+        "count": 732,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5922496,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.02,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5928256,
+        "count": 732,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Subscapularis",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5931184,
+        "count": 2196,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5939968,
+        "count": 4428,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5948824,
+        "count": 732,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5951752,
+        "count": 732,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5954680,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "free_m": 0.06,
+       "dist_tendon_m": 0.02,
+       "head_wrap_m": 0.04,
+       "tendon": {
+        "offset": 5960440,
+        "count": 732,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "teres_major",
+   "label": "Teres major",
+   "region": "Upper limb",
+   "group": "Shoulder",
+   "outward": "posterior",
+   "insertion_bone": "Humerus",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Teres major",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5963368,
+        "count": 864,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5966824,
+        "count": 1728,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5970280,
+        "count": 288,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5971432,
+        "count": 288,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5972584,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "free_m": 0.12,
+       "dist_tendon_m": 0.03,
+       "arm_path": "chord",
+       "tendon": {
+        "offset": 5976424,
+        "count": 288,
+        "type": "f32"
+       }
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Teres major",
+       "moves_with": "arm",
+       "positions": {
+        "offset": 5977576,
+        "count": 864,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5981032,
+        "count": 1728,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5984488,
+        "count": 288,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5985640,
+        "count": 288,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5986792,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "free_m": 0.12,
+       "dist_tendon_m": 0.03,
+       "arm_path": "chord",
+       "tendon": {
+        "offset": 5990632,
+        "count": 288,
+        "type": "f32"
+       }
       }
      ],
      "attachments": [],
@@ -6601,27 +7853,27 @@
        "label": "Levator scapulae",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5227744,
+        "offset": 5991784,
         "count": 2316,
         "type": "f32"
        },
        "indices": {
-        "offset": 5237008,
+        "offset": 6001048,
         "count": 4620,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5246248,
+        "offset": 6010288,
         "count": 772,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5249336,
+        "offset": 6013376,
         "count": 772,
         "type": "f32"
        },
        "strands": {
-        "offset": 5252424,
+        "offset": 6016464,
         "count": 960,
         "type": "f32"
        },
@@ -6675,27 +7927,27 @@
        "label": "Levator scapulae",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5256264,
+        "offset": 6020304,
         "count": 2316,
         "type": "f32"
        },
        "indices": {
-        "offset": 5265528,
+        "offset": 6029568,
         "count": 4620,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5274768,
+        "offset": 6038808,
         "count": 772,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5277856,
+        "offset": 6041896,
         "count": 772,
         "type": "f32"
        },
        "strands": {
-        "offset": 5280944,
+        "offset": 6044984,
         "count": 960,
         "type": "f32"
        },
@@ -6760,27 +8012,27 @@
        "label": "Rhomboid minor",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5284784,
+        "offset": 6048824,
         "count": 1119,
         "type": "f32"
        },
        "indices": {
-        "offset": 5289260,
+        "offset": 6053300,
         "count": 2238,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5293736,
+        "offset": 6057776,
         "count": 373,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5295228,
+        "offset": 6059268,
         "count": 373,
         "type": "f32"
        },
        "strands": {
-        "offset": 5296720,
+        "offset": 6060760,
         "count": 576,
         "type": "f32"
        },
@@ -6834,27 +8086,27 @@
        "label": "Rhomboid minor",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5299024,
+        "offset": 6063064,
         "count": 1119,
         "type": "f32"
        },
        "indices": {
-        "offset": 5303500,
+        "offset": 6067540,
         "count": 2238,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5307976,
+        "offset": 6072016,
         "count": 373,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5309468,
+        "offset": 6073508,
         "count": 373,
         "type": "f32"
        },
        "strands": {
-        "offset": 5310960,
+        "offset": 6075000,
         "count": 576,
         "type": "f32"
        },
@@ -6919,27 +8171,27 @@
        "label": "Rhomboid major",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5313264,
+        "offset": 6077304,
         "count": 3606,
         "type": "f32"
        },
        "indices": {
-        "offset": 5327688,
+        "offset": 6091728,
         "count": 7200,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5342088,
+        "offset": 6106128,
         "count": 1202,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5346896,
+        "offset": 6110936,
         "count": 1202,
         "type": "f32"
        },
        "strands": {
-        "offset": 5351704,
+        "offset": 6115744,
         "count": 1440,
         "type": "f32"
        },
@@ -6993,27 +8245,27 @@
        "label": "Rhomboid major",
        "moves_with": "girdle",
        "positions": {
-        "offset": 5357464,
+        "offset": 6121504,
         "count": 3606,
         "type": "f32"
        },
        "indices": {
-        "offset": 5371888,
+        "offset": 6135928,
         "count": 7200,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5386288,
+        "offset": 6150328,
         "count": 1202,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5391096,
+        "offset": 6155136,
         "count": 1202,
         "type": "f32"
        },
        "strands": {
-        "offset": 5395904,
+        "offset": 6159944,
         "count": 1440,
         "type": "f32"
        },

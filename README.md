@@ -19,22 +19,25 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
   - Click a bone to show its name, region, parent bone and how its pivot was placed.
   - Hover over a bone to see a quick label.
 - **Show joint pivots** puts a small marker at every pivot.
-- **Show fibre guides** draws the lines that steer each muscle's deformation, in yellow and on top of everything so they show through the muscle: one line of action per head for the biceps and triceps, and every fibre strand of the latissimus dorsi, trapezius, levator scapulae and rhomboids. They move with the muscle. Hide a muscle to hide its guides.
+- **Show fibre guides** draws the lines that steer each muscle's deformation, in yellow and on top of everything so they show through the muscle: one line of action per head for the biceps and triceps, and every fibre strand of the latissimus dorsi, trapezius, levator scapulae, rhomboids, deltoid, rotator cuff and teres major. They move with the muscle. Hide a muscle to hide its guides.
 - **Show FPS** shows the frame rate in the bottom-right corner.
 
 ## Muscles
 
-Seven muscles so far, each on both sides:
+Thirteen muscles so far, each on both sides:
 
 - **Biceps brachii**, one muscle with its long and short heads.
 - **Triceps brachii**, one muscle with its long, lateral and medial heads.
 - **Latissimus dorsi**.
 - **Trapezius**, with its upper, middle and lower fibres.
 - **Levator scapulae**, **rhomboid minor** and **rhomboid major**, the deep muscles that hang the scapula from the spine.
+- **Deltoid**, one muscle with its front (clavicular), middle (acromial) and back (spinal) fibres.
+- The rotator cuff: **supraspinatus**, **infraspinatus**, **teres minor** and **subscapularis**.
+- **Teres major**.
 
 Each is drawn as one seamless muscle, and the parts that do an action light up separately (see the standard below).
 
-Each muscle has only its primary actions. A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
+Each muscle has only its primary actions, and **the primary actions of each new muscle are confirmed with the project owner before work on it begins.** A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
 
 ### The standard every muscle meets
 
@@ -75,6 +78,22 @@ Each muscle has only its primary actions. A new muscle is mostly data: an entry 
 
   For the rhomboid minor and the rhomboid major:
   - *Scapular retraction*: from 12° of protraction to 12° of retraction.
+
+  For the deltoid (the fibres that do each action brighten and thicken; the rest are carried along passively):
+  - *Shoulder flexion*: 0° to 90°, the scapula turning 15° upward. Front fibres.
+  - *Shoulder abduction*: 0° to 90°, the scapula turning 25° upward and rising 6°. Middle fibres.
+  - *Shoulder extension*: from 60° of flexion to 40° of extension. Back fibres.
+  - *Shoulder horizontal abduction*: with the arm at 90° of abduction, from 30° of horizontal adduction (forward) to 30° of horizontal abduction (back). Back fibres.
+
+  For the rotator cuff:
+  - Supraspinatus, *Shoulder abduction*: 0° to 90°, like the deltoid's. Its main role is starting abduction; the whole range is shown.
+  - Infraspinatus and teres minor, *Shoulder external rotation*: from 60° of internal rotation to 45° of external rotation, elbow at 90°.
+  - Subscapularis, *Shoulder internal rotation*: from 45° of external rotation to 60° of internal rotation, elbow at 90°.
+
+  For the teres major:
+  - *Shoulder internal rotation*: from 45° of external rotation to 60° of internal rotation, elbow at 90°.
+  - *Shoulder extension*: from 100° of flexion (scapula turned 22° upward) down to the side.
+  - *Shoulder adduction*: from 90° of abduction (scapula turned 25° upward) down to the side.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
 - **Focus** moves the camera to the arm that's firing, or to the back for a trunk muscle. **Reset pose** returns both arms and shoulder girdles to anatomical position.
 - Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints) on the arm muscles. The readout shows the joint angles and the belly's length (for a flat muscle, its fleshy fibres' length) as a percentage of rest.
@@ -182,6 +201,15 @@ const humerus = skeleton.bones.get('Humerus.r');   // ids are the Z-Anatomy obje
 humerus.rotation.z = -0.6;                         // abducts the right arm about the glenohumeral joint
 ```
 
+### How the shoulder muscles deform
+
+The deltoid, the rotator cuff and the teres major run from the shoulder girdle to the humerus. They're built like the flat muscles (a fibre map, strands, each vertex stored between its two nearest strands; deltoid 7,061 points per side, supraspinatus 359, infraspinatus 793, teres minor 382, subscapularis 732, teres major 288) and ride on the scapula, so only the shoulder joint's turn deforms them:
+
+1. **Each fibre turns about the centre of the humeral head.** Along a strand, each point turns by a growing share of the humerus' rotation, from none where the fibre leaves the bone at its origin to all of it at the insertion, so a point never comes closer to the head's centre than it was. Each fibre takes the shorter of two ways round: turned with the arm, or swung like a door on its hinge about the line from the head's centre to its origin. Neighbouring fibres blend their choices. Along the distal tendon the fibre turns wholly with the humerus.
+2. **The teres major runs taut.** It's long and far from the joint, so instead of turning about the head its line is the straight blend between its origin and where its insertion is now, and its cross-section turns with the arm.
+3. **Never through bone.** Every point keeps the clearance it had at rest from the scapula, the end of the clavicle and the humerus (up to 1.5 mm), checked against the side of the bone it lay on at rest, so a muscle over a thin plate of bone (the subscapularis on the body of the scapula) can't be pushed out the other side. The push is spread over the points around, so the muscle eases over a bone in one smooth swell.
+4. Tendons keep their length and the fleshy fibres take the change. Working fibres thicken outward, away from the bone.
+
 ## Known limitations
 
 Muscles:
@@ -199,6 +227,9 @@ Muscles:
 - **The triceps wrap cylinder (2 cm) is an estimate.** It is sized to the olecranon, not fitted to the bone.
 - **The aponeurosis share is a visual setting.** The 28 % of shortening taken up along the distal aponeurosis (`APONEUROSIS_SHARE` in `js/muscles.js`) was tuned by eye, not measured.
 - **Fitted axes are geometric.** They come from this mesh's articular surfaces, not from motion-capture data. The right side is fitted and mirrored to the left.
+- **The deltoid's flexion and horizontal abduction still show shapes a real deltoid couldn't take.** In flexion the back fibres sag into a bulge below the raised arm instead of running taut over the head; at the end of horizontal abduction the front fibres fold into a flap near the acromion. In abduction a little of the bone near the acromion shows through the bunched middle fibres, and extension leaves shallow creases. These are known and to be fixed.
+- **The shoulder muscles' contact uses only bones,** sampled as points with their normals. The clavicle is treated as fixed to the scapula for this. The supraspinatus' tendon shows a small flap under the acromion at the end of abduction, the subscapularis a small edge near the glenoid at the end of internal rotation, and the teres major a shallow crease near its tendon at the end of internal rotation.
+- **The deltoid is the slowest muscle to update,** about 15 ms per pose change in headless Chrome, mostly its bone contact.
 - **Tested in headless Chrome only,** from screenshots of each action at several points in the motion.
 
 Skeleton:

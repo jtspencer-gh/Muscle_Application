@@ -58,6 +58,32 @@ export const MUSCLE_ACTIONS = {
     { id: 'depression', label: 'Depression', work: { lower: 1 }, start: { elev: 14 }, end: { elev: -6 } },
     { id: 'upward_rotation', label: 'Upward rotation', work: { upper: 1, lower: 1, middle: 0.3 }, start: { abd: 60 }, end: { abd: 60, upRot: 32, elev: 8 } },
   ],
+  // The deltoid's front, middle and back fibres each do their own actions; the rest of the muscle
+  // is carried along passively. The scapula turns upward as the arm rises above the shoulder.
+  deltoid: [
+    { id: 'shoulder_flexion', label: 'Shoulder flexion', work: { front: 1 }, start: {}, end: { shoulder: 90, upRot: 15 } },
+    { id: 'shoulder_abduction', label: 'Shoulder abduction', work: { middle: 1 }, start: {}, end: { abd: 90, upRot: 25, elev: 6 } },
+    { id: 'shoulder_extension', label: 'Shoulder extension', work: { back: 1 }, start: { shoulder: 60 }, end: { shoulder: -40 } },
+    { id: 'horizontal_abduction', label: 'Shoulder horizontal abduction', work: { back: 1 }, start: { abd: 90, hAbd: -30, upRot: 25, elev: 6 }, end: { abd: 90, hAbd: 30, upRot: 25, elev: 6 } },
+  ],
+  // The rotator cuff. The supraspinatus starts abduction; the others turn the humerus.
+  supraspinatus: [
+    { id: 'shoulder_abduction', label: 'Shoulder abduction', start: {}, end: { abd: 90, upRot: 25, elev: 6 } },
+  ],
+  infraspinatus: [
+    { id: 'external_rotation', label: 'Shoulder external rotation', start: { elbow: 90, rot: 60 }, end: { elbow: 90, rot: -45 } },
+  ],
+  teres_minor: [
+    { id: 'external_rotation', label: 'Shoulder external rotation', start: { elbow: 90, rot: 60 }, end: { elbow: 90, rot: -45 } },
+  ],
+  subscapularis: [
+    { id: 'internal_rotation', label: 'Shoulder internal rotation', start: { elbow: 90, rot: -45 }, end: { elbow: 90, rot: 60 } },
+  ],
+  teres_major: [
+    { id: 'internal_rotation', label: 'Shoulder internal rotation', start: { elbow: 90, rot: -45 }, end: { elbow: 90, rot: 60 } },
+    { id: 'shoulder_extension', label: 'Shoulder extension', start: { shoulder: 100, upRot: 22, elev: 6 }, end: { shoulder: 0 } },
+    { id: 'shoulder_adduction', label: 'Shoulder adduction', start: { abd: 90, upRot: 25, elev: 6 }, end: { abd: 0 } },
+  ],
   // The deep muscles that hang the scapula from the spine. Only each muscle's primary action.
   levator_scapulae: [
     { id: 'elevation', label: 'Scapular elevation', start: {}, end: { elev: 22 } },
@@ -73,13 +99,14 @@ export const MUSCLE_ACTIONS = {
 // Pose keys, all in degrees:
 //   shoulder  flexion (+) / extension (-) of the glenohumeral joint
 //   abd       abduction of the glenohumeral joint
+//   hAbd      horizontal abduction (+, the raised arm swings back) / adduction (-), about the vertical
 //   rot       internal (+) / external (-) rotation of the humerus
 //   elbow     elbow flexion
 //   pron      forearm pronation (0 = fully supinated)
 //   elev      elevation (+) / depression (-) of the shoulder girdle, at the sternoclavicular joint
 //   retr      retraction (+) / protraction (-) of the shoulder girdle
 //   upRot     upward rotation of the scapula
-export const POSE_KEYS = ['shoulder', 'abd', 'rot', 'elbow', 'pron', 'elev', 'retr', 'upRot'];
+export const POSE_KEYS = ['shoulder', 'abd', 'hAbd', 'rot', 'elbow', 'pron', 'elev', 'retr', 'upRot'];
 const REST_POSE = Object.fromEntries(POSE_KEYS.map((k) => [k, 0]));
 const fullPose = (p) => ({ ...REST_POSE, ...p });
 
@@ -747,7 +774,9 @@ class ArmRig {
     this.scapula.quaternion.copy(qa(this.scapN, this.sgnU * pose.upRot).multiply(qa(Z, -0.85 * this.sgnEl * pose.elev)));
     // shoulder: abduction about the forward axis after flexion about the side-to-side axis,
     // then rotation of the humerus about its own shaft
-    this.shoulderQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.sgnA * pose.abd * DEG)
+    // (and horizontal abduction last, about the vertical: it swings the raised arm back)
+    this.shoulderQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.sgnA * pose.hAbd * DEG)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.sgnA * pose.abd * DEG))
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -pose.shoulder * DEG))
       .multiply(new THREE.Quaternion().setFromAxisAngle(this.shaftDir, this.sgnR * pose.rot * DEG));
     this.humerus.quaternion.copy(this.shoulderQ);
@@ -795,6 +824,57 @@ class ArmRig {
 }
 
 // ------------------------------------------------------------------ a muscle on one side
+// A bone's surface in its rest frame, as points with outward normals in a grid of 1 cm cells,
+// for contact (only the bone's own mesh, not the bones that hang from it in the scene graph).
+function boneSurface(rig, key, bone, prefix, toRest) {
+  rig.surfaces = rig.surfaces || {};
+  if (rig.surfaces[key]) return rig.surfaces[key];
+  const pts = [], nrm = [];
+  bone.updateWorldMatrix(true, true);
+  [bone, ...bone.children.filter((c) => c.isMesh && !c.children.length && c.name.startsWith(prefix))].forEach((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.computeVertexNormals();
+    const W = new THREE.Matrix4().multiplyMatrices(toRest, o.matrixWorld);
+    const P = g.attributes.position, N = g.attributes.normal, nm = new THREE.Matrix3().getNormalMatrix(W);
+    const step = Math.max(1, Math.floor(P.count / 8000));
+    for (let i = 0; i < P.count; i += step) {
+      pts.push(new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(W));
+      nrm.push(new THREE.Vector3().fromBufferAttribute(N, i).applyMatrix3(nm).normalize());
+    }
+  });
+  const cell = 0.01, grid = new Map();
+  const key3 = (a, b, c) => ((a + 512) * 1024 + (b + 512)) * 1024 + (c + 512);
+  pts.forEach((p, i) => {
+    const k = key3(Math.floor(p.x / cell), Math.floor(p.y / cell), Math.floor(p.z / cell));
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(i);
+  });
+  for (const [k, l] of grid) grid.set(k, Int32Array.from(l));
+  const PA = new Float32Array(3 * pts.length), NA = new Float32Array(3 * pts.length);
+  pts.forEach((p, i) => { PA[3 * i] = p.x; PA[3 * i + 1] = p.y; PA[3 * i + 2] = p.z; NA[3 * i] = nrm[i].x; NA[3 * i + 1] = nrm[i].y; NA[3 * i + 2] = nrm[i].z; });
+  // the nearest sample; with a direction, the nearest on the side of the bone that faces it (so
+  // a point over a thin plate of bone, like the body of the scapula, keeps to its own side). Exact
+  // within a centimetre.
+  const nearest = (x, side) => {
+    const cx = Math.floor(x.x / cell), cy = Math.floor(x.y / cell), cz = Math.floor(x.z / cell);
+    const sx = side ? side[0] : 0, sy = side ? side[1] : 0, sz = side ? side[2] : 0, any = !side;
+    let best = Infinity, bi = -1;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const l = grid.get(key3(cx + a, cy + b, cz + c));
+      if (!l) continue;
+      for (let t = 0; t < l.length; t++) {
+        const i3 = 3 * l[t];
+        if (!any && NA[i3] * sx + NA[i3 + 1] * sy + NA[i3 + 2] * sz < 0) continue;
+        const dx = PA[i3] - x.x, dy = PA[i3 + 1] - x.y, dz = PA[i3 + 2] - x.z, d = dx * dx + dy * dy + dz * dz;
+        if (d < best) { best = d; bi = l[t]; }
+      }
+    }
+    return bi;
+  };
+  return (rig.surfaces[key] = { pts, nrm, nearest });
+}
+
 // ------------------------------------------------------------------ fibre guide lines
 // The lines that steer each muscle's deformation, drawn on top so they show through the skin.
 const GUIDE_MATERIAL = new THREE.LineBasicMaterial({ color: 0xffd84a, depthTest: false, transparent: true, opacity: 0.9 });
@@ -1008,7 +1088,7 @@ class MuscleSide {
   // Bring the muscle up to date with its rig's pose, doing only the work the change needs.
   sync() {
     const p = this.rig.pose;
-    const shape = `${p.shoulder}|${p.abd}|${p.rot}|${p.elbow}|${p.pron}`, girdle = `${p.elev}|${p.retr}|${p.upRot}`;
+    const shape = `${p.shoulder}|${p.abd}|${p.hAbd}|${p.rot}|${p.elbow}|${p.pron}`, girdle = `${p.elev}|${p.retr}|${p.upRot}`;
     if (shape !== this.lastShape) { this.update(); this.lastShape = shape; this.lastGirdle = girdle; }
     else if (girdle !== this.lastGirdle) { this.placeGroup(); this.lastGirdle = girdle; }
   }
@@ -1149,7 +1229,7 @@ class SheetPart {
     // The shoulder girdle turns the sheet only a little: each vertex keeps its offset along the
     // sheet as at rest and follows the fibre grid's displacement, which stays smooth even where the
     // fibres converge on a small insertion (turning a far offset with the local frame would tear it).
-    this.slide = def.moves_with === 'humerus' ? null : new Float32Array(this.rest.length);
+    this.slide = def.moves_with === 'girdle' ? new Float32Array(this.rest.length) : null;
 
     this.geometry = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(this.rest), 3);
@@ -1180,7 +1260,7 @@ class SheetPart {
     const { C0, s0, L, sF } = st;
     const H = st.dense, D = SHEET_DENSE;
     let sE = sF; // where the strand leaves the trunk now
-    if (this.def.moves_with === 'humerus') {
+    if (this.def.moves_with !== 'girdle') {
       // The insertion swings far with the arm: from where it leaves the trunk the strand is a
       // smooth curve to the insertion, with its rest bowing put back on.
       const end = C0[J - 1].clone().applyMatrix4(M);
@@ -1193,6 +1273,7 @@ class SheetPart {
       sE = sF - (sF - sMin) * taut0;
       const PA = this.restPoint(st, sE, new THREE.Vector3());
       const tA = this.restTangent(st, sE, new THREE.Vector3());
+      const n0 = new THREE.Vector3(0, 1, 0).addScaledVector(tA, -tA.y).normalize();
       const tE = this.restTangent(st, L, new THREE.Vector3()).transformDirection(M);
       const chord = PA.distanceTo(end);
       const taut = taut0;
@@ -1200,7 +1281,6 @@ class SheetPart {
       const m0 = tA.clone().multiplyScalar(chord), m1 = tE.multiplyScalar(chord);
       for (let i = 0; i < D; i++) hermite(PA, m0, end, m1, i / (D - 1), H[i]);
       const fr = st.frames || (st.frames = makeFrames(D));
-      const n0 = new THREE.Vector3(0, 1, 0).addScaledVector(tA, -tA.y).normalize();
       rmf(H, n0, fr);
       // the rest bowing, measured from the same curve built at rest from this release point
       if (isRest || Math.abs(sE - (st.resAt ?? -1)) > 1e-4) {
@@ -1249,7 +1329,9 @@ class SheetPart {
     const n = new THREE.Vector3(), q = new THREE.Vector3();
     const push = st.push || (st.push = new Float32Array(D));
     push.fill(0);
-    if (isRest) {
+    if (this.def.moves_with === 'arm') {
+      // (from the girdle to the arm: only the rest grid is built here; see updateArm)
+    } else if (isRest) {
       st.sdT = new Float32Array(D);
       for (let i = 0; i < D; i++) {
         st.sdT[i] = Math.min(SHEET_MARGIN, polytopeDistance(ctx.thorax, H[i]));
@@ -1400,7 +1482,11 @@ class SheetPart {
       // orient the normals away from the body
       let dot = 0;
       const c = new THREE.Vector3();
-      for (let i = 0; i < K * J; i++) { c.set(0, G[i].y, 0.02); dot += this.N[i].dot(G[i].clone().sub(c)); }
+      const out = this.def.moves_with === 'arm' && { anterior: [0, 0, 1], posterior: [0, 0, -1] }[this.muscle.outward];
+      for (let i = 0; i < K * J; i++) {
+        if (out) { dot += this.N[i].x * out[0] + this.N[i].y * out[1] + this.N[i].z * out[2]; continue; }
+        c.set(0, G[i].y, 0.02); dot += this.N[i].dot(G[i].clone().sub(c));
+      }
       this.nSign = dot < 0 ? -1 : 1;
       if (this.nSign < 0) for (let i = 0; i < K * J; i++) { this.N[i].negate(); this.W[i].negate(); }
       if (this.slide) this.N0 = this.N.map((n) => n.clone());
@@ -1527,7 +1613,207 @@ class SheetPart {
     W.crossVectors(N, T);
   }
 
+  // From the shoulder girdle to the arm (deltoid, rotator cuff, teres major). These muscles wrap
+  // over the head of the humerus, about which the arm turns. Each point of the muscle turns about
+  // the centre of the joint by a share of the arm's turn: none where the fibres arise on the girdle
+  // (and over the part of the belly that lies on the scapula), all of it at the insertion and along
+  // the distal tendon, and smoothly in between along each fibre. A turn about the centre keeps
+  // every point's distance from it, so the fibres wrap round the head instead of cutting through,
+  // and neighbouring points turn by nearly the same amount, so the muscle cannot tear. The fleshy
+  // part of each fibre then keeps its volume: as it shortens it thickens outward from its deep
+  // surface (only the fibres that do the action; resting ones that slacken keep their thickness).
+  updateArm(ctx) {
+    const rig = ctx.rig, K = this.K, J = this.J, G = this.G;
+    if (!this.armW) {
+      const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      this.armW = new Float32Array(K * J);
+      this.strands.forEach((st, k) => {
+        const t0 = st.sF / st.L;
+        // (a taut muscle: its tendon too runs straight, held by the bone only at its insertion)
+        const t1 = Math.max(t0 + 0.2, this.def.arm_path === 'chord' ? 1 - 0.008 / st.L : st.b / st.L);
+        for (let j = 0; j < J; j++) this.armW[k * J + j] = sm(t0, t1, st.s0[j] / st.L);
+      });
+      const nV = this.vt.length;
+      this.armWv = new Float32Array(nV);
+      for (let i = 0; i < nV; i++) {
+        const c = this.cells[i], fk = this.fk[i], fj = this.fj[i], w = this.armW;
+        this.armWv[i] = w[c] * (1 - fk) * (1 - fj) + w[c + 1] * (1 - fk) * fj + w[c + J] * fk * (1 - fj) + w[c + J + 1] * fk * fj;
+      }
+    }
+    const W = this.armW, c = rig.gh;
+    const qN = this.armQ || (this.armQ = Array.from({ length: K * J }, () => new THREE.Quaternion()));
+    const qH = rig.shoulderQ, I = new THREE.Quaternion(), S = new THREE.Quaternion(), R1 = new THREE.Quaternion();
+    const qa = new THREE.Quaternion(), sig = this.armSig || (this.armSig = new Float32Array(K));
+    const ax = new THREE.Vector3(), b0 = new THREE.Vector3(), b1 = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3();
+    const chord = this.def.arm_path === 'chord';
+    for (let k = 0; k < K && !chord; k++) {
+      const st = this.strands[k];
+      // the fibre's swing: about the line from the joint centre to its origin (like a door on its
+      // hinge), then opening or closing the angle it makes with that line, to bring its insertion
+      // where the arm has taken it
+      ax.subVectors(st.C0[0], c).normalize();
+      b0.subVectors(st.C0[J - 1], c);
+      b1.copy(st.C0[J - 1]).applyMatrix4(rig.H1).sub(c);
+      p0.copy(b0).addScaledVector(ax, -b0.dot(ax)); p1.copy(b1).addScaledVector(ax, -b1.dot(ax));
+      R1.identity();
+      if (p0.lengthSq() > 1e-8 && p1.lengthSq() > 1e-8) {
+        const ang = Math.atan2(ax.dot(p0.clone().cross(p1)), p0.dot(p1));
+        R1.setFromAxisAngle(ax, ang);
+      }
+      S.setFromUnitVectors(b0.clone().applyQuaternion(R1).normalize(), b1.clone().normalize()).multiply(R1);
+      st.swing = (st.swing || new THREE.Quaternion()).copy(S);
+      // a fibre takes the shorter of the two ways: turned with the arm, or swung on its hinge
+      let L1 = 0, L2 = 0;
+      for (let j = 1; j < J; j++) {
+        const w = W[k * J + j], w0 = W[k * J + j - 1];
+        p0.subVectors(st.C0[j], c).applyQuaternion(qa.slerpQuaternions(I, qH, w)); p1.subVectors(st.C0[j - 1], c).applyQuaternion(qa.slerpQuaternions(I, qH, w0));
+        L1 += p0.distanceTo(p1);
+        p0.subVectors(st.C0[j], c).applyQuaternion(qa.slerpQuaternions(I, S, w)); p1.subVectors(st.C0[j - 1], c).applyQuaternion(qa.slerpQuaternions(I, S, w0));
+        L2 += p0.distanceTo(p1);
+      }
+      sig[k] = smooth(-0.004, 0.004, L1 - L2);
+    }
+    for (let it = 0; it < 3; it++) {
+      const t = sig.slice();
+      for (let k = 0; k < K; k++) sig[k] = 0.25 * t[Math.max(0, k - 1)] + 0.5 * t[k] + 0.25 * t[Math.min(K - 1, k + 1)];
+    }
+    for (let k = 0; k < K; k++) {
+      const st = this.strands[k];
+      let Lcur = 0;
+      for (let j = 0; j < J; j++) {
+        const i = k * J + j, w = W[i];
+        // along the distal tendon it turns wholly with the humerus (and twists with it)
+        if (chord) {
+          // a long muscle far from the joint runs taut from its origin to where its insertion is
+          // now: its line is the straight blend of the two, its cross-section turns with the arm
+          qN[i].slerpQuaternions(I, qH, w);
+          G[i].copy(st.C0[j]).applyMatrix4(rig.H1).sub(st.C0[j]).multiplyScalar(w).add(st.C0[j]);
+        } else {
+          qN[i].slerpQuaternions(I, qH, w).slerp(qa.slerpQuaternions(I, st.swing, w), sig[k]).slerp(qH, smooth(0.75, 1, w));
+          G[i].subVectors(st.C0[j], c).applyQuaternion(qN[i]).add(c);
+        }
+        if (j) Lcur += G[i].distanceTo(G[i - 1]);
+      }
+      // tendons keep their length: the fleshy part takes the change
+      const Lb0 = st.b - st.a;
+      st.ratio = Math.max(0.4, (Lb0 + Lcur - st.L) / Lb0);
+      for (let j = 0; j < J; j++) {
+        const i = k * J + j, r = Math.min(1.6, Math.max(0.7, 1 / st.ratio));
+        const rp = r > 1 ? 1 : 1 + (r - 1) * 0.5;
+        this.thick[i] = 1 + (rp + (r - rp) * this.work[k] - 1) * this.belly[i];
+      }
+    }
+    let num = 0, den = 0;
+    for (const st of this.strands) { num += (st.b - st.a) * st.ratio; den += st.b - st.a; }
+    this.shortening = 1 - num / den;
+    const pos = this.position.array, R0 = this.rest, L = this.local, th = this.thick, dp = this.deepNode;
+    const p = new THREE.Vector3(), n = new THREE.Vector3(), qv = new THREE.Quaternion(), gh = rig.gh;
+    for (let i = 0; i < this.vt.length; i++) {
+      const c = this.cells[i], fk = this.fk[i], fj = this.fj[i];
+      const w00 = (1 - fk) * (1 - fj), w01 = (1 - fk) * fj, w10 = fk * (1 - fj), w11 = fk * fj;
+      const qa = qN[c], qb = qN[c + 1], qc = qN[c + J], qd = qN[c + J + 1];
+      const sg = (q) => (q.x * qa.x + q.y * qa.y + q.z * qa.z + q.w * qa.w < 0 ? -1 : 1);
+      const sb = sg(qb) * w01, sc = sg(qc) * w10, sd = sg(qd) * w11;
+      qv.set(qa.x * w00 + qb.x * sb + qc.x * sc + qd.x * sd, qa.y * w00 + qb.y * sb + qc.y * sc + qd.y * sd,
+        qa.z * w00 + qb.z * sb + qc.z * sc + qd.z * sd, qa.w * w00 + qb.w * sb + qc.w * sc + qd.w * sd).normalize();
+      if (chord) {
+        const C0f = this.C0f || (this.C0f = this.strands.flatMap((st) => st.C0));
+        this.interp(C0f, c, fk, fj, p);
+        p.set(R0[3 * i] - p.x, R0[3 * i + 1] - p.y, R0[3 * i + 2] - p.z).applyQuaternion(qv).add(this.interp(G, c, fk, fj, n));
+      } else p.set(R0[3 * i] - gh.x, R0[3 * i + 1] - gh.y, R0[3 * i + 2] - gh.z).applyQuaternion(qv).add(gh);
+      const g = th[c] * w00 + th[c + 1] * w01 + th[c + J] * w10 + th[c + J + 1] * w11;
+      if (Math.abs(g - 1) > 1e-4) {
+        const deep = dp[c] * w00 + dp[c + 1] * w01 + dp[c + J] * w10 + dp[c + J + 1] * w11;
+        const h = Math.min(SHEET_DEPTH, Math.max(0, L[3 * i + 2] - deep));
+        this.interp(this.N0r, c, fk, fj, n).normalize().applyQuaternion(qv);
+        p.addScaledVector(n, h * (g - 1));
+      }
+      pos[3 * i] = p.x; pos[3 * i + 1] = p.y; pos[3 * i + 2] = p.z;
+    }
+    this.restOnBones(rig, ctx.scapM);
+    this.position.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
+  }
+
+  // The bones these muscles slide over (the acromion and the rest of the scapula, the end of the
+  // clavicle, the head and tubercles of the humerus): each point keeps the clearance it had from
+  // them at rest (up to 1.5 mm), and the push spreads over the points around, so the muscle eases
+  // over a bone in one smooth swell instead of letting it poke through.
+  restOnBones(rig, scapM) {
+    const nV = this.vt.length, pos = this.position.array;
+    if (!this.bodies) {
+      const I = new THREE.Matrix4();
+      this.bodies = [
+        { S: boneSurface(rig, 'scap', rig.scapula, 'Scapula', new THREE.Matrix4().copy(scapM).invert()), M: () => I, still: (w) => w < 0.005 },
+        { S: boneSurface(rig, 'clav', rig.clavicle, 'Clavicle', new THREE.Matrix4().copy(rig.clavicleMatrix()).invert()), M: () => I, still: (w) => w < 0.005 },
+        { S: boneSurface(rig, 'hum', rig.humerus, 'Humerus', new THREE.Matrix4().copy(scapM).multiply(rig.H1).invert()), M: () => rig.H1, still: (w) => w > 0.995 },
+      ];
+      const x = new THREE.Vector3(), R0 = this.rest;
+      for (const b of this.bodies) {
+        b.c0 = new Float32Array(nV);
+        b.n0 = new Float32Array(3 * nV);
+        for (let i = 0; i < nV; i++) {
+          x.set(R0[3 * i], R0[3 * i + 1], R0[3 * i + 2]);
+          let j = b.S.nearest(x);
+          if (j < 0) { b.c0[i] = 1; continue; }
+          // the side of the bone the point is on (it is outside the bone at rest)
+          const m = b.S.nrm[j], side = x.clone().sub(b.S.pts[j]).dot(m) < 0 ? [-m.x, -m.y, -m.z] : [m.x, m.y, m.z];
+          const j2 = b.S.nearest(x, side);
+          // (a point set into the bone, at an attachment, keeps to the side its nearest point faces)
+          if (j2 < 0) { side[0] = m.x; side[1] = m.y; side[2] = m.z; } else j = j2;
+          b.n0[3 * i] = side[0]; b.n0[3 * i + 1] = side[1]; b.n0[3 * i + 2] = side[2];
+          b.c0[i] = x.sub(b.S.pts[j]).dot(b.S.nrm[j]);
+        }
+      }
+      // neighbours of each point, for spreading the push
+      const idx = this.geometry.index.array, nb = Array.from({ length: nV }, () => new Set());
+      for (let t = 0; t < idx.length; t += 3) for (let a = 0; a < 3; a++) { nb[idx[t + a]].add(idx[t + (a + 1) % 3]); nb[idx[t + (a + 1) % 3]].add(idx[t + a]); }
+      this.nbr = nb.map((s) => Int32Array.from(s));
+      this.push = new Float32Array(3 * nV);
+    }
+    const D = this.push;
+    D.fill(0);
+    const x = new THREE.Vector3(), n = new THREE.Vector3(), inv = new THREE.Matrix4(), side = [0, 0, 0];
+    let any = false;
+    for (const b of this.bodies) {
+      const M = b.M();
+      inv.copy(M).invert();
+      for (let i = 0; i < nV; i++) {
+        // points that stay with a bone (the origin on the girdle, the insertion on the humerus)
+        // can't run into it
+        const w = this.armWv[i];
+        if (b.still(w)) continue;
+        x.set(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]).applyMatrix4(inv);
+        side[0] = b.n0[3 * i]; side[1] = b.n0[3 * i + 1]; side[2] = b.n0[3 * i + 2];
+        const j = b.S.nearest(x, side);
+        if (j < 0) continue;
+        const d = x.sub(b.S.pts[j]).dot(b.S.nrm[j]), want = Math.min(b.c0[i], 0.0015);
+        if (d >= want || d < want - 0.025) continue;
+        n.copy(b.S.nrm[j]).transformDirection(M).multiplyScalar(want - d);
+        D[3 * i] += n.x; D[3 * i + 1] += n.y; D[3 * i + 2] += n.z;
+        any = true;
+      }
+    }
+    if (!any) return;
+    for (let it = 0; it < 4; it++) {
+      const E = D.slice();
+      for (let i = 0; i < nV; i++) {
+        const l = this.nbr[i];
+        if (!l.length) continue;
+        let sx = 0, sy = 0, sz = 0;
+        for (const j of l) { sx += E[3 * j]; sy += E[3 * j + 1]; sz += E[3 * j + 2]; }
+        sx /= l.length; sy /= l.length; sz /= l.length;
+        if (sx * sx + sy * sy + sz * sz > E[3 * i] ** 2 + E[3 * i + 1] ** 2 + E[3 * i + 2] ** 2) {
+          D[3 * i] = 0.5 * (E[3 * i] + sx); D[3 * i + 1] = 0.5 * (E[3 * i + 1] + sy); D[3 * i + 2] = 0.5 * (E[3 * i + 2] + sz);
+        }
+      }
+    }
+    for (let i = 0; i < 3 * nV; i++) pos[i] += D[i];
+  }
+
   update(M, ctx, isRest) {
+    if (this.def.moves_with === 'arm' && !isRest) { this.updateArm(ctx); return; }
     if (this.slide && !isRest) {
       const qS = new THREE.Quaternion(), qC = new THREE.Quaternion(), v = new THREE.Vector3();
       (M.scapula || M).decompose(v, qS, v.clone()); (M.clavicle || M).decompose(v, qC, v.clone());
@@ -1842,7 +2128,14 @@ class SheetSide {
     const scapM = rig.girdleMatrix();
     const ctx = { rig, scapM, thorax: this.thorax };
     const clavM = rig.clavicleMatrix();
-    const M = { humerus: scapM.clone().multiply(rig.H1), scapula: scapM, clavicle: clavM, girdle: { scapula: scapM, clavicle: clavM } };
+    const M = { humerus: scapM.clone().multiply(rig.H1), arm: rig.H1, scapula: scapM, clavicle: clavM, girdle: { scapula: scapM, clavicle: clavM } };
+    // muscles from the shoulder girdle to the arm ride on the scapula, like the arm muscles: they
+    // are worked out in its rest frame, with only the shoulder joint's turn
+    if (this.parts.every((p) => p.def.moves_with === 'arm')) {
+      this.group.matrixAutoUpdate = false;
+      this.group.matrix.copy(isRest ? new THREE.Matrix4() : scapM);
+      this.group.matrixWorldNeedsUpdate = true;
+    }
     for (const p of this.parts) p.update(M[p.def.moves_with], ctx, isRest);
     if (guides.visible) this.refreshGuides();
   }
@@ -1860,8 +2153,8 @@ class SheetSide {
     const p = this.rig.pose;
     // the trapezius and the deep scapular muscles move only with the shoulder girdle; the
     // latissimus also with the arm
-    const key = this.parts.every((q) => q.def.moves_with !== 'humerus') ? `${p.elev}|${p.retr}|${p.upRot}`
-      : `${p.shoulder}|${p.abd}|${p.rot}|${p.elev}|${p.retr}|${p.upRot}`;
+    const key = this.parts.every((q) => q.def.moves_with === 'girdle') ? `${p.elev}|${p.retr}|${p.upRot}`
+      : `${p.shoulder}|${p.abd}|${p.hAbd}|${p.rot}|${p.elev}|${p.retr}|${p.upRot}`;
     if (key !== this.lastKey) { this.update(); this.lastKey = key; }
   }
 

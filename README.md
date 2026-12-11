@@ -43,6 +43,7 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
 4. **Resting fibres are carried along passively.** They stretch or go slack evenly along their length. A slack resting fibre keeps its thickness and a stretched one thins a little. Neither bunches, kinks or tears.
 5. **Never through bone,** and never a shape a real muscle couldn't take. The rest pose reproduces the source mesh exactly.
 6. **Every action is checked on both sides** at its start and its end, close up, for seams, kinks, folds and bone showing through.
+7. **As few points as accuracy allows.** Each muscle's surface is simplified at build time to the lowest point count at which it still looks and moves like the full mesh: tendons, surface relief and fibre striations kept, no kinks or facets. Its fields (head weights, fibre coordinates, tendon colouring) are worked out on, or are robust to, the fine surface, so simplifying doesn't change how it moves. Each new muscle is simplified the same way, and its count is checked against before/after screenshots of every action.
 
 - The **Muscles** panel lists muscles by region. Each has a checkbox to show or hide it. Click a name, or click the muscle in the 3D view, to choose it.
 - **Fire** picks the side: Both, Left or Right.
@@ -76,7 +77,7 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
 
 The bar was that the muscle should never take a shape a real one couldn't. So the mesh isn't skinned to the bones like a sleeve. Instead it's driven by its line of action:
 
-1. Each head has a centreline, computed from the mesh at build time and smoothed. The heads' meshes are merged into one surface for the whole muscle. Every vertex of it is stored as a position along the centreline of each head it lies on, plus an offset in that line's local frame, with a weight for how close it is to that head. Where heads meet, the weights blend, so the muscle has no seam.
+1. Each head has a centreline, computed from the mesh at build time and smoothed. The heads' meshes are merged into one surface for the whole muscle and simplified to the points the viewer moves (biceps 7,141 per side, triceps 9,958). Every vertex of it is stored as a position along the centreline of each head it lies on, plus an offset in that line's local frame, with a weight for how close it is to that head. Where heads meet, the weights blend, so the muscle has no seam.
 2. When the joints move, the line becomes a **path**, and the muscle's material slides along it:
    - The upper part of the path stays on the bones. A tendon from the scapula turns about the shoulder centre, while a head that arises from the humerus moves wholly with it.
    - The lower part is a smooth curve to the insertion. Its rest bowing is stored and put back, so at rest the shape is exactly the source mesh.

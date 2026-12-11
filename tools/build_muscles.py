@@ -184,7 +184,7 @@ def side_name(name, s):
 # to the muscle's insertion, or "joins" another part partway (its distal end merges into it).
 # "host": the part whose curve also drives this part's belly, so heads swell as one.
 MUSCLES = [
-    dict(id='biceps_brachii', label='Biceps brachii', region='Upper limb', group='Arm · anterior compartment',
+    dict(id='biceps_brachii', keep=0.06, label='Biceps brachii', region='Upper limb', group='Arm · anterior compartment',
          outward='anterior', insertion_bone='Radius', wrap=True, contact='forearm',
          insertion='Biceps brachii muscle.e{s}',
          parts=[
@@ -195,7 +195,7 @@ MUSCLES = [
                   origin={'r': ('Short head of biceps brachii.ol', False), 'l': ('Short head of biceps brachii.ol', True)},
                   origin_bone='Scapula', joins='long', host='long'),
          ]),
-    dict(id='triceps_brachii', label='Triceps brachii', region='Upper limb', group='Arm · posterior compartment',
+    dict(id='triceps_brachii', keep=0.05, label='Triceps brachii', region='Upper limb', group='Arm · posterior compartment',
          outward='posterior', insertion_bone='Ulna', wrap=False, contact='elbow',
          insertion='Triceps brachii muscle.e{s}',
          parts=[

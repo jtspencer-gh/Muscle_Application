@@ -1085,17 +1085,17 @@
      "skin": {
       "positions": {
        "offset": 425784,
-       "count": 53556,
+       "count": 21423,
        "type": "f32"
       },
       "indices": {
-       "offset": 640008,
-       "count": 107100,
+       "offset": 511476,
+       "count": 42834,
        "type": "u16"
       },
       "head_weights": {
-       "offset": 854208,
-       "count": 35704,
+       "offset": 597144,
+       "count": 14282,
        "type": "f32"
       },
       "heads": [
@@ -1114,12 +1114,12 @@
         -0.03623
        ],
        "positions": {
-        "offset": 997024,
+        "offset": 654272,
         "count": 1830,
         "type": "f32"
        },
        "indices": {
-        "offset": 1004344,
+        "offset": 661592,
         "count": 3648,
         "type": "u16"
        }
@@ -1134,12 +1134,12 @@
         -0.00445
        ],
        "positions": {
-        "offset": 1011640,
+        "offset": 668888,
         "count": 4152,
         "type": "f32"
        },
        "indices": {
-        "offset": 1028248,
+        "offset": 685496,
         "count": 8292,
         "type": "u16"
        }
@@ -1154,12 +1154,12 @@
         -0.01956
        ],
        "positions": {
-        "offset": 1044832,
+        "offset": 702080,
         "count": 636,
         "type": "f32"
        },
        "indices": {
-        "offset": 1047376,
+        "offset": 704624,
         "count": 1260,
         "type": "u16"
        }
@@ -1205,12 +1205,12 @@
        "label": "Long head",
        "origin_bone": "Scapula",
        "positions": {
-        "offset": 1049896,
+        "offset": 707144,
         "count": 28968,
         "type": "f32"
        },
        "indices": {
-        "offset": 1165768,
+        "offset": 823016,
         "count": 57924,
         "type": "u16"
        },
@@ -1733,12 +1733,12 @@
        "label": "Short head",
        "origin_bone": "Scapula",
        "positions": {
-        "offset": 1281616,
+        "offset": 938864,
         "count": 24252,
         "type": "f32"
        },
        "indices": {
-        "offset": 1378624,
+        "offset": 1035872,
         "count": 48528,
         "type": "u16"
        },
@@ -2262,18 +2262,18 @@
      ],
      "skin": {
       "positions": {
-       "offset": 1475680,
-       "count": 53556,
+       "offset": 1132928,
+       "count": 21423,
        "type": "f32"
       },
       "indices": {
-       "offset": 1689904,
-       "count": 107100,
+       "offset": 1218620,
+       "count": 42834,
        "type": "u16"
       },
       "head_weights": {
-       "offset": 1904104,
-       "count": 35704,
+       "offset": 1304288,
+       "count": 14282,
        "type": "f32"
       },
       "heads": [
@@ -2292,12 +2292,12 @@
         -0.03623
        ],
        "positions": {
-        "offset": 2046920,
+        "offset": 1361416,
         "count": 1830,
         "type": "f32"
        },
        "indices": {
-        "offset": 2054240,
+        "offset": 1368736,
         "count": 3648,
         "type": "u16"
        }
@@ -2312,12 +2312,12 @@
         -0.00445
        ],
        "positions": {
-        "offset": 2061536,
+        "offset": 1376032,
         "count": 4152,
         "type": "f32"
        },
        "indices": {
-        "offset": 2078144,
+        "offset": 1392640,
         "count": 8292,
         "type": "u16"
        }
@@ -2332,12 +2332,12 @@
         -0.01956
        ],
        "positions": {
-        "offset": 2094728,
+        "offset": 1409224,
         "count": 636,
         "type": "f32"
        },
        "indices": {
-        "offset": 2097272,
+        "offset": 1411768,
         "count": 1260,
         "type": "u16"
        }
@@ -2396,12 +2396,12 @@
        "label": "Long head",
        "origin_bone": "Scapula",
        "positions": {
-        "offset": 2099792,
+        "offset": 1414288,
         "count": 35556,
         "type": "f32"
        },
        "indices": {
-        "offset": 2242016,
+        "offset": 1556512,
         "count": 71100,
         "type": "u16"
        },
@@ -2924,12 +2924,12 @@
        "label": "Lateral head",
        "origin_bone": "Humerus",
        "positions": {
-        "offset": 2384216,
+        "offset": 1698712,
         "count": 32658,
         "type": "f32"
        },
        "indices": {
-        "offset": 2514848,
+        "offset": 1829344,
         "count": 65304,
         "type": "u16"
        },
@@ -3453,12 +3453,12 @@
        "label": "Medial head",
        "origin_bone": "Humerus",
        "positions": {
-        "offset": 2645456,
+        "offset": 1959952,
         "count": 24180,
         "type": "f32"
        },
        "indices": {
-        "offset": 2742176,
+        "offset": 2056672,
         "count": 48348,
         "type": "u16"
        },
@@ -3980,18 +3980,18 @@
      ],
      "skin": {
       "positions": {
-       "offset": 2838872,
-       "count": 89670,
+       "offset": 2153368,
+       "count": 29874,
        "type": "f32"
       },
       "indices": {
-       "offset": 3197552,
-       "count": 179364,
+       "offset": 2272864,
+       "count": 59772,
        "type": "u16"
       },
       "head_weights": {
-       "offset": 3556280,
-       "count": 89670,
+       "offset": 2392408,
+       "count": 29874,
        "type": "f32"
       },
       "heads": [
@@ -4011,12 +4011,12 @@
         -0.04293
        ],
        "positions": {
-        "offset": 3914960,
+        "offset": 2511904,
         "count": 2244,
         "type": "f32"
        },
        "indices": {
-        "offset": 3923936,
+        "offset": 2520880,
         "count": 4476,
         "type": "u16"
        }
@@ -4031,12 +4031,12 @@
         -0.03951
        ],
        "positions": {
-        "offset": 3932888,
+        "offset": 2529832,
         "count": 1734,
         "type": "f32"
        },
        "indices": {
-        "offset": 3939824,
+        "offset": 2536768,
         "count": 3456,
         "type": "u16"
        }
@@ -4051,12 +4051,12 @@
         -0.04471
        ],
        "positions": {
-        "offset": 3946736,
+        "offset": 2543680,
         "count": 2316,
         "type": "f32"
        },
        "indices": {
-        "offset": 3956000,
+        "offset": 2552944,
         "count": 4620,
         "type": "u16"
        }
@@ -4071,12 +4071,12 @@
         -0.05389
        ],
        "positions": {
-        "offset": 3965240,
+        "offset": 2562184,
         "count": 1362,
         "type": "f32"
        },
        "indices": {
-        "offset": 3970688,
+        "offset": 2567632,
         "count": 2712,
         "type": "u16"
        }
@@ -4122,12 +4122,12 @@
        "label": "Long head",
        "origin_bone": "Scapula",
        "positions": {
-        "offset": 3976112,
+        "offset": 2573056,
         "count": 35556,
         "type": "f32"
        },
        "indices": {
-        "offset": 4118336,
+        "offset": 2715280,
         "count": 71100,
         "type": "u16"
        },
@@ -4650,12 +4650,12 @@
        "label": "Lateral head",
        "origin_bone": "Humerus",
        "positions": {
-        "offset": 4260536,
+        "offset": 2857480,
         "count": 32658,
         "type": "f32"
        },
        "indices": {
-        "offset": 4391168,
+        "offset": 2988112,
         "count": 65304,
         "type": "u16"
        },
@@ -5179,12 +5179,12 @@
        "label": "Medial head",
        "origin_bone": "Humerus",
        "positions": {
-        "offset": 4521776,
+        "offset": 3118720,
         "count": 24180,
         "type": "f32"
        },
        "indices": {
-        "offset": 4618496,
+        "offset": 3215440,
         "count": 48348,
         "type": "u16"
        },
@@ -5706,18 +5706,18 @@
      ],
      "skin": {
       "positions": {
-       "offset": 4715192,
-       "count": 89667,
+       "offset": 3312136,
+       "count": 29874,
        "type": "f32"
       },
       "indices": {
-       "offset": 5073860,
-       "count": 179358,
+       "offset": 3431632,
+       "count": 59772,
        "type": "u16"
       },
       "head_weights": {
-       "offset": 5432576,
-       "count": 89667,
+       "offset": 3551176,
+       "count": 29874,
        "type": "f32"
       },
       "heads": [
@@ -5737,12 +5737,12 @@
         -0.04293
        ],
        "positions": {
-        "offset": 5791244,
+        "offset": 3670672,
         "count": 2244,
         "type": "f32"
        },
        "indices": {
-        "offset": 5800220,
+        "offset": 3679648,
         "count": 4476,
         "type": "u16"
        }
@@ -5757,12 +5757,12 @@
         -0.03951
        ],
        "positions": {
-        "offset": 5809172,
+        "offset": 3688600,
         "count": 1734,
         "type": "f32"
        },
        "indices": {
-        "offset": 5816108,
+        "offset": 3695536,
         "count": 3456,
         "type": "u16"
        }
@@ -5777,12 +5777,12 @@
         -0.04471
        ],
        "positions": {
-        "offset": 5823020,
+        "offset": 3702448,
         "count": 2316,
         "type": "f32"
        },
        "indices": {
-        "offset": 5832284,
+        "offset": 3711712,
         "count": 4620,
         "type": "u16"
        }
@@ -5797,12 +5797,12 @@
         -0.05389
        ],
        "positions": {
-        "offset": 5841524,
+        "offset": 3720952,
         "count": 1362,
         "type": "f32"
        },
        "indices": {
-        "offset": 5846972,
+        "offset": 3726400,
         "count": 2712,
         "type": "u16"
        }
@@ -5859,27 +5859,27 @@
        "label": "Latissimus dorsi",
        "moves_with": "humerus",
        "positions": {
-        "offset": 5852396,
+        "offset": 3731824,
         "count": 15717,
         "type": "f32"
        },
        "indices": {
-        "offset": 5915264,
+        "offset": 3794692,
         "count": 31446,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 5978156,
+        "offset": 3857584,
         "count": 5239,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 5999112,
+        "offset": 3878540,
         "count": 5239,
         "type": "f32"
        },
        "strands": {
-        "offset": 6020068,
+        "offset": 3899496,
         "count": 2016,
         "type": "f32"
        },
@@ -5892,7 +5892,7 @@
        ],
        "dist_tendon_m": 0.035,
        "tendon": {
-        "offset": 6028132,
+        "offset": 3907560,
         "count": 5239,
         "type": "f32"
        }
@@ -5939,27 +5939,27 @@
        "label": "Latissimus dorsi",
        "moves_with": "humerus",
        "positions": {
-        "offset": 6049088,
+        "offset": 3928516,
         "count": 15717,
         "type": "f32"
        },
        "indices": {
-        "offset": 6111956,
+        "offset": 3991384,
         "count": 31446,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 6174848,
+        "offset": 4054276,
         "count": 5239,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 6195804,
+        "offset": 4075232,
         "count": 5239,
         "type": "f32"
        },
        "strands": {
-        "offset": 6216760,
+        "offset": 4096188,
         "count": 2016,
         "type": "f32"
        },
@@ -5972,7 +5972,7 @@
        ],
        "dist_tendon_m": 0.035,
        "tendon": {
-        "offset": 6224824,
+        "offset": 4104252,
         "count": 5239,
         "type": "f32"
        }
@@ -6030,27 +6030,27 @@
        "label": "Trapezius",
        "moves_with": "girdle",
        "positions": {
-        "offset": 6245780,
+        "offset": 4125208,
         "count": 44787,
         "type": "f32"
        },
        "indices": {
-        "offset": 6424928,
+        "offset": 4304356,
         "count": 89574,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 6604076,
+        "offset": 4483504,
         "count": 14929,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 6663792,
+        "offset": 4543220,
         "count": 14929,
         "type": "f32"
        },
        "strands": {
-        "offset": 6723508,
+        "offset": 4602936,
         "count": 3456,
         "type": "f32"
        },
@@ -6063,7 +6063,7 @@
         "lower"
        ],
        "tendon": {
-        "offset": 6737332,
+        "offset": 4616760,
         "count": 14929,
         "type": "f32"
        },
@@ -6310,27 +6310,27 @@
        "label": "Trapezius",
        "moves_with": "girdle",
        "positions": {
-        "offset": 6797048,
+        "offset": 4676476,
         "count": 44787,
         "type": "f32"
        },
        "indices": {
-        "offset": 6976196,
+        "offset": 4855624,
         "count": 89574,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 7155344,
+        "offset": 5034772,
         "count": 14929,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 7215060,
+        "offset": 5094488,
         "count": 14929,
         "type": "f32"
        },
        "strands": {
-        "offset": 7274776,
+        "offset": 5154204,
         "count": 3456,
         "type": "f32"
        },
@@ -6343,7 +6343,7 @@
         "lower"
        ],
        "tendon": {
-        "offset": 7288600,
+        "offset": 5168028,
         "count": 14929,
         "type": "f32"
        },

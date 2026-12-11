@@ -257,10 +257,38 @@ def line_param(P, k=10):
     return (g - g.min()) / (g.max() - g.min())
 
 
+def merged_mesh(names, voxel=0.0008, keep=0.18):
+    """One watertight surface from several touching meshes (Z-Anatomy splits the trapezius in
+    three): voxel remesh of their union, lightly smoothed and simplified. No seams remain."""
+    from scipy.sparse.csgraph import connected_components
+    Vs, Fs, off = [], [], 0
+    for n in names:
+        V, F = mesh(n); Vs.append(V); Fs.append(F + off); off += len(V)
+    me = bpy.data.meshes.new('merged'); me.from_pydata(np.vstack(Vs).tolist(), [], np.vstack(Fs).tolist()); me.update()
+    ob = bpy.data.objects.new('merged', me); bpy.context.scene.collection.objects.link(ob)
+    md = ob.modifiers.new('rm', 'REMESH'); md.mode = 'VOXEL'; md.voxel_size = voxel
+    sm = ob.modifiers.new('sm', 'SMOOTH'); sm.factor = 0.5; sm.iterations = 3
+    dc = ob.modifiers.new('dc', 'DECIMATE'); dc.ratio = keep
+    e = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = e.to_mesh(); m.calc_loop_triangles()
+    V = np.array([tuple(v.co) for v in m.vertices]); F = np.array([tuple(t.vertices) for t in m.loop_triangles])
+    e.to_mesh_clear()
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    _, lab = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V),) * 2), directed=False)
+    big = np.argmax(np.bincount(lab))
+    keepv = lab == big
+    remap = -np.ones(len(V), int); remap[keepv] = np.arange(keepv.sum())
+    F = remap[F[keepv[F].all(1)]]
+    print('   merged %d meshes into one surface of %d vertices' % (len(names), keepv.sum()))
+    return V[keepv], F
+
+
 def sheet_part(P, s):
     """Fibre coordinates for a flat muscle: t (origin 0 to insertion 1) and u (across the fibres),
     and the mid-surface 'strands' along which the muscle deforms."""
-    V, F = mesh(P['obj'].replace('{s}', s), P.get('subsurf', 0))
+    if 'objs' in P:
+        V, F = merged_mesh([o.replace('{s}', s) for o in P['objs']])
+    else:
+        V, F = mesh(P['obj'].replace('{s}', s), P.get('subsurf', 0))
     dO, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['origin_bones']])).query(V)
     dI, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['insertion_bones']])).query(V)
     isO = (dO < P.get('origin_gap', 0.003)) | (V[:, 0] > -P.get('midline', 0.0015))
@@ -297,6 +325,12 @@ def sheet_part(P, s):
         uO = 1 - uO                                   # u = 0 at the upper end of the origin
     u1 = laplace(V, E, iO, uO)
     rI = line_param(V[iI])
+    if 'insertion_starts_at' in P:
+        # the fibres from the top of the origin insert at this end of the insertion line
+        dS, _ = cKDTree(bone_points([P['insertion_starts_at'].replace('{s}', s)])).query(V[iI])
+        if dS[np.argmin(rI)] > dS[np.argmax(rI)]:
+            rI = 1 - rI
+        print('   insertion line starts on', P['insertion_starts_at'])
     # Pair the two lines so the fibres do not cross: follow the fibre direction (steepest
     # ascent of t) from points along the origin and see where on the insertion they arrive.
     nb = [[] for _ in range(len(V))]
@@ -314,7 +348,9 @@ def sheet_part(P, s):
         if i in rpos:
             us.append(x); land.append(rpos[i])
     c = np.corrcoef(us, land)[0, 1] if len(us) > 2 else 0
-    if abs(c) < 0.5:
+    if 'insertion_starts_at' in P:
+        c = 1
+    elif abs(c) < 0.5:
         # too few fibres arrived to tell: fall back on the harmonic field's order at the insertion
         c = np.corrcoef(rI, u1[iI])[0, 1]
         print('   fibre pairing from the harmonic field (%d traced fibres were not enough): %.2f' % (len(us), c))
@@ -371,7 +407,81 @@ def sheet_part(P, s):
     f = da / np.maximum(da + db, 1e-9)
     uh = np.clip((k0 + (k1 - k0) * f) / (K - 1), 0, 1)
     t = (1 - f) * Tt[k0, ar] + f * Tt[k1, ar]
-    return dict(V=V, F=F, t=t, uh=uh, S=S, isO=isO, isI=isI)
+    # Where the sheet reaches beyond its outer strands, or two parts of the fan lie close to each
+    # other, the nearest strands can jump from one vertex to the next. There, fill the fibre
+    # coordinates in smoothly from the vertices around (harmonic), so the muscle cannot tear.
+    jump = np.zeros(len(V), bool)
+    big = (np.abs(t[E[:, 0]] - t[E[:, 1]]) > 0.04) | (np.abs(uh[E[:, 0]] - uh[E[:, 1]]) > 0.04)
+    jump[E[big].ravel()] = True
+    bad = (da > P.get('strand_reach_m', 0.008)) | jump
+    for _ in range(3):                                   # and a few rings around
+        nb_bad = np.zeros(len(V), bool); nb_bad[E[bad[E[:, 0]], 1]] = True; nb_bad[E[bad[E[:, 1]], 0]] = True
+        bad |= nb_bad
+    good = np.flatnonzero(~bad)
+    if bad.any() and P.get('fill_fibre_coords'):
+        t = laplace(V, E, good, t[good]); uh = np.clip(laplace(V, E, good, uh[good]), 0, 1)
+        print('   fibre coordinates filled in smoothly at %d vertices (%.0f %%)' % (bad.sum(), 100 * bad.mean()))
+    out = dict(V=V, F=F, t=t, uh=uh, S=S, isO=isO, isI=isI)
+    if 'regions' in P:
+        out.update(fibre_anatomy(P, s, V, t, uh, S, isI, G))
+    return out
+
+
+def spinous_tip_y(name):
+    B, _ = mesh(name)
+    return float(B[np.argmin(B[:, 2]), 1])          # the most posterior point of the vertebra
+
+
+def fibre_anatomy(P, s, V, t, uh, S, isI, G):
+    """Tendons, fibre regions and insertion bones of a merged sheet (the trapezius), from anatomy:
+    - origin: a thin tendinous edge along the occiput and the spinous processes, widening into the
+      diamond-shaped aponeurosis around C7-T3 (widest at C7/T1);
+    - insertion: a narrow tendinous edge on the clavicle, acromion and spine of the scapula, and a
+      small triangular aponeurosis where the lowest fibres converge on the root of the spine."""
+    K, J = S.shape[:2]
+    Lk = np.linalg.norm(np.diff(S, axis=1), axis=2).sum(1)                 # strand lengths
+    kf = uh * (K - 1)
+    L = np.interp(kf, np.arange(K), Lk)
+    yo = np.interp(kf, np.arange(K), S[:, 0, 1])                          # where each fibre arises
+    tip = {n: spinous_tip_y(n) for n in ['Vertebra C6', 'Vertebra C7', 'Vertebra T1', 'Vertebra T3', 'Vertebra T4']}
+    peak = 0.5 * (tip['Vertebra C7'] + tip['Vertebra T1'])
+    base = P.get('origin_edge_m', 0.006)
+
+    def origin_w(y):
+        up = np.clip((y - peak) / (tip['Vertebra C6'] - peak), 0, 1)
+        dn = np.clip((peak - y) / (peak - tip['Vertebra T4']), 0, 1)
+        f = np.where(y >= peak, 1 - up, 1 - dn)                            # 1 at the widest point, 0 beyond C6 / T4
+        return base + (P.get('diamond_m', 0.045) - base) * f
+    def insert_w(u):
+        x = np.clip((u - 0.78) / (0.97 - 0.78), 0, 1); x = x * x * (3 - 2 * x)
+        return P.get('insertion_edge_m', 0.009) + P.get('spine_triangle_m', 0.020) * x
+    edge = 0.003
+    dO = t * L
+    # the insertion tendon: measured over the muscle's surface from where it meets the bone, so
+    # it runs on unbroken along the clavicle, the acromion and the spine of the scapula
+    dI = dijkstra(G, indices=np.flatnonzero(isI), min_only=True)
+    sm = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+    tendon = np.maximum(1 - sm((dO - origin_w(yo)) / edge + 0.5), 1 - sm((dI - insert_w(uh)) / edge + 0.5))
+    # per strand: tendon lengths at each end
+    uk = np.linspace(0, 1, K)
+    a = origin_w(S[:, 0, 1]); b = Lk - insert_w(uk)
+    # fibre regions by where each fibre arises: upper (descending) fibres from the occiput to C7,
+    # middle (transverse) fibres from C7 to T3, lower (ascending) fibres below T3; blended over a
+    # few millimetres so the highlight fades from one into the next
+    yk = S[:, 0, 1]
+    bw = 0.006
+    up = sm((yk - tip['Vertebra C7']) / bw + 0.5)
+    lo = sm((tip['Vertebra T3'] - yk) / bw + 0.5)
+    region = np.stack([up, np.clip(1 - up - lo, 0, 1), lo], axis=1)
+    # insertion bone of each strand: clavicle or scapula
+    dC, _ = cKDTree(bone_points(['Clavicle.' + s])).query(V[isI])
+    dS, _ = cKDTree(bone_points(['Scapula.' + s])).query(V[isI])
+    onC = (dC < dS).astype(float)
+    clav = np.array([np.sum(onC * np.exp(-((uh[isI] - x) / (0.7 / K)) ** 2)) / np.sum(np.exp(-((uh[isI] - x) / (0.7 / K)) ** 2)) for x in uk])
+    print('   tendon area %.0f %%, strand regions (upper/middle/lower) %s, clavicle strands %d' %
+          (100 * tendon.mean(), np.round(region.mean(0), 2), int((clav > 0.5).sum())))
+    print('   spinous tips C6 %.3f C7 %.3f T1 %.3f T3 %.3f T4 %.3f' % tuple(tip.values()))
+    return dict(tendon=tendon, strand_a=a, strand_b=b, region=region, clav=clav)
 
 
 # Flat muscles. Each part is a sheet of fibres from a broad origin on the trunk to an insertion
@@ -388,17 +498,19 @@ SHEETS = [
                      origin_bones=TV[6:] + LV + ['Sacrum', 'Hip bone.{s}'], insertion_bones=['Humerus.{s}'], moves_with='humerus',
                      # free of the chest wall over the last 13 cm (the posterior axillary fold)
                      free_m=0.13, prox_tendon_m=(0.012, 0.06), dist_tendon_m=0.035)]),
+    # One muscle: Z-Anatomy's three parts are merged into a single surface. They are still used
+    # to tell which fibres are upper, middle or lower (for highlighting the fibres that act).
+    # Z-Anatomy names them the other way round: its "ascending part" holds the upper fibres.
     dict(id='trapezius', label='Trapezius', region='Trunk', group='Back · superficial', outward='posterior',
          insertion_bone='Scapula',
-         parts=[dict(id='upper', label='Upper fibres', obj='Ascending part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
-                     origin_bones=['Occipital bone'] + CV, insertion_bones=['Clavicle.{s}'], moves_with='clavicle',
-                     fixed_m=0.04, prox_tendon_m=(0.008, 0.008), dist_tendon_m=0.008),
-                dict(id='middle', label='Middle fibres', obj='Transverse part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
-                     origin_bones=CV[-1:] + TV[:3], insertion_bones=['Scapula.{s}'], moves_with='scapula',
-                     fixed_m=0.02, prox_tendon_m=(0.025, 0.02), dist_tendon_m=0.01),
-                dict(id='lower', label='Lower fibres', obj='Descending part of trapezius muscle.{s}', subsurf=1, K=10, J=40,
-                     origin_bones=TV[3:], insertion_bones=['Scapula.{s}'], moves_with='scapula', carried_by_scapula=True,
-                     fixed_m=0.04, prox_tendon_m=(0.015, 0.015), dist_tendon_m=0.025)]),
+         parts=[dict(id='main', label='Trapezius', K=24, J=48, moves_with='girdle',
+                     objs=['Ascending part of trapezius muscle.{s}', 'Transverse part of trapezius muscle.{s}',
+                           'Descending part of trapezius muscle.{s}'],
+                     regions=['Ascending part of trapezius muscle.{s}', 'Transverse part of trapezius muscle.{s}',
+                              'Descending part of trapezius muscle.{s}'],
+                     region_names=['upper', 'middle', 'lower'],
+                     origin_bones=['Occipital bone'] + CV + TV, insertion_bones=['Clavicle.{s}', 'Scapula.{s}'],
+                     insertion_starts_at='Clavicle.{s}', fixed_m=0.02, fill_fibre_coords=True)]),
 ]
 
 
@@ -523,7 +635,10 @@ for M in SHEETS:
                 'positions': put(V, np.float32), 'indices': put(F, np.uint16 if len(V) < 65536 else np.uint32),
                 'fibre_t': put(r['t'], np.float32), 'fibre_u': put(r['uh'], np.float32),
                 'strands': put(S, np.float32), 'K': P['K'], 'J': P['J'],
-                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'carried_by_scapula') if k in P},
+                **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names') if k in P},
+                **({'tendon': put(r['tendon'], np.float32), 'strand_a': np.round(r['strand_a'], 5).tolist(),
+                    'strand_b': np.round(r['strand_b'], 5).tolist(), 'strand_region': np.round(r['region'], 3).tolist(),
+                    'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'tendon' in r else {}),
             })
         sides[s] = {'parts': out_parts, 'attachments': [],
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}

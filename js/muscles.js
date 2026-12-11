@@ -47,12 +47,14 @@ export const MUSCLE_ACTIONS = {
     { id: 'internal_rotation', label: 'Shoulder internal rotation', start: { elbow: 90, rot: -40 }, end: { elbow: 90, rot: 60 } },
     { id: 'depression', label: 'Shoulder girdle depression', start: { elev: 14 }, end: { elev: -6 } },
   ],
-  // The trapezius moves the shoulder girdle. Each action lists the fibres that do the work.
+  // The trapezius is one muscle that moves the shoulder girdle. Each action says how hard its
+  // upper (descending), middle (transverse) and lower (ascending) fibres work; the rest are
+  // carried along passively.
   trapezius: [
-    { id: 'elevation', label: 'Elevation (shrug)', parts: ['upper'], start: {}, end: { elev: 22 } },
-    { id: 'retraction', label: 'Retraction', parts: ['middle', 'upper', 'lower'], start: { retr: -12 }, end: { retr: 12 } },
-    { id: 'depression', label: 'Depression', parts: ['lower'], start: { elev: 14 }, end: { elev: -6 } },
-    { id: 'upward_rotation', label: 'Upward rotation', parts: ['upper', 'lower'], start: { abd: 60 }, end: { abd: 60, upRot: 32, elev: 8 } },
+    { id: 'elevation', label: 'Elevation (shrug)', work: { upper: 1 }, start: {}, end: { elev: 22 } },
+    { id: 'retraction', label: 'Retraction', work: { middle: 1, upper: 0.5, lower: 0.6 }, start: { retr: -12 }, end: { retr: 12 } },
+    { id: 'depression', label: 'Depression', work: { lower: 1 }, start: { elev: 14 }, end: { elev: -6 } },
+    { id: 'upward_rotation', label: 'Upward rotation', work: { upper: 1, lower: 1, middle: 0.3 }, start: { abd: 60 }, end: { abd: 60, upRot: 32, elev: 8 } },
   ],
 };
 
@@ -905,6 +907,7 @@ class MuscleSide {
 const SHEET_DENSE = 64;
 const SHEET_MARGIN = 0.004; // how close the mid-surface may come to a bone it slides over
 const SCAP_MARGIN = 0.007;  // ...and to the scapula, which has sharp edges
+const SHEET_DEPTH = 0.012;  // the most a flat muscle is thick
 
 // Move x along the trunk's outward direction until it is `clear` outside every sphere; returns how far it moved.
 function liftOffSpheres(x, spheres, clear) {
@@ -963,8 +966,9 @@ class SheetPart {
       for (let j = 1; j < J; j++) s0.push(s0[j - 1] + C0[j].distanceTo(C0[j - 1]));
       const L = s0[J - 1];
       const u = k / (K - 1);
-      const prox = def.prox_tendon_m ? def.prox_tendon_m[0] + (def.prox_tendon_m[1] - def.prox_tendon_m[0]) * u : 0;
-      const a = Math.min(prox, 0.3 * L), b = Math.max(a + 0.4 * L, L - (def.dist_tendon_m || 0));
+      const prox = def.strand_a ? def.strand_a[k] : def.prox_tendon_m ? def.prox_tendon_m[0] + (def.prox_tendon_m[1] - def.prox_tendon_m[0]) * u : 0;
+      const a = Math.min(prox, 0.3 * L);
+      const b = Math.max(a + 0.4 * L, def.strand_b ? Math.min(L, def.strand_b[k]) : L - (def.dist_tendon_m || 0));
       // where the strand leaves the trunk: a set length from the insertion, or from the origin
       const sF = def.free_m ? Math.max(0.3 * L, L - def.free_m) : Math.min(def.fixed_m || 0, 0.5 * L);
       this.strands.push({ C0, s0, L, a, b, sF, dense: Array.from({ length: SHEET_DENSE }, () => new THREE.Vector3()), path: [], arc: [] });
@@ -974,6 +978,10 @@ class SheetPart {
     this.W = Array.from({ length: K * J }, () => new THREE.Vector3());
     this.N = Array.from({ length: K * J }, () => new THREE.Vector3());
     this.thick = new Float32Array(K * J).fill(1);
+    // how hard each strand works in the current action (1 = fully, 0 = carried along passively)
+    this.work = new Float32Array(K).fill(1);
+    this.region = def.strand_region || null;
+    this.tendonW = def.tendon ? readArray(buf, def.tendon) : null;
     this.belly = new Float32Array(K * J);
     for (let k = 0; k < K; k++) {
       const st = this.strands[k];
@@ -983,6 +991,10 @@ class SheetPart {
       }
     }
     this.shortening = 0;
+    // The shoulder girdle turns the sheet only a little: each vertex keeps its offset along the
+    // sheet as at rest and follows the fibre grid's displacement, which stays smooth even where the
+    // fibres converge on a small insertion (turning a far offset with the local frame would tear it).
+    this.slide = def.moves_with === 'humerus' ? null : new Float32Array(this.rest.length);
 
     this.geometry = new THREE.BufferGeometry();
     this.position = new THREE.BufferAttribute(new Float32Array(this.rest), 3);
@@ -1042,31 +1054,28 @@ class SheetPart {
         H[i].addScaledVector(fr.T[i], r.x * w).addScaledVector(fr.N[i], r.y * w).addScaledVector(fr.B[i], r.z * w);
       }
     } else {
-      // The shoulder girdle moves its insertion a few centimetres: the free part of the strand
-      // follows its insertion more and more toward the end (a smooth blend of the bone's motion),
-      // so neighbouring fibres move together and the sheet keeps its shape.
-      // The lower fibres insert along the spine of the scapula and lie on it: that tissue is carried with it.
+      // The shoulder girdle moves its insertion a few centimetres. A fibre is carried along with
+      // it: from where it leaves the trunk it follows its insertion more and more toward the end,
+      // so it stretches or slackens evenly along its length and neighbouring fibres move together.
+      // Fibres that insert on the clavicle follow it, those on the scapula follow that, and the
+      // ones between blend the two.
       if (!st.restDense) {
         st.restDense = [];
         st.carry = new Float32Array(D);
-        let run = 0;
         for (let i = 0; i < D; i++) {
-          const x = this.restPoint(st, sF + ((L - sF) * i) / (D - 1), new THREE.Vector3());
-          st.restDense.push(x);
+          st.restDense.push(this.restPoint(st, sF + ((L - sF) * i) / (D - 1), new THREE.Vector3()));
           const u = i / (D - 1);
-          let w = u * u * (3 - 2 * u);
-          if (this.def.carried_by_scapula) w = Math.max(w, 1 - smooth(0.006, 0.03, sphereClearance(ctx.scapRest, x)));
-          run = Math.max(run, w);              // once on the scapula, it stays on it toward the insertion
-          st.carry[i] = run;
+          st.carry[i] = u * u * (3 - 2 * u);
         }
-        for (let it = 0; it < 24; it++) for (let i = 1; i < D - 1; i++) st.carry[i] = 0.25 * st.carry[i - 1] + 0.5 * st.carry[i] + 0.25 * st.carry[i + 1];
-        st.carry[D - 1] = 1;
       }
-      const moved = new THREE.Vector3();
-      for (let i = 0; i < D; i++) {
-        moved.copy(st.restDense[i]).applyMatrix4(M);
-        H[i].copy(st.restDense[i]).lerp(moved, st.carry[i]);
-      }
+      // Only the insertion is moved by the bone; the fibre is not glued to the bone it lies over
+      // (the scapula slides under the lower fibres), so each point takes its share of the
+      // insertion's displacement.
+      const cw = this.def.strand_clavicle ? this.def.strand_clavicle[k] : 0;
+      const E = st.restDense[D - 1];
+      const a = E.clone().applyMatrix4(M.scapula || M), b = E.clone().applyMatrix4(M.clavicle || M);
+      const delta = a.lerp(b, cw).sub(E);
+      for (let i = 0; i < D; i++) H[i].copy(st.restDense[i]).addScaledVector(delta, st.carry[i]);
     }
     // slide over the rib cage and the scapula, never through them
     const n = new THREE.Vector3(), q = new THREE.Vector3();
@@ -1158,8 +1167,15 @@ class SheetPart {
         const area = N.length() / ((Math.min(J - 1, j + 1) - Math.max(0, j - 1)) * (Math.min(K - 1, k + 1) - Math.max(0, k - 1)));
         if (isRest) this.area0[i] = area;
         // incompressible: a patch whose area shrinks gets thicker (only in the fleshy part)
-        const r = Math.min(2.0, Math.max(0.6, this.area0[i] / Math.max(1e-12, area)));
-        this.thick[i] = 1 + (r - 1) * this.belly[i];
+        // the shoulder girdle: fibres converge on a small insertion, where the grid's patches are
+        // too thin to measure; a strand's fleshy part keeps its volume as it shortens or lengthens
+        const r = this.girdleFrames && !isRest ? Math.min(1.6, Math.max(0.7, 1 / this.strands[k].ratio))
+          : Math.min(2.0, Math.max(0.6, this.area0[i] / Math.max(1e-12, area)));
+        // working fibres shorten and thicken; resting fibres that go slack keep their thickness,
+        // and stretched ones thin a little
+        const rp = r > 1 ? 1 : 1 + (r - 1) * 0.5;
+        const w = this.work[k];
+        this.thick[i] = 1 + (rp + (r - rp) * w - 1) * this.belly[i];
         N.normalize().multiplyScalar(this.nSign || 1);
         T.normalize();
         W.crossVectors(N, T);
@@ -1172,6 +1188,23 @@ class SheetPart {
       for (let i = 0; i < K * J; i++) { c.set(0, G[i].y, 0.02); dot += this.N[i].dot(G[i].clone().sub(c)); }
       this.nSign = dot < 0 ? -1 : 1;
       if (this.nSign < 0) for (let i = 0; i < K * J; i++) { this.N[i].negate(); this.W[i].negate(); }
+      if (this.slide) this.N0 = this.N.map((n) => n.clone());
+    } else if (this.girdleFrames) {
+      // where the fibres converge the grid is too fine to give a normal: turn the rest normal with
+      // the bones instead, as much as the strand is carried along at that point
+      const { qS, qC } = this.girdleFrames, q = new THREE.Quaternion(), qn = new THREE.Quaternion(), I = new THREE.Quaternion();
+      for (let k = 0; k < K; k++) {
+        const st = this.strands[k];
+        q.slerpQuaternions(qS, qC, this.def.strand_clavicle ? this.def.strand_clavicle[k] : 0);
+        for (let j = 0; j < J; j++) {
+          const i = k * J + j;
+          const u = Math.min(1, Math.max(0, (st.s0[j] - st.sF) / (st.L - st.sF)));
+          qn.slerpQuaternions(I, q, u * u * (3 - 2 * u));
+          this.N[i].copy(this.N0[i]).applyQuaternion(qn);
+          this.W[i].crossVectors(this.N[i], this.T[i]).normalize();
+          this.T[i].crossVectors(this.W[i], this.N[i]);
+        }
+      }
     }
   }
 
@@ -1194,6 +1227,10 @@ class SheetPart {
   bind() {
     const nV = this.vt.length, K = this.K, J = this.J;
     this.cells = new Int32Array(nV);
+    // The shoulder girdle turns the sheet only a little: each vertex keeps its offset along the
+    // sheet as at rest and follows the fibre grid's displacement, which stays smooth even where the
+    // fibres converge on a small insertion (turning a far offset with the local frame would tear it).
+
     this.fk = new Float32Array(nV);
     this.fj = new Float32Array(nV);
     this.local = new Float32Array(nV * 3);
@@ -1207,6 +1244,11 @@ class SheetPart {
       this.local[3 * i] = d.dot(T); this.local[3 * i + 1] = d.dot(W); this.local[3 * i + 2] = d.dot(N);
       const near = c + (fk > 0.5 ? J : 0) + (fj > 0.5 ? 1 : 0);
       deep[near] = Math.min(deep[near], this.local[3 * i + 2]);
+      if (this.slide) {
+        // offset along the sheet from the fibre grid, kept as it is at rest
+        const l2 = this.local[3 * i + 2];
+        this.slide[3 * i] = d.x - N.x * l2; this.slide[3 * i + 1] = d.y - N.y * l2; this.slide[3 * i + 2] = d.z - N.z * l2;
+      }
     }
     // the deep surface under each node (smoothed), which stays where it is as the sheet thickens
     for (let pass = 0; pass < 4; pass++) {
@@ -1223,9 +1265,10 @@ class SheetPart {
       deep.set(nd);
     }
     this.deepNode = deep;
-    // tendon colour from each vertex's place along its strand
+    // tendon colour: from the build where it mapped the tendons, else from each vertex's place along its strand
     this.tendon = new Float32Array(nV);
-    for (let i = 0; i < nV; i++) {
+    if (this.tendonW) this.tendon.set(this.tendonW);
+    else for (let i = 0; i < nV; i++) {
       const c = this.cells[i], fk = this.fk[i], fj = this.fj[i];
       const b = this.belly;
       const v = b[c] * (1 - fk) * (1 - fj) + b[c + 1] * (1 - fk) * fj + b[c + J] * fk * (1 - fj) + b[c + J + 1] * fk * fj;
@@ -1243,6 +1286,11 @@ class SheetPart {
   }
 
   update(M, ctx, isRest) {
+    if (this.slide && !isRest) {
+      const qS = new THREE.Quaternion(), qC = new THREE.Quaternion(), v = new THREE.Vector3();
+      (M.scapula || M).decompose(v, qS, v.clone()); (M.clavicle || M).decompose(v, qC, v.clone());
+      this.girdleFrames = { qS, qC };
+    }
     for (let k = 0; k < this.K; k++) this.buildStrand(k, M, ctx, isRest);
     this.gridFrames(isRest);
     let num = 0, den = 0;
@@ -1252,6 +1300,7 @@ class SheetPart {
     const pos = this.position.array, L = this.local, J = this.J;
     const P = new THREE.Vector3(), T = new THREE.Vector3(), W = new THREE.Vector3(), N = new THREE.Vector3();
     const th = this.thick, dp = this.deepNode;
+    const Q = new THREE.Vector3();
     for (let i = 0; i < this.vt.length; i++) {
       const c = this.cells[i], fk = this.fk[i], fj = this.fj[i];
       this.frameAt(c, fk, fj, P, T, W, N);
@@ -1259,6 +1308,19 @@ class SheetPart {
       const g = th[c] * w00 + th[c + 1] * w01 + th[c + J] * w10 + th[c + J + 1] * w11;
       const deep = dp[c] * w00 + dp[c + 1] * w01 + dp[c + J] * w10 + dp[c + J + 1] * w11;
       const n = deep + (L[3 * i + 2] - deep) * g;
+      if (this.slide) {
+        // the sheet thickens over its own depth only (a vertex lying off the grid's plane moves no further)
+        const h = Math.min(SHEET_DEPTH, Math.max(0, L[3 * i + 2] - deep));
+        const n = L[3 * i + 2] + h * (g - 1);
+        // what lies further off the grid than the sheet is thick (where it folds over an edge) is
+        // carried along with the grid without turning, so it cannot fan out
+        const sl = this.slide, N0 = this.interp(this.N0, c, fk, fj, Q).normalize();
+        const nt = Math.min(SHEET_DEPTH, Math.max(-SHEET_DEPTH, n)), nf = n - nt;
+        pos[3 * i] = P.x + sl[3 * i] + N.x * nt + N0.x * nf;
+        pos[3 * i + 1] = P.y + sl[3 * i + 1] + N.y * nt + N0.y * nf;
+        pos[3 * i + 2] = P.z + sl[3 * i + 2] + N.z * nt + N0.z * nf;
+        continue;
+      }
       pos[3 * i] = P.x + T.x * L[3 * i] + W.x * L[3 * i + 1] + N.x * n;
       pos[3 * i + 1] = P.y + T.y * L[3 * i] + W.y * L[3 * i + 1] + N.y * n;
       pos[3 * i + 2] = P.z + T.z * L[3 * i] + W.z * L[3 * i + 1] + N.z * n;
@@ -1268,8 +1330,49 @@ class SheetPart {
     this.geometry.computeBoundingSphere();
   }
 
+  // Work of each strand for an action's { region: weight }, blended across neighbouring strands
+  // so that the working fibres fade smoothly into the resting ones.
+  workFor(weights) {
+    const K = this.K, w = new Float32Array(K);
+    if (!this.region || !weights) return w.fill(1);
+    const names = this.def.region_names;
+    for (let k = 0; k < K; k++) names.forEach((n, r) => { w[k] += this.region[k][r] * (weights[n] || 0); });
+    for (let it = 0; it < 2; it++) {
+      const c = w.slice();
+      for (let k = 0; k < K; k++) w[k] = 0.25 * c[Math.max(0, k - 1)] + 0.5 * c[k] + 0.25 * c[Math.min(K - 1, k + 1)];
+    }
+    return w;
+  }
+
+  setWork(w) {
+    let changed = false;
+    for (let k = 0; k < this.K; k++) if (Math.abs(this.work[k] - w[k]) > 1e-4) { this.work[k] = w[k]; changed = true; }
+    return changed;
+  }
+
+  // Mean shortening of the fleshy part of the fibres, weighted by how hard each works.
+  shorteningWith(w) {
+    let num = 0, den = 0;
+    this.strands.forEach((st, k) => { const l = (st.b - st.a) * w[k]; num += l * (st.ratio ?? 1); den += l; });
+    return den > 0 ? 1 - num / den : 0;
+  }
+
   setActivation(a) {
-    MusclePart.prototype.setActivation.call(this, a);
+    if (!this.region) { MusclePart.prototype.setActivation.call(this, a); return; }
+    // each vertex glows as much as the fibres it lies on work
+    const col = this.colors.array, td = this.tendon, vu = this.vu, K = this.K, wk = this.work;
+    const B0 = COLORS.belly, B1 = COLORS.bellyActive, T0 = COLORS.tendon, T1 = COLORS.tendonActive;
+    for (let i = 0; i < td.length; i++) {
+      const kf = Math.min(K - 1, Math.max(0, vu[i] * (K - 1))), k0 = Math.min(K - 2, Math.floor(kf));
+      const g = a * (0.1 + 0.9 * (wk[k0] + (wk[k0 + 1] - wk[k0]) * (kf - k0)));
+      const k = td[i];
+      const br = B0.r + (B1.r - B0.r) * g, bg = B0.g + (B1.g - B0.g) * g, bb = B0.b + (B1.b - B0.b) * g;
+      const tr = T0.r + (T1.r - T0.r) * g, tg = T0.g + (T1.g - T0.g) * g, tb = T0.b + (T1.b - T0.b) * g;
+      col[3 * i] = br + (tr - br) * k;
+      col[3 * i + 1] = bg + (tg - bg) * k;
+      col[3 * i + 2] = bb + (tb - bb) * k;
+    }
+    this.colors.needsUpdate = true;
   }
 }
 
@@ -1301,7 +1404,8 @@ class SheetSide {
     const rig = this.rig;
     const scapM = rig.girdleMatrix();
     const ctx = { thorax: this.thorax, scapRest: rig.scapSpheres, scapula: rig.scapSpheres.map((b) => ({ c: b.c.clone().applyMatrix4(scapM), r: b.r })) };
-    const M = { humerus: scapM.clone().multiply(rig.H1), scapula: scapM, clavicle: rig.clavicleMatrix() };
+    const clavM = rig.clavicleMatrix();
+    const M = { humerus: scapM.clone().multiply(rig.H1), scapula: scapM, clavicle: clavM, girdle: { scapula: scapM, clavicle: clavM } };
     for (const p of this.parts) p.update(M[p.def.moves_with], ctx, isRest);
     if (guides.visible) this.refreshGuides();
   }
@@ -1323,8 +1427,11 @@ class SheetSide {
     if (key !== this.lastKey) { this.update(); this.lastKey = key; }
   }
 
-  // Mean shortening of the fleshy fibres of the parts that do the action (all parts by default).
+  // Mean shortening of the fleshy fibres that do the action (all fibres by default).
   shorteningFor(action) {
+    if (this.parts.some((p) => p.region)) {
+      return this.parts.reduce((a, p) => a + p.shorteningWith(p.workFor(action?.work)), 0) / this.parts.length;
+    }
     const parts = action?.parts ? this.parts.filter((p) => action.parts.includes(p.def.id)) : this.parts;
     return parts.reduce((a, p) => a + (p.shortening || 0), 0) / Math.max(1, parts.length);
   }
@@ -1334,8 +1441,16 @@ class SheetSide {
     const key = `${a.toFixed(2)}|${action?.id || ''}`;
     if (key === this.activationKey) return;
     this.activationKey = key;
-    // parts that do not do the action stay nearly at rest colour
-    for (const p of this.parts) p.setActivation(!action?.parts || action.parts.includes(p.def.id) ? a : 0.15 * a);
+    for (const p of this.parts) {
+      if (p.region) {
+        // only the fibres that do the action thicken: reshape when that changes
+        if (p.setWork(p.workFor(action?.work))) this.lastKey = null;
+        p.setActivation(a);
+      } else {
+        // parts that do not do the action stay nearly at rest colour
+        p.setActivation(!action?.parts || action.parts.includes(p.def.id) ? a : 0.15 * a);
+      }
+    }
   }
 }
 

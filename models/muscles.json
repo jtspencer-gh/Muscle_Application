@@ -6584,6 +6584,483 @@
      }
     }
    }
+  },
+  {
+   "id": "levator_scapulae",
+   "label": "Levator scapulae",
+   "region": "Trunk",
+   "group": "Back \u00b7 deep",
+   "outward": "posterior",
+   "insertion_bone": "Scapula",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Levator scapulae",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5227744,
+        "count": 2316,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5237008,
+        "count": 4620,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5246248,
+        "count": 772,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5249336,
+        "count": 772,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5252424,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.015,
+        0.015
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Levator scapulae",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5256264,
+        "count": 2316,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5265528,
+        "count": 4620,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5274768,
+        "count": 772,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5277856,
+        "count": 772,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5280944,
+        "count": 960,
+        "type": "f32"
+       },
+       "K": 8,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.015,
+        0.015
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rhomboid_minor",
+   "label": "Rhomboid minor",
+   "region": "Trunk",
+   "group": "Back \u00b7 deep",
+   "outward": "posterior",
+   "insertion_bone": "Scapula",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Rhomboid minor",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5284784,
+        "count": 1119,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5289260,
+        "count": 2238,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5293736,
+        "count": 373,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5295228,
+        "count": 373,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5296720,
+        "count": 576,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 32,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Rhomboid minor",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5299024,
+        "count": 1119,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5303500,
+        "count": 2238,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5307976,
+        "count": 373,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5309468,
+        "count": 373,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5310960,
+        "count": 576,
+        "type": "f32"
+       },
+       "K": 6,
+       "J": 32,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "rhomboid_major",
+   "label": "Rhomboid major",
+   "region": "Trunk",
+   "group": "Back \u00b7 deep",
+   "outward": "posterior",
+   "insertion_bone": "Scapula",
+   "kind": "sheet",
+   "sides": {
+    "r": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Rhomboid major",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5313264,
+        "count": 3606,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5327688,
+        "count": 7200,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5342088,
+        "count": 1202,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5346896,
+        "count": 1202,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5351704,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       -0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       -0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       -0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       -0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       -0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       -0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    },
+    "l": {
+     "parts": [
+      {
+       "id": "main",
+       "label": "Rhomboid major",
+       "moves_with": "girdle",
+       "positions": {
+        "offset": 5357464,
+        "count": 3606,
+        "type": "f32"
+       },
+       "indices": {
+        "offset": 5371888,
+        "count": 7200,
+        "type": "u16"
+       },
+       "fibre_t": {
+        "offset": 5386288,
+        "count": 1202,
+        "type": "f32"
+       },
+       "fibre_u": {
+        "offset": 5391096,
+        "count": 1202,
+        "type": "f32"
+       },
+       "strands": {
+        "offset": 5395904,
+        "count": 1440,
+        "type": "f32"
+       },
+       "K": 12,
+       "J": 40,
+       "fixed_m": 0.01,
+       "prox_tendon_m": [
+        0.01,
+        0.01
+       ]
+      }
+     ],
+     "attachments": [],
+     "axes": {
+      "shoulder_centre": [
+       0.1688,
+       1.3823,
+       -0.0265
+      ],
+      "elbow_point": [
+       0.237644,
+       1.108947,
+       -0.039951
+      ],
+      "elbow_axis": [
+       0.936153,
+       0.235407,
+       -0.261152
+      ],
+      "forearm_point": [
+       0.232808,
+       1.106472,
+       -0.033102
+      ],
+      "forearm_axis": [
+       0.060445,
+       -0.979303,
+       0.193161
+      ],
+      "ulnar_head": [
+       0.247623,
+       0.86645,
+       0.014241
+      ]
+     }
+    }
+   }
   }
  ],
  "girdle": {

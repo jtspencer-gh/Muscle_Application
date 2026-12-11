@@ -5860,26 +5860,26 @@
        "moves_with": "humerus",
        "positions": {
         "offset": 5852396,
-        "count": 32388,
+        "count": 15717,
         "type": "f32"
        },
        "indices": {
-        "offset": 5981948,
-        "count": 64740,
+        "offset": 5915264,
+        "count": 31446,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 6111428,
-        "count": 10796,
+        "offset": 5978156,
+        "count": 5239,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 6154612,
-        "count": 10796,
+        "offset": 5999112,
+        "count": 5239,
         "type": "f32"
        },
        "strands": {
-        "offset": 6197796,
+        "offset": 6020068,
         "count": 2016,
         "type": "f32"
        },
@@ -5890,7 +5890,12 @@
         0.012,
         0.06
        ],
-       "dist_tendon_m": 0.035
+       "dist_tendon_m": 0.035,
+       "tendon": {
+        "offset": 6028132,
+        "count": 5239,
+        "type": "f32"
+       }
       }
      ],
      "attachments": [],
@@ -5934,27 +5939,27 @@
        "label": "Latissimus dorsi",
        "moves_with": "humerus",
        "positions": {
-        "offset": 6205860,
-        "count": 32388,
+        "offset": 6049088,
+        "count": 15717,
         "type": "f32"
        },
        "indices": {
-        "offset": 6335412,
-        "count": 64740,
+        "offset": 6111956,
+        "count": 31446,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 6464892,
-        "count": 10796,
+        "offset": 6174848,
+        "count": 5239,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 6508076,
-        "count": 10796,
+        "offset": 6195804,
+        "count": 5239,
         "type": "f32"
        },
        "strands": {
-        "offset": 6551260,
+        "offset": 6216760,
         "count": 2016,
         "type": "f32"
        },
@@ -5965,7 +5970,12 @@
         0.012,
         0.06
        ],
-       "dist_tendon_m": 0.035
+       "dist_tendon_m": 0.035,
+       "tendon": {
+        "offset": 6224824,
+        "count": 5239,
+        "type": "f32"
+       }
       }
      ],
      "attachments": [],
@@ -6020,27 +6030,27 @@
        "label": "Trapezius",
        "moves_with": "girdle",
        "positions": {
-        "offset": 6559324,
-        "count": 99531,
+        "offset": 6245780,
+        "count": 44787,
         "type": "f32"
        },
        "indices": {
-        "offset": 6957448,
-        "count": 199062,
+        "offset": 6424928,
+        "count": 89574,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 7355572,
-        "count": 33177,
+        "offset": 6604076,
+        "count": 14929,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 7488280,
-        "count": 33177,
+        "offset": 6663792,
+        "count": 14929,
         "type": "f32"
        },
        "strands": {
-        "offset": 7620988,
+        "offset": 6723508,
         "count": 3456,
         "type": "f32"
        },
@@ -6053,8 +6063,8 @@
         "lower"
        ],
        "tendon": {
-        "offset": 7634812,
-        "count": 33177,
+        "offset": 6737332,
+        "count": 14929,
         "type": "f32"
        },
        "strand_a": [
@@ -6300,27 +6310,27 @@
        "label": "Trapezius",
        "moves_with": "girdle",
        "positions": {
-        "offset": 7767520,
-        "count": 99531,
+        "offset": 6797048,
+        "count": 44787,
         "type": "f32"
        },
        "indices": {
-        "offset": 8165644,
-        "count": 199062,
+        "offset": 6976196,
+        "count": 89574,
         "type": "u16"
        },
        "fibre_t": {
-        "offset": 8563768,
-        "count": 33177,
+        "offset": 7155344,
+        "count": 14929,
         "type": "f32"
        },
        "fibre_u": {
-        "offset": 8696476,
-        "count": 33177,
+        "offset": 7215060,
+        "count": 14929,
         "type": "f32"
        },
        "strands": {
-        "offset": 8829184,
+        "offset": 7274776,
         "count": 3456,
         "type": "f32"
        },
@@ -6333,8 +6343,8 @@
         "lower"
        ],
        "tendon": {
-        "offset": 8843008,
-        "count": 33177,
+        "offset": 7288600,
+        "count": 14929,
         "type": "f32"
        },
        "strand_a": [

@@ -653,6 +653,23 @@ SHEETS = [
                      region_names=['upper', 'middle', 'lower'],
                      origin_bones=['Occipital bone'] + CV + TV, insertion_bones=['Clavicle.{s}', 'Scapula.{s}'],
                      insertion_starts_at='Clavicle.{s}', fixed_m=0.02, fill_fibre_coords=True, simplify=0.45)]),
+    # Deep to the trapezius, from the spine to the medial border of the scapula. They move only
+    # with the shoulder girdle.
+    dict(id='levator_scapulae', label='Levator scapulae', region='Trunk', group='Back · deep', outward='posterior',
+         insertion_bone='Scapula',
+         parts=[dict(id='main', label='Levator scapulae', obj='Levator scapulae.{s}', K=8, J=40, moves_with='girdle',
+                     origin_bones=CV[:4], insertion_bones=['Scapula.{s}'], midline=-1,
+                     prox_tendon_m=(0.015, 0.015), fixed_m=0.01, fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
+    dict(id='rhomboid_minor', label='Rhomboid minor', region='Trunk', group='Back · deep', outward='posterior',
+         insertion_bone='Scapula',
+         parts=[dict(id='main', label='Rhomboid minor', obj='Rhomboid minor muscle.{s}', K=6, J=32, moves_with='girdle',
+                     origin_bones=['Vertebra C7', 'Vertebra T1'], insertion_bones=['Scapula.{s}'],
+                     prox_tendon_m=(0.01, 0.01), fixed_m=0.01, fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
+    dict(id='rhomboid_major', label='Rhomboid major', region='Trunk', group='Back · deep', outward='posterior',
+         insertion_bone='Scapula',
+         parts=[dict(id='main', label='Rhomboid major', obj='Rhomboid major muscle.{s}', K=12, J=40, moves_with='girdle',
+                     origin_bones=TV[1:5], insertion_bones=['Scapula.{s}'],
+                     prox_tendon_m=(0.01, 0.01), fixed_m=0.01, fill_fibre_coords=True, strand_reach_m=0.03, fill_jump=0.2, fill_rings=1, simplify=0.5)]),
 ]
 
 

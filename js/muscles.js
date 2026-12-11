@@ -58,6 +58,16 @@ export const MUSCLE_ACTIONS = {
     { id: 'depression', label: 'Depression', work: { lower: 1 }, start: { elev: 14 }, end: { elev: -6 } },
     { id: 'upward_rotation', label: 'Upward rotation', work: { upper: 1, lower: 1, middle: 0.3 }, start: { abd: 60 }, end: { abd: 60, upRot: 32, elev: 8 } },
   ],
+  // The deep muscles that hang the scapula from the spine. Only each muscle's primary action.
+  levator_scapulae: [
+    { id: 'elevation', label: 'Scapular elevation', start: {}, end: { elev: 22 } },
+  ],
+  rhomboid_minor: [
+    { id: 'retraction', label: 'Scapular retraction', start: { retr: -12 }, end: { retr: 12 } },
+  ],
+  rhomboid_major: [
+    { id: 'retraction', label: 'Scapular retraction', start: { retr: -12 }, end: { retr: 12 } },
+  ],
 };
 
 // Pose keys, all in degrees:
@@ -1848,8 +1858,9 @@ class SheetSide {
 
   sync() {
     const p = this.rig.pose;
-    // the trapezius moves only with the shoulder girdle; the latissimus also with the arm
-    const key = this.muscle.id === 'trapezius' ? `${p.elev}|${p.retr}|${p.upRot}`
+    // the trapezius and the deep scapular muscles move only with the shoulder girdle; the
+    // latissimus also with the arm
+    const key = this.parts.every((q) => q.def.moves_with !== 'humerus') ? `${p.elev}|${p.retr}|${p.upRot}`
       : `${p.shoulder}|${p.abd}|${p.rot}|${p.elev}|${p.retr}|${p.upRot}`;
     if (key !== this.lastKey) { this.update(); this.lastKey = key; }
   }

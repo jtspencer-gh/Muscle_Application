@@ -37,6 +37,9 @@ The muscle files were made by `tools/build_muscles.py`:
   surface (voxel remesh, smoothing and decimation in Blender), and simplified further (edge
   collapse) once their fibre maps were computed. Their fibre maps, strands and tendon zones were
   computed from the geometry.
+- The levator scapulae, rhomboid minor and rhomboid major were baked into world space, mirrored
+  from the right side for the left, and simplified to half their points (edge collapse) once
+  their fibre maps were computed.
 - Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
   and the contact shapes for the rib cage and scapula were computed from the geometry. They are
   estimates, not part of the source data.

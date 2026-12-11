@@ -19,21 +19,22 @@ It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with 
   - Click a bone to show its name, region, parent bone and how its pivot was placed.
   - Hover over a bone to see a quick label.
 - **Show joint pivots** puts a small marker at every pivot.
-- **Show fibre guides** draws the lines that steer each muscle's deformation, in yellow and on top of everything so they show through the muscle: one line of action per head for the biceps and triceps, and every fibre strand of the latissimus dorsi and trapezius. They move with the muscle. Hide a muscle to hide its guides.
+- **Show fibre guides** draws the lines that steer each muscle's deformation, in yellow and on top of everything so they show through the muscle: one line of action per head for the biceps and triceps, and every fibre strand of the latissimus dorsi, trapezius, levator scapulae and rhomboids. They move with the muscle. Hide a muscle to hide its guides.
 - **Show FPS** shows the frame rate in the bottom-right corner.
 
 ## Muscles
 
-Four muscles so far, each on both sides:
+Seven muscles so far, each on both sides:
 
 - **Biceps brachii**, one muscle with its long and short heads.
 - **Triceps brachii**, one muscle with its long, lateral and medial heads.
 - **Latissimus dorsi**.
 - **Trapezius**, with its upper, middle and lower fibres.
+- **Levator scapulae**, **rhomboid minor** and **rhomboid major**, the deep muscles that hang the scapula from the spine.
 
 Each is drawn as one seamless muscle, and the parts that do an action light up separately (see the standard below).
 
-A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
+Each muscle has only its primary actions. A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
 
 ### The standard every muscle meets
 
@@ -68,6 +69,12 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
   - *Retraction*: from 12° of protraction to 12° of retraction. Mainly the middle fibres, helped by the upper and lower.
   - *Depression*: from 14° of elevation to 6° of depression. Lower fibres.
   - *Upward rotation*: 32° of upward rotation of the scapula, with the arm held at 60° of abduction. Upper and lower fibres, a little of the middle.
+
+  For the levator scapulae:
+  - *Scapular elevation*: 22° of elevation at the sternoclavicular joint.
+
+  For the rhomboid minor and the rhomboid major:
+  - *Scapular retraction*: from 12° of protraction to 12° of retraction.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
 - **Focus** moves the camera to the arm that's firing, or to the back for a trunk muscle. **Reset pose** returns both arms and shoulder girdles to anatomical position.
 - Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints) on the arm muscles. The readout shows the joint angles and the belly's length (for a flat muscle, its fleshy fibres' length) as a percentage of rest.
@@ -92,9 +99,9 @@ The bar was that the muscle should never take a shape a real one couldn't. So th
 
 ### How the flat muscles deform
 
-The latissimus dorsi and the trapezius are broad sheets whose fibres fan out from a long origin on the trunk to a short insertion on a bone that moves. One centreline can't describe them, so they're driven by many fibre lines instead:
+The latissimus dorsi and the trapezius are broad sheets whose fibres fan out from a long origin on the trunk to a short insertion on a bone that moves. One centreline can't describe them, so they're driven by many fibre lines instead. The levator scapulae and the rhomboids, which run from the spine to the medial border of the scapula, are driven the same way, and like the trapezius they move only with the shoulder girdle:
 
-1. At build time, each sheet gets a fibre map. Each is one seamless surface: Z-Anatomy's three latissimus pieces and three trapezius parts are merged. The map is worked out on a fine version of the surface, which is then simplified to the points the viewer moves (latissimus 5,239 per side, trapezius 14,929), each taking its fibre coordinates and tendon from where it lies on the fine surface. A harmonic field over the mesh gives every vertex its place from origin (0) to insertion (1). Then 10 to 14 **strands**, fibres evenly spaced along the origin and the insertion, are traced as shortest paths over the surface and moved to the sheet's mid-surface. Each vertex is stored between its two nearest strands, as an offset in their local frame.
+1. At build time, each sheet gets a fibre map. Each is one seamless surface: Z-Anatomy's three latissimus pieces and three trapezius parts are merged. The map is worked out on a fine version of the surface, which is then simplified to the points the viewer moves (latissimus 5,239 per side, trapezius 14,929, levator scapulae 772, rhomboid minor 373, rhomboid major 1,202), each taking its fibre coordinates and tendon from where it lies on the fine surface. A harmonic field over the mesh gives every vertex its place from origin (0) to insertion (1). Then 6 to 24 **strands**, fibres evenly spaced along the origin and the insertion, are traced as shortest paths over the surface and moved to the sheet's mid-surface. Each vertex is stored between its two nearest strands, as an offset in their local frame.
 2. When the bones move, each strand is rebuilt:
    - The latissimus stays on the chest wall until its last 13 cm, the posterior axillary fold. From there it runs as a smooth curve to the humerus, with its rest bowing put back. A strand pulled taut straightens.
    - The trapezius' insertions move a few centimetres with the girdle. Each strand takes a growing share of its insertion's displacement toward the end, so it stretches or slackens evenly and neighbouring fibres move together. Fibres on the clavicle follow the clavicle, those on the acromion and spine follow the scapula, and the ones between blend the two. The scapula slides under the lower fibres rather than dragging them. Each vertex keeps its rest offset from the fibre grid and follows the grid's displacement, which stays smooth where the lower fibres converge on the root of the spine.

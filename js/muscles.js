@@ -33,7 +33,17 @@ export const MUSCLE_ACTIONS = {
     { id: 'supination', label: 'Forearm supination', start: { shoulder: 0, elbow: 90, pron: 130 }, end: { shoulder: 0, elbow: 90, pron: 0 } },
     { id: 'shoulder_flexion', label: 'Shoulder flexion', start: { shoulder: 0, elbow: 0, pron: 0 }, end: { shoulder: 60, elbow: 0, pron: 0 } },
   ],
+  // All three heads extend the elbow; the long head also crosses the shoulder.
+  triceps_brachii: [
+    { id: 'elbow_extension', label: 'Elbow extension', start: { shoulder: 0, elbow: 130, pron: 0 }, end: { shoulder: 0, elbow: 0, pron: 0 } },
+    { id: 'shoulder_extension', label: 'Shoulder extension', start: { shoulder: 60, elbow: 0, pron: 0 }, end: { shoulder: -40, elbow: 0, pron: 0 } },
+    { id: 'shoulder_adduction', label: 'Shoulder adduction', start: { abd: 60, elbow: 0, pron: 0 }, end: { abd: 0, elbow: 0, pron: 0 } },
+  ],
 };
+
+export const POSE_KEYS = ['shoulder', 'abd', 'elbow', 'pron'];
+const REST_POSE = { shoulder: 0, abd: 0, elbow: 0, pron: 0 };
+const fullPose = (p) => ({ ...REST_POSE, ...p });
 
 const COLORS = {
   belly: new THREE.Color(0xa3323a),
@@ -86,6 +96,87 @@ const makeFrames = (n) => ({
   B: Array.from({ length: n }, () => new THREE.Vector3()),
 });
 
+// Ease the polyline H (fixed ends) onto the shortest path around a cylinder (point p, axis a,
+// radius R) when it passes inside it. `side`: direction the path goes round (back of the arm).
+function wrapOverCylinder(H, cyl, R, side) {
+  const n = H.length, { p, a } = cyl;
+  const e1 = new THREE.Vector3(1, 0, 0).addScaledVector(a, -a.x);
+  if (e1.lengthSq() < 1e-6) e1.set(0, 1, 0).addScaledVector(a, -a.y);
+  e1.normalize();
+  const e2 = new THREE.Vector3().crossVectors(a, e1);
+  const q = new THREE.Vector3();
+  const to2 = (v) => { q.subVectors(v, p); return [q.dot(e1), q.dot(e2), q.dot(a)]; };
+  // how far the curve dips inside, and on which side
+  let minR = Infinity;
+  for (let k = 1; k < Math.floor(n * 0.85); k++) { // the last part ends on the olecranon itself
+    const [x, y] = to2(H[k]);
+    minR = Math.min(minR, Math.hypot(x, y));
+  }
+  const deep = Math.atan2(side.dot(e2), side.dot(e1)); // the path goes round this side of the bone
+  const w = smooth(0, 0.006, R - minR);
+  if (w <= 0) return;
+  const A = to2(H[0]), B = to2(H[n - 1]);
+  const rA = Math.hypot(A[0], A[1]), rB = Math.hypot(B[0], B[1]);
+  if (rA <= R || rB <= R) return;
+  const tA = Math.atan2(A[1], A[0]), tB = Math.atan2(B[1], B[0]);
+  const al = Math.acos(R / rA), be = Math.acos(R / rB);
+  const TWO = Math.PI * 2;
+  const mod = (x) => ((x % TWO) + TWO) % TWO;
+  // the two ways round; keep the one that passes the muscle's own side of the bone
+  let best = null;
+  for (const dir of [1, -1]) {
+    const t0 = tA + dir * al, t1 = tB - dir * be;
+    const sweep = dir > 0 ? mod(t1 - t0) : mod(t0 - t1);
+    const mid = t0 + dir * sweep / 2;
+    const off = Math.abs(Math.atan2(Math.sin(mid - deep), Math.cos(mid - deep)));
+    if (!best || off < best.off) best = { dir, t0, sweep, off };
+  }
+  const { dir, t0, sweep } = best;
+  const T0 = [R * Math.cos(t0), R * Math.sin(t0)];
+  const t1 = t0 + dir * sweep;
+  const T1 = [R * Math.cos(t1), R * Math.sin(t1)];
+  const l1 = Math.hypot(T0[0] - A[0], T0[1] - A[1]), l2 = R * sweep, l3 = Math.hypot(B[0] - T1[0], B[1] - T1[1]);
+  const Ltot = l1 + l2 + l3;
+  const out = new THREE.Vector3();
+  for (let k = 1; k < n - 1; k++) {
+    const d = (Ltot * k) / (n - 1);
+    let x, y;
+    if (d < l1) { const f = d / l1; x = A[0] + (T0[0] - A[0]) * f; y = A[1] + (T0[1] - A[1]) * f; }
+    else if (d < l1 + l2) { const t = t0 + dir * (d - l1) / R; x = R * Math.cos(t); y = R * Math.sin(t); }
+    else { const f = (d - l1 - l2) / l3; x = T1[0] + (B[0] - T1[0]) * f; y = T1[1] + (B[1] - T1[1]) * f; }
+    const z = A[2] + (B[2] - A[2]) * (d / Ltot);
+    out.copy(p).addScaledVector(e1, x).addScaledVector(e2, y).addScaledVector(a, z);
+    H[k].lerp(out, w);
+  }
+  // round the corner where the run leaves the bone it lay on
+  const tmp = H.map((h) => h.clone());
+  for (let it = 0; it < 30; it++) {
+    for (let k = 1; k < n - 1; k++) tmp[k].copy(H[k - 1]).add(H[k + 1]).multiplyScalar(0.5);
+    for (let k = 1; k < n - 1; k++) H[k].lerp(tmp[k], 0.5 * w * (1 - smooth(0.2, 0.4, k / (n - 1))));
+  }
+}
+
+function smoothPolyline(P, passes) {
+  const n = P.length;
+  let A = P.map((p) => p.clone());
+  for (let it = 0; it < passes; it++) {
+    const B = A.map((p) => p.clone());
+    for (let i = 1; i < n - 1; i++) B[i].copy(A[i - 1]).add(A[i + 1]).multiplyScalar(0.25).addScaledVector(A[i], 0.5);
+    A = B;
+  }
+  // even spacing again
+  const s = [0];
+  for (let i = 1; i < n; i++) s.push(s[i - 1] + A[i].distanceTo(A[i - 1]));
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const target = (s[n - 1] * k) / (n - 1);
+    let i = 1;
+    while (i < n - 1 && s[i] < target) i++;
+    out.push(new THREE.Vector3().lerpVectors(A[i - 1], A[i], (target - s[i - 1]) / Math.max(1e-12, s[i] - s[i - 1])));
+  }
+  return out;
+}
+
 function hermite(p0, m0, p1, m1, u, out) {
   const u2 = u * u, u3 = u2 * u;
   const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
@@ -98,13 +189,17 @@ const DENSE = 160;
 
 // ------------------------------------------------------------------ one muscle part
 class MusclePart {
-  constructor(def, buf, side, label) {
+  constructor(def, buf, side, label, muscle) {
     this.def = def;
+    this.muscle = muscle;
+    this.originOnHumerus = def.origin_bone === 'Humerus';
     this.side = side;
     this.label = label;
     this.rest = readArray(buf, def.positions);
     const index = readArray(buf, def.indices);
-    this.C0 = def.centreline.map((p) => new THREE.Vector3(...p));
+    // The build's centreline follows small bumps in the mesh. The muscle slides along this line
+    // as it lengthens or shortens, so smooth it first or the bumps would ripple the surface.
+    this.C0 = smoothPolyline(def.centreline.map((p) => new THREE.Vector3(...p)), 40);
     this.s0 = [0];
     for (let i = 1; i < this.C0.length; i++) this.s0.push(this.s0[i - 1] + this.C0[i].distanceTo(this.C0[i - 1]));
     this.L = this.s0[this.s0.length - 1];
@@ -165,68 +260,126 @@ class MusclePart {
 
   // Build the current centreline. `rig` gives the bone transforms for this side.
   // `end` = { point, tangent } of the insertion (or of the junction, for a head that joins another).
+  //
+  // The line of action is a path; the muscle's material slides along it. Down to `sF` the path
+  // lies on the bones as at rest. From there to the insertion it is a smooth curve with the
+  // rest shape's bowing put back on. Tendons keep their length and the belly takes up the
+  // change, so a muscle that lengthens slides distally along its path, like a real one.
   buildCurve(rig, end, pose, isRest) {
     const { S, P, nProx } = this;
-    const tmp = new THREE.Vector3();
-    // proximal tendon: turns about the shoulder centre by a growing share of the shoulder angle
-    for (let j = 0; j < nProx; j++) {
-      const w = smooth(0, this.sA, S[j]);
-      this.restAt(S[j], P[j]).applyMatrix4(rig.shoulderPartial(w));
+    if (this.sF === undefined) {
+      // Biceps: free from the start of the belly (it bowstrings in front of the elbow).
+      // Triceps: the path stays on the humerus until about 13 cm from the elbow axis, then
+      // wraps over the end of the humerus to the olecranon.
+      this.sF = this.sA;
+      if (this.muscle.contact === 'elbow') {
+        const q = new THREE.Vector3();
+        for (let i = 0; i < this.C0.length; i++) {
+          q.subVectors(this.C0[i], rig.elbowPoint);
+          q.addScaledVector(rig.elbowAxis, -q.dot(rig.elbowAxis));
+          if (q.length() < 0.13 && this.s0[i] > this.sA) { this.sF = this.s0[i]; break; }
+        }
+      }
     }
-    const PA = P[nProx - 1];
-    const tA = this.restTangentAt(this.sA, new THREE.Vector3()).transformDirection(rig.shoulderPartial(1));
-    const chord = tmp.subVectors(end.point, PA).length();
+    const sF = this.sF;
+    const wAt = (sv) => (this.originOnHumerus || this.sA <= 0 ? 1 : smooth(0, this.sA, sv));
+    // fixed part of the path: rest centreline turned with the shoulder
+    const fixed = this.fixedPts || (this.fixedPts = []);
+    const fixedArc = this.fixedArc || (this.fixedArc = []);
+    fixed.length = 0; fixedArc.length = 0;
+    for (let i = 0; i < this.s0.length && this.s0[i] < sF - 1e-5; i++) {
+      fixed.push(this.C0[i].clone().applyMatrix4(rig.shoulderPartial(wAt(this.s0[i]))));
+      fixedArc.push(this.s0[i]);
+    }
+    const PA = this.restAt(sF, new THREE.Vector3()).applyMatrix4(rig.shoulderPartial(wAt(sF)));
+    fixed.push(PA); fixedArc.push(sF);
+    // free part: a Hermite curve to the insertion, with the rest bowing as offsets
+    const tA = this.restTangentAt(sF, new THREE.Vector3()).transformDirection(rig.shoulderPartial(wAt(sF)));
+    const chord = PA.distanceTo(end.point);
     const m0 = tA.clone().multiplyScalar(chord);
     const m1 = end.tangent.clone().multiplyScalar(chord);
-    // dense samples of the free curve and its arc length
-    let len = 0;
-    for (let k = 0; k < DENSE; k++) {
-      hermite(PA, m0, end.point, m1, k / (DENSE - 1), this.dense[k]);
-      if (k) len += this.dense[k].distanceTo(this.dense[k - 1]);
-      this.denseLen[k] = len;
+    const H = this.dense;
+    for (let k = 0; k < DENSE; k++) hermite(PA, m0, end.point, m1, k / (DENSE - 1), H[k]);
+    if (!this.n0F) {
+      const t = this.restTangentAt(sF, new THREE.Vector3());
+      this.n0F = new THREE.Vector3(1, 0, 0).addScaledVector(t, -t.x).normalize();
     }
-    if (isRest) this.hermiteRestLen = len;
-    // lengths measured in rest units: the free curve stands for (L - sA) of muscle at rest
-    const Lfree = (len * (this.L - this.sA)) / this.hermiteRestLen;
+    const fr = this.denseFrames || (this.denseFrames = makeFrames(DENSE));
+    rmf(H, this.n0F.clone().transformDirection(rig.shoulderPartial(wAt(sF))), fr);
+    if (isRest) {
+      this.res = [];
+      for (let k = 0; k < DENSE; k++) {
+        const r = this.restAt(sF + ((this.L - sF) * k) / (DENSE - 1), new THREE.Vector3()).sub(H[k]);
+        this.res.push(new THREE.Vector3(r.dot(fr.T[k]), r.dot(fr.N[k]), r.dot(fr.B[k])));
+      }
+    }
+    for (let k = 1; k < DENSE - 1; k++) {
+      const r = this.res[k];
+      H[k].addScaledVector(fr.T[k], r.x).addScaledVector(fr.N[k], r.y).addScaledVector(fr.B[k], r.z);
+    }
+    // A muscle that crosses the back of the elbow (triceps) wraps over the end of the humerus
+    // and the olecranon instead of cutting through them. When the curve would pass inside a
+    // cylinder on the elbow axis, it eases over to the taut path around that cylinder: a
+    // straight run onto the bone, an arc over it, and a straight run to the insertion.
+    if (this.muscle.contact === 'elbow') {
+      const side = new THREE.Vector3(0, 0, this.muscle.outward === 'posterior' ? -1 : 1).transformDirection(rig.H1);
+      wrapOverCylinder(H, rig.elbowCylinder, 0.02, side);
+    }
+    // whole path; arc lengths in rest units (the rest path measures exactly L)
+    const path = this.path || (this.path = []);
+    const arc = this.pathArc || (this.pathArc = []);
+    path.length = 0; arc.length = 0;
+    for (let i = 0; i < fixed.length; i++) path.push(fixed[i].clone());
+    for (let k = 1; k < DENSE; k++) path.push(H[k].clone());
+    if (this.muscle.contact === 'elbow') {
+      // round the bend where the path leaves the humerus for the elbow (within ~4 cm of sF)
+      const iF = fixed.length - 1;
+      const tmp = path.map((v) => v.clone());
+      for (let it = 0; it < 40; it++) {
+        for (let i = 1; i < path.length - 1; i++) {
+          const d = path[i].distanceTo(path[iF]);
+          if (d > 0.04) continue;
+          tmp[i].copy(path[i - 1]).add(path[i + 1]).multiplyScalar(0.5);
+        }
+        for (let i = 1; i < path.length - 1; i++) {
+          const d = path[i].distanceTo(path[iF]);
+          if (d <= 0.04) path[i].lerp(tmp[i], 0.5 * (1 - smooth(0.02, 0.04, d)));
+        }
+      }
+    }
+    let acc = 0;
+    arc.push(0);
+    for (let i = 1; i < path.length; i++) { acc += path[i].distanceTo(path[i - 1]); arc.push(acc); }
+    if (isRest) this.pathRestLen = acc;
+    const unit = this.L / this.pathRestLen;
+    for (let i = 0; i < arc.length; i++) arc[i] *= unit;
+    acc *= unit;
+    const Lcur = acc;
+    // material along the path: tendons fixed, the belly takes the change
     const Lb0 = this.sB - this.sA, Td = this.L - this.sB;
     // Shortening is shared: most goes to the belly; the rest is taken up where the belly
     // slides along its distal aponeurosis, so less of the distal tendon shows.
-    const delta = Lfree - (this.L - this.sA);
-    let dT = delta < 0 ? Math.max(delta * APONEUROSIS_SHARE, -0.5 * Td) : 0;
+    const delta = Lcur - this.L;
+    const dT = delta < 0 ? Math.max(delta * APONEUROSIS_SHARE, -0.5 * Td) : 0;
     const Lb = Lb0 + delta - dT;
     const k1 = this.Mint > 0 ? (Lb - Lb0) / this.Mint : 0;
     const tScale = Td > 0 ? (Td + dT) / Td : 1;
     this.shortening = Lb0 > 0 ? 1 - Lb / Lb0 : 0;
-    // free samples
-    const Q = this.freeBase || (this.freeBase = Array.from({ length: this.n }, () => new THREE.Vector3()));
-    for (let j = nProx - 1; j < this.n; j++) {
-      const sigma = S[j] <= this.sB
-        ? (S[j] - this.sA) + k1 * (this.Mcum[j] - this.Mcum[nProx - 1])
-        : Lb + (S[j] - this.sB) * tScale;
-      const arc = Math.min(len, Math.max(0, (sigma / Lfree) * len));
-      let k = 1;
-      while (k < DENSE - 1 && this.denseLen[k] < arc) k++;
-      const t = (arc - this.denseLen[k - 1]) / Math.max(1e-9, this.denseLen[k] - this.denseLen[k - 1]);
-      Q[j].lerpVectors(this.dense[k - 1], this.dense[k], t);
-      this.g[j] = 1 + k1 * this.m[j];
+    let seg = 1;
+    for (let j = 0; j < this.n; j++) {
+      const sj = S[j];
+      let sigma;
+      if (sj <= this.sA) sigma = sj;
+      else if (sj <= this.sB) sigma = sj + k1 * (this.Mcum[j] - this.Mcum[nProx - 1]);
+      else sigma = this.sA + Lb + (sj - this.sB) * tScale;
+      this.g[j] = sj > this.sA && sj < this.sB ? 1 + k1 * this.m[j] : 1;
+      sigma = Math.min(Lcur, Math.max(0, sigma));
+      while (seg < arc.length - 1 && arc[seg] < sigma) seg++;
+      const t = (sigma - arc[seg - 1]) / Math.max(1e-9, arc[seg] - arc[seg - 1]);
+      P[j].lerpVectors(path[seg - 1], path[seg], Math.min(1, Math.max(0, t)));
     }
-    for (let j = 0; j < nProx - 1; j++) { Q[j].copy(P[j]); this.g[j] = 1; }
-    // frames on the base curve, then put the rest bowing back on in those frames
     const n0 = this.n0 || (this.n0 = new THREE.Vector3(0, 0, 1).cross(this.restTangentAt(0, new THREE.Vector3())).normalize());
-    const fb = this.baseFrames || (this.baseFrames = makeFrames(this.n));
-    rmf(Q, n0.clone().transformDirection(rig.shoulderPartial(0)), fb);
-    if (isRest) {
-      this.residual = [];
-      for (let j = 0; j < this.n; j++) {
-        const r = this.restAt(S[j], new THREE.Vector3()).sub(Q[j]);
-        this.residual.push(new THREE.Vector3(r.dot(fb.T[j]), r.dot(fb.N[j]), r.dot(fb.B[j])));
-      }
-    }
-    for (let j = nProx - 1; j < this.n; j++) {
-      const r = this.residual[j];
-      P[j].copy(Q[j]).addScaledVector(fb.T[j], r.x).addScaledVector(fb.N[j], r.y).addScaledVector(fb.B[j], r.z);
-    }
-    rmf(P, n0.clone().transformDirection(rig.shoulderPartial(0)), this.F);
+    rmf(P, n0.clone().transformDirection(rig.shoulderPartial(wAt(0))), this.F);
     return this;
   }
 
@@ -287,7 +440,8 @@ class MusclePart {
     // incompressible cross-section: area x length stays constant; most of the widening goes
     // forward, and the back of the belly (on brachialis) stays where it is
     const area = 1 / g;
-    const su = Math.pow(area, 0.72), sv = Math.pow(area, 0.28);
+    // when the belly is stretched it thins in depth only: its edges stay on the bone they arise from
+    const su = area < 1 ? area : Math.pow(area, 0.72), sv = area < 1 ? 1 : Math.pow(area, 0.28);
     const u = um + (L[3 * i + 1] - um) * su;
     const v = L[3 * i + 2] * sv;
     const ca = Math.cos(al), sa = Math.sin(al);
@@ -306,7 +460,8 @@ class MusclePart {
   // each other. Only its proximal tendon follows its own curve.
   bind(rig, host) {
     const F = this.F;
-    const fwd = new THREE.Vector3(0, 0, 1);
+    // "outward" = the side of the arm the muscle bulges toward (front for the biceps, back for the triceps)
+    const fwd = new THREE.Vector3(0, 0, this.muscle.outward === 'posterior' ? -1 : 1);
     this.alpha = new Float64Array(this.n);
     for (let j = 0; j < this.n; j++) {
       const out = fwd.clone().addScaledVector(F.T[j], -fwd.dot(F.T[j]));
@@ -324,21 +479,42 @@ class MusclePart {
     for (let pass = 0; pass < 6; pass++) for (let j = 1; j < this.n - 1; j++) um[j] = 0.25 * um[j - 1] + 0.5 * um[j] + 0.25 * um[j + 1];
     this.umin = Float64Array.from(um);
     this.host = host || null;
+    this.guests = [];
     if (host) {
       this.hosted = host.bindPoints(this.rest);
       const Lb = this.sB - this.sA;
       this.hostW = new Float32Array(nV);
       for (let i = 0; i < nV; i++) this.hostW[i] = smooth(this.sA - 0.02, this.sA + 0.3 * Lb, this.sv[i]);
+      host.addGuest(this);
     }
-    // tendon / belly colour weight from the source cross-section radius
+    // tendon / belly colour weight, per centreline point from the build
     this.tendon = new Float32Array(nV);
-    for (let i = 0; i < nV; i++) this.tendon[i] = 1 - smooth(0.0052, 0.0085, this.profileAt(this.sv[i]));
+    const tw = this.def.tendon_weight;
+    for (let i = 0; i < nV; i++) {
+      const k = (this.sv[i] / this.L) * (tw.length - 1), i0 = Math.min(tw.length - 2, Math.floor(k));
+      this.tendon[i] = tw[i0] + (tw[i0 + 1] - tw[i0]) * (k - i0);
+    }
     this.wrapW = new Float32Array(nV);
-    if (this.def.id === 'long') {
+    if (this.muscle.wrap && !this.def.joins) {
       const Td = this.L - this.sB;
       for (let i = 0; i < nV; i++) this.wrapW[i] = smooth(this.L - 0.022, this.L - 0.004, this.sv[i]);
     }
     this.setActivation(0);
+  }
+
+  // The deep surface the belly rests on is shared by every head bound to this curve, so the
+  // whole muscle swells away from the bone and none of it is pushed into the bone.
+  addGuest(g) {
+    this.guests.push(g);
+    const um = Array.from(this.umin);
+    const b = g.hosted, w = g.hostW;
+    for (let i = 0; i < b.sv.length; i++) {
+      if (w[i] < 0.5) continue;
+      const jn = b.segT[i] < 0.5 ? b.seg[i] - 1 : b.seg[i];
+      um[jn] = Math.min(um[jn], b.local[3 * i + 1]);
+    }
+    for (let pass = 0; pass < 6; pass++) for (let j = 1; j < this.n - 1; j++) um[j] = Math.min(um[j], 0.25 * um[j - 1] + 0.5 * um[j] + 0.25 * um[j + 1]);
+    this.umin = Float64Array.from(um);
   }
 
   interpFrame(j, t) {
@@ -355,7 +531,8 @@ class MusclePart {
     const nV = this.sv.length;
     const wrap = rig.wrapAngle;
     const wp = rig.wrapPoint, wa = rig.wrapAxis;
-    const cap = rig.forearmCapsule;
+    const cap = this.muscle.contact === 'forearm' ? rig.forearmCapsule : null;
+    const cyl = this.muscle.contact === 'elbow' ? rig.elbowCylinder : null;
     const p1 = [0, 0, 0], p2 = [0, 0, 0];
     const host = this.host;
     for (let i = 0; i < nV; i++) {
@@ -382,6 +559,19 @@ class MusclePart {
           const e = r - R;
           const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
           x = qx + (rx / r) * nr; y = qy + (ry / r) * nr; z = qz + (rz / r) * nr;
+        }
+      }
+      // ...and its deep fibres rest on the bone there rather than sinking into it
+      if (cyl) {
+        const dx = x - cyl.p.x, dy = y - cyl.p.y, dz = z - cyl.p.z;
+        const along = dx * cyl.a.x + dy * cyl.a.y + dz * cyl.a.z;
+        const rx = dx - cyl.a.x * along, ry = dy - cyl.a.y * along, rz = dz - cyl.a.z * along;
+        const r = Math.hypot(rx, ry, rz);
+        const R = 0.014, soft = 0.006;
+        if (r < R + soft && r > 1e-6 && Math.abs(along) < 0.035) {
+          const e = r - R;
+          const nr = Math.max(r, e < -soft ? R : R + (e + soft) * (e + soft) / (4 * soft));
+          x += (rx / r) * (nr - r); y += (ry / r) * (nr - r); z += (rz / r) * (nr - r);
         }
       }
       const w = this.wrapW[i];
@@ -465,13 +655,18 @@ class ArmRig {
     const p1 = p0.clone().applyMatrix4(rotAbout(this.forearmPoint, this.forearmAxis, 0.3));
     this.sgnP = p1.z > p0.z ? 1 : -1;
 
-    this.pose = { shoulder: 0, elbow: 0, pron: 0 };
+    this.sgnA = side === 'right' ? -1 : 1; // abduction swings the arm away from the midline
+    this.pose = { ...REST_POSE };
     this.apply(this.pose);
   }
 
   apply(pose) {
-    this.pose = { ...pose };
-    this.humerus.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -pose.shoulder * DEG);
+    pose = fullPose(pose);
+    this.pose = pose;
+    // shoulder: abduction about the forward axis after flexion about the side-to-side axis
+    this.shoulderQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.sgnA * pose.abd * DEG)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -pose.shoulder * DEG));
+    this.humerus.quaternion.copy(this.shoulderQ);
     this.elbow.quaternion.setFromAxisAngle(this.elbowAxis, this.sgnE * pose.elbow * DEG);
     this.forearm.quaternion.setFromAxisAngle(this.forearmAxis, this.sgnP * pose.pron * DEG);
     // the same transforms in rest coordinates, for the muscle
@@ -487,13 +682,18 @@ class ArmRig {
     const b = this.ulnarHead.clone().applyMatrix4(this.HE);
     a.addScaledVector(b.clone().sub(a).normalize(), 0.01);
     this.forearmCapsule = { a, d: b.clone().sub(a).normalize(), len: b.distanceTo(a), r: 0.014 };
+    // end of the humerus as a cylinder on the elbow axis (it moves with the humerus)
+    this.elbowCylinder = { p: this.elbowPoint.clone().applyMatrix4(this.H1), a: this.elbowAxis.clone().transformDirection(this.H1) };
   }
 
   shoulderPartial(w) {
     const key = Math.round(w * 1000);
     let m = this._sh && this._sh.get(key);
     if (!m) {
-      m = rotAbout(this.gh, new THREE.Vector3(1, 0, 0), -this.pose.shoulder * DEG * w);
+      const q = new THREE.Quaternion().slerp(this.shoulderQ, w);
+      m = new THREE.Matrix4().makeTranslation(this.gh.x, this.gh.y, this.gh.z)
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
+        .multiply(new THREE.Matrix4().makeTranslation(-this.gh.x, -this.gh.y, -this.gh.z));
       this._sh && this._sh.set(key, m);
     }
     return m;
@@ -507,13 +707,13 @@ class ArmRig {
 
 // ------------------------------------------------------------------ a muscle on one side
 class MuscleSide {
-  constructor(def, sideKey, buf, rig, group, material, label) {
+  constructor(def, sideKey, buf, rig, group, material, label, muscle) {
     this.rig = rig;
     this.label = label;
     this.group = new THREE.Group();
     this.group.matrixAutoUpdate = false;
     group.add(this.group);
-    this.parts = def.parts.map((p) => new MusclePart(p, buf, sideKey, `${label} (${p.label.toLowerCase()})`));
+    this.parts = def.parts.map((p) => new MusclePart(p, buf, sideKey, `${label} (${p.label.toLowerCase()})`, muscle));
     this.byId = Object.fromEntries(this.parts.map((p) => [p.def.id, p]));
     this.meshes = this.parts.map((p) => {
       const mesh = new THREE.Mesh(p.geometry, material);
@@ -523,25 +723,30 @@ class MuscleSide {
       return mesh;
     });
     this.update(true);
-    this.byId.long.bind(rig);
-    this.parts.forEach((p) => { if (p !== this.byId.long) p.bind(rig, this.byId.long); });
+    // the primary head (no host) first, then the heads that share its deformation
+    this.primary = this.parts.find((p) => !p.def.host);
+    this.primary.bind(rig);
+    this.parts.forEach((p) => { if (p !== this.primary) p.bind(rig, p.def.host ? this.byId[p.def.host] : null); });
     this.activation = 0;
   }
 
   update(isRest = false) {
     const rig = this.rig;
-    const long = this.byId.long;
-    const insertion = long.C0[long.C0.length - 1].clone().applyMatrix4(rig.HE);
-    const restT = long.restTangentAt(long.L, new THREE.Vector3());
-    const rotT = restT.clone().transformDirection(rig.HE);
-    // The distal tendon is a cord: once the elbow bends it points from the insertion toward the belly.
-    const PA = long.restAt(long.sA, new THREE.Vector3()).applyMatrix4(rig.H1);
-    const chordDir = insertion.clone().sub(PA).normalize();
-    const bend = isRest ? 0 : smooth(0, 60, rig.pose.elbow);
-    const tangent = rotT.clone().lerp(chordDir, bend).normalize();
-    long.buildCurve(rig, { point: insertion, tangent }, rig.pose, isRest);
+    // Heads that run to the insertion first (it rides on the forearm), then heads that join them.
     for (const p of this.parts) {
-      if (p === long) continue;
+      if (p.def.joins) continue;
+      const insertion = p.C0[p.C0.length - 1].clone().applyMatrix4(rig.HE);
+      const rotT = p.restTangentAt(p.L, new THREE.Vector3()).transformDirection(rig.HE);
+      // The distal tendon is a cord: once the elbow bends it points from the insertion toward the belly.
+      const PA = p.restAt(p.sA, new THREE.Vector3()).applyMatrix4(rig.H1);
+      const chordDir = insertion.clone().sub(PA).normalize();
+      const bend = isRest ? 0 : smooth(0, 60, rig.pose.elbow);
+      const tangent = rotT.clone().lerp(chordDir, bend).normalize();
+      p.buildCurve(rig, { point: insertion, tangent }, rig.pose, isRest);
+    }
+    for (const p of this.parts) {
+      if (!p.def.joins) continue;
+      const long = this.byId[p.def.joins];
       // a head that joins another ends where it joins it, offset as at rest
       const sJ = p.def.join_at_m;
       if (isRest) {
@@ -565,7 +770,7 @@ class MuscleSide {
     this.group.matrixWorldNeedsUpdate = true;
   }
 
-  get shortening() { return this.byId.long.shortening || 0; }
+  get shortening() { return this.primary.shortening || 0; }
 
   setActivation(a) {
     if (Math.abs(a - this.activation) < 0.01) return;
@@ -598,7 +803,7 @@ export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
       if (!sd) continue;
       rigs[side] = rigs[side] || new ArmRig(side, sd.axes, bones, skeletonRoot);
       const label = `${side === 'right' ? 'Right' : 'Left'} ${def.label.toLowerCase()}`;
-      const ms = new MuscleSide(sd, key, buf, rigs[side], group, material, label);
+      const ms = new MuscleSide(sd, key, buf, rigs[side], group, material, label, def);
       // origin and insertion footprints ride on their bones
       ms.attachments = sd.attachments.map((a) => {
         const g = new THREE.BufferGeometry();
@@ -616,7 +821,7 @@ export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
       });
       sides[side] = ms;
     }
-    muscles.push({ id: def.id, label: def.label, region: def.region, group: def.group, sides, actions: MUSCLE_ACTIONS[def.id] || [] });
+    muscles.push({ id: def.id, label: def.label, region: def.region, group: def.group, outward: def.outward, sides, actions: MUSCLE_ACTIONS[def.id] || [] });
   }
   skeletonRoot.updateMatrixWorld(true);
   return { muscles, rigs, group, meta };
@@ -638,7 +843,7 @@ export class ActionPlayer {
   prepare(muscle, action, which, duration = 600) {
     for (const side of this.sidesOf(which)) {
       const rig = this.lib.rigs[side];
-      this.state[side] = { muscle, action, phase: 'setup', t: 0, dur: duration, from: { ...rig.pose }, to: { ...action.start }, progress: 0, glow: 0 };
+      this.state[side] = { muscle, action, phase: 'setup', t: 0, dur: duration, from: { ...rig.pose }, to: fullPose(action.start), progress: 0, glow: 0 };
     }
   }
 
@@ -646,9 +851,10 @@ export class ActionPlayer {
     for (const side of this.sidesOf(which)) {
       const rig = this.lib.rigs[side];
       const st = this.state[side];
-      const atStart = ['shoulder', 'elbow', 'pron'].every((k) => Math.abs(rig.pose[k] - action.start[k]) < 0.5);
+      const start = fullPose(action.start);
+      const atStart = POSE_KEYS.every((k) => Math.abs(rig.pose[k] - start[k]) < 0.5);
       this.state[side] = { muscle, action, phase: atStart ? 'concentric' : 'setup', t: 0, dur: atStart ? 0 : 500,
-        from: { ...rig.pose }, to: { ...action.start }, progress: 0, glow: st.glow || 0, autoplay: true };
+        from: { ...rig.pose }, to: fullPose(action.start), progress: 0, glow: st.glow || 0, autoplay: true };
     }
   }
 
@@ -702,5 +908,6 @@ export class ActionPlayer {
 }
 
 export function lerpPose(a, b, t) {
-  return { shoulder: a.shoulder + (b.shoulder - a.shoulder) * t, elbow: a.elbow + (b.elbow - a.elbow) * t, pron: a.pron + (b.pron - a.pron) * t };
+  a = fullPose(a); b = fullPose(b);
+  return Object.fromEntries(POSE_KEYS.map((k) => [k, a[k] + (b[k] - a[k]) * t]));
 }

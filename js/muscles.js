@@ -789,11 +789,6 @@ export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
   group.name = 'Muscles';
   scene.add(group);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.0 });
-  const attachMat = {
-    origin: new THREE.MeshStandardMaterial({ color: 0xd8414b, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }),
-    insertion: new THREE.MeshStandardMaterial({ color: 0x3f8fd6, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }),
-  };
-
   const rigs = {};
   const muscles = [];
   for (const def of meta.muscles) {
@@ -804,21 +799,6 @@ export async function loadMuscles({ url, scene, bones, skeletonRoot }) {
       rigs[side] = rigs[side] || new ArmRig(side, sd.axes, bones, skeletonRoot);
       const label = `${side === 'right' ? 'Right' : 'Left'} ${def.label.toLowerCase()}`;
       const ms = new MuscleSide(sd, key, buf, rigs[side], group, material, label, def);
-      // origin and insertion footprints ride on their bones
-      ms.attachments = sd.attachments.map((a) => {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(readArray(buf, a.positions), 3));
-        g.setIndex(new THREE.BufferAttribute(readArray(buf, a.indices), 1));
-        g.computeVertexNormals();
-        const mesh = new THREE.Mesh(g, attachMat[a.kind]);
-        mesh.name = `${label} ${a.kind}`;
-        mesh.raycast = () => {};
-        const bone = bones.get(a.bone);
-        bone.updateWorldMatrix(true, false);
-        mesh.applyMatrix4(bone.matrixWorld.clone().invert());
-        bone.add(mesh);
-        return mesh;
-      });
       sides[side] = ms;
     }
     muscles.push({ id: def.id, label: def.label, region: def.region, group: def.group, outward: def.outward, sides, actions: MUSCLE_ACTIONS[def.id] || [] });

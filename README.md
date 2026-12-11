@@ -42,7 +42,7 @@ A new muscle is mostly data: an entry in `tools/build_muscles.py` and its action
   - *Shoulder adduction*: from 60° of abduction back to the side. This is the long head again.
 - **Activate** plays the action: the muscle shortens and brightens, holds, then relaxes back. **Motion** scrubs through it by hand, and **Speed** slows it down or speeds it up.
 - **Focus** moves the camera to the arm that's firing. **Reset pose** returns both arms to anatomical position.
-- The readout shows the joint angles and the belly's length as a percentage of its rest length.
+- Origins are marked in red and insertions in blue (Z-Anatomy's attachment footprints). The readout shows the joint angles and the belly's length as a percentage of its rest length.
 - Muscles that aren't firing still respond to the joints. When the biceps flexes the elbow, the triceps lengthens, as an antagonist does.
 
 ### How the muscle deforms
@@ -182,7 +182,7 @@ pip install bpy==5.3.1 scipy
 python tools/build_muscles.py -- Z-Anatomy/Startup.blend models/muscles
 ```
 
-This writes `models/muscles.json` (centrelines, tendon and belly zones, fitted joint axes, and the attachment footprints, which the viewer doesn't draw) and `models/muscles.bin` (vertex positions and triangles, about 2.5 MB). Muscles are listed in `MUSCLES` at the top of the muscle section of the script. It reads `models/joint_pivots.json` for the shoulder centre.
+This writes `models/muscles.json` (centrelines, tendon and belly zones, fitted joint axes, attachment footprints) and `models/muscles.bin` (vertex positions and triangles, about 2.5 MB). Muscles are listed in `MUSCLES` at the top of the muscle section of the script. It reads `models/joint_pivots.json` for the shoulder centre.
 
 ### Skeleton
 

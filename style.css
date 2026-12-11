@@ -152,3 +152,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .segmented button:last-child { border-radius: 0 6px 6px 0; }
 .segmented button[aria-pressed="true"] { background: #b3373f; border-color: #c8424b; }
 #mc-readout { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 8px 0 4px; min-height: 36px; }
+.legend { color: var(--muted); font-size: 12px; margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.dot.origin { background: #d8414b; }
+.dot.insertion { background: #3f8fd6; margin-left: 8px; }

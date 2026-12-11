@@ -64,6 +64,7 @@ export function createMusclePanel({ lib, player, flyTo }) {
   function setShown(m, shown) {
     for (const side of Object.values(m.sides)) {
       side.group.visible = shown;
+      side.attachments.forEach((a) => { a.visible = shown; });
     }
     rows.get(m).cb.checked = shown;
   }

@@ -331,9 +331,8 @@ renderer.setAnimationLoop((now) => {
     player.step(dt);
     for (const m of muscleLib.muscles) {
       for (const [side, ms] of Object.entries(m.sides)) {
-        const key = JSON.stringify(ms.rig.pose);
-        if (key !== ms.lastPose && ms.group.visible) { ms.update(); ms.lastPose = key; }
-        ms.setActivation(player.glow(side, m));
+        if (ms.group.visible) ms.sync();
+        ms.setActivation(player.glow(side, m), player.state[side]?.action);
       }
     }
     panel.refresh();

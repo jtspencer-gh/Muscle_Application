@@ -32,10 +32,11 @@ The muscle files were made by `tools/build_muscles.py`:
   baked into world space and smoothed with one level of subdivision. Each muscle's heads were
   also merged into one surface (voxel remesh, smoothing and decimation in Blender). The short head's origin
   patch exists only on the right side in the source, so it was mirrored for the left.
-- The latissimus dorsi and the three parts of the trapezius were baked into world space and
-  mirrored from the right side for the left. The trapezius' three parts were merged into one
-  surface (voxel remesh, smoothing and decimation in Blender). Their fibre maps, strands and
-  the trapezius' tendon zones were computed from the geometry.
+- The latissimus dorsi (three pieces) and the three parts of the trapezius were baked into world
+  space and mirrored from the right side for the left. Each muscle's pieces were merged into one
+  surface (voxel remesh, smoothing and decimation in Blender), and simplified further (edge
+  collapse) once their fibre maps were computed. Their fibre maps, strands and tendon zones were
+  computed from the geometry.
 - Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
   and the contact shapes for the rib cage and scapula were computed from the geometry. They are
   estimates, not part of the source data.

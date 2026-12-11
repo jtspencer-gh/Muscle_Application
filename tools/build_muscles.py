@@ -282,11 +282,33 @@ def merged_mesh(names, voxel=0.0008, keep=0.18):
     return V[keepv], F
 
 
+def simplified(V, F, keep, seam=0.0015):
+    """Fewer triangles for the same surface (edge collapse down to `keep` of the faces). The
+    vertices where separate pieces meet are held in place, so the seam links still find them."""
+    from scipy.sparse.csgraph import connected_components
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    _, lab = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V),) * 2), directed=False)
+    hold = np.zeros(len(V), bool)
+    if lab.max() > 0:
+        pr = np.array(sorted(cKDTree(V).query_pairs(seam)))
+        pr = pr[lab[pr[:, 0]] != lab[pr[:, 1]]]
+        hold[pr.ravel()] = True
+    me = bpy.data.meshes.new('simp'); me.from_pydata(V.tolist(), [], F.tolist()); me.update()
+    ob = bpy.data.objects.new('simp', me); bpy.context.scene.collection.objects.link(ob)
+    vg = ob.vertex_groups.new(name='free'); vg.add(np.flatnonzero(~hold).tolist(), 1.0, 'REPLACE')
+    dc = ob.modifiers.new('dc', 'DECIMATE'); dc.ratio = keep; dc.vertex_group = 'free'; dc.vertex_group_factor = 1000
+    e = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = e.to_mesh(); m.calc_loop_triangles()
+    V2 = np.array([tuple(v.co) for v in m.vertices]); F2 = np.array([tuple(t.vertices) for t in m.loop_triangles])
+    e.to_mesh_clear()
+    print('   simplified %d vertices to %d (%d seam vertices held)' % (len(V), len(V2), hold.sum()))
+    return V2, F2
+
+
 def sheet_part(P, s):
     """Fibre coordinates for a flat muscle: t (origin 0 to insertion 1) and u (across the fibres),
     and the mid-surface 'strands' along which the muscle deforms."""
     if 'objs' in P:
-        V, F = merged_mesh([o.replace('{s}', s) for o in P['objs']])
+        V, F = merged_mesh([o.replace('{s}', s) for o in P['objs']], keep=P.get('merge_keep', 0.18))
     else:
         V, F = mesh(P['obj'].replace('{s}', s), P.get('subsurf', 0))
     dO, _ = cKDTree(bone_points([b.replace('{s}', s) for b in P['origin_bones']])).query(V)
@@ -423,8 +445,126 @@ def sheet_part(P, s):
         t = laplace(V, E, good, t[good]); uh = np.clip(laplace(V, E, good, uh[good]), 0, 1)
         print('   fibre coordinates filled in smoothly at %d vertices (%.0f %%)' % (bad.sum(), 100 * bad.mean()))
     out = dict(V=V, F=F, t=t, uh=uh, S=S, isO=isO, isI=isI)
+    if P.get('smooth_fibre_steps'):
+        # The fibre coordinates above come from the strands nearest each vertex, so neighbouring
+        # vertices can be a centimetre apart along the fibres. The tendons are coloured from them
+        # as they are (that is the look), but the surface is held on the fibres by smoothed ones:
+        # neighbours then sit on neighbouring fibres and stretch together, instead of splitting
+        # into shards along the fibres when the arm moves.
+        out['tendon'] = strand_tendon(P, S, t, uh)
+        # pieces of the mesh that lie over one another (the latissimus' three overlap by a few
+        # millimetres in places) are tied together too, so the layers move as one
+        Es = E
+        if lab.max() > 0:
+            pr = np.array(sorted(cKDTree(V).query_pairs(P.get('layer_tie_m', 0.006))))
+            Es = np.vstack([E, pr[lab[pr[:, 0]] != lab[pr[:, 1]]]])
+        A = coo_matrix((np.ones(len(Es)), (Es[:, 0], Es[:, 1])), shape=(len(V),) * 2).tocsr()
+        A = A.maximum(A.T)
+        A = coo_matrix(A.multiply(1.0 / np.maximum(np.asarray(A.sum(1)), 1))).tocsr()
+        fix = np.r_[iO, iI]
+        ts, us = t.copy(), uh.copy()
+        for _ in range(P['smooth_fibre_steps']):
+            ts = 0.5 * ts + 0.5 * (A @ ts); us = 0.5 * us + 0.5 * (A @ us)
+            ts[fix], us[fix] = t[fix], uh[fix]
+        print('   fibre coordinates smoothed: moved %.1f mm along the fibres at the median, %.1f at most'
+              % (1000 * np.median(np.abs(ts - t)) * np.median([np.linalg.norm(np.diff(S[k], axis=0), axis=1).sum() for k in range(K)]),
+                 1000 * np.abs(ts - t).max() * np.median([np.linalg.norm(np.diff(S[k], axis=0), axis=1).sum() for k in range(K)])))
+        out['t'], out['uh'] = ts, np.clip(us, 0, 1)
     if 'regions' in P:
         out.update(fibre_anatomy(P, s, V, t, uh, S, isI, G))
+    if P.get('tendon_from_pieces'):
+        # Merged into one surface, the fibre coordinates come out a little differently from those
+        # of Z-Anatomy's own pieces, and with them where the tendons are. Keep the tendons where
+        # they are on the pieces: work them out there, and take each point's from the nearest
+        # point of the pieces' surface.
+        Q = {k: v for k, v in P.items() if k not in ('objs', 'tendon_from_pieces', 'simplify', 'smooth_fibre_steps', 'merge_keep')}
+        Q['obj'] = P['objs'][0]
+        r = sheet_part(Q, s)
+        tp = strand_tendon(P, r['S'], r['t'], r['uh'])
+        tri, bc = closest_on_mesh(r['V'], r['F'], out['V'], vertex_normals(out['V'], out['F']))
+        out['tendon'] = (tp[r['F'][tri]] * bc).sum(1)
+        print('   tendons taken from the pieces')
+    if P.get('simplify', 1) < 1:
+        # Everything above is worked out on the full surface; only the result is simplified, and
+        # each kept point takes its fibre coordinates (and tendon) from where it lies on the full
+        # surface, so the fibres and tendons stay exactly where they were.
+        V2, F2 = simplified(V, F, P['simplify'])
+        tri, bc = closest_on_mesh(V, F, V2, vertex_normals(V2, F2))
+        for k in ('t', 'uh', 'tendon', 'isO', 'isI'):
+            if k in out:
+                a = np.asarray(out[k], np.float64)[F[tri]]
+                out[k] = (a * bc).sum(1) if out[k].dtype != bool else (a * bc).sum(1) > 0.5
+        out['V'], out['F'] = V2, F2
+    return out
+
+
+def vertex_normals(V, F):
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    n = np.zeros_like(V)
+    for c in range(3):
+        np.add.at(n, F[:, c], fn)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
+
+
+def strand_tendon(P, S, t, uh):
+    """Tendon (1) or flesh (0) at each vertex, worked out the way the viewer does from the fibre
+    coordinates when the build gives it none (prox_tendon_m / dist_tendon_m along each strand)."""
+    K, J = S.shape[:2]
+    sm = lambda a, b, x: (lambda q: q * q * (3 - 2 * q))(np.clip((x - a) / (b - a), 0, 1))
+    belly = np.zeros((K, J))
+    for k in range(K):
+        s0 = np.r_[0, np.cumsum(np.linalg.norm(np.diff(S[k], axis=0), axis=1))]; L = s0[-1]
+        p0, p1 = P.get('prox_tendon_m', (0, 0)); prox = p0 + (p1 - p0) * k / (K - 1)
+        a = min(prox, 0.3 * L); b = max(a + 0.4 * L, L - P.get('dist_tendon_m', 0))
+        belly[k] = sm(a - 0.008, a + 0.008, s0) * (1 - sm(b - 0.008, b + 0.008, s0))
+    kf = np.clip(uh * (K - 1), 0, K - 1); jf = np.clip(t * (J - 1), 0, J - 1)
+    k0 = np.minimum(K - 2, np.floor(kf).astype(int)); j0 = np.minimum(J - 2, np.floor(jf).astype(int))
+    fk, fj = kf - k0, jf - j0
+    v = (belly[k0, j0] * (1 - fk) * (1 - fj) + belly[k0, j0 + 1] * (1 - fk) * fj
+         + belly[k0 + 1, j0] * fk * (1 - fj) + belly[k0 + 1, j0 + 1] * fk * fj)
+    return 1 - v
+
+
+def closest_on_mesh(V, F, Q, QN, k=32):
+    """For each point of Q, the triangle of (V, F) nearest to it and the barycentric weights of
+    the nearest point on that triangle. Only triangles facing the same way as the point's normal
+    QN count: a thin sheet's two faces lie under a millimetre apart, but carry different fibre
+    coordinates."""
+    A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    FN = np.cross(B - A, C - A); FN /= np.maximum(np.linalg.norm(FN, axis=1, keepdims=True), 1e-20)
+    _, cand = cKDTree((A + B + C) / 3).query(Q, k)
+    best_d = np.full(len(Q), np.inf); best_t = np.zeros(len(Q), int); best_w = np.zeros((len(Q), 3))
+    for j in range(k):
+        f = cand[:, j]; a, b, c = A[f], B[f], C[f]
+        w = closest_bary(Q, a, b, c)
+        P = w[:, :1] * a + w[:, 1:2] * b + w[:, 2:] * c
+        d = np.linalg.norm(P - Q, axis=1) + 0.01 * ((FN[f] * QN).sum(1) < 0.3)
+        m = d < best_d
+        best_d[m], best_t[m], best_w[m] = d[m], f[m], w[m]
+    return best_t, best_w
+
+
+def closest_bary(p, a, b, c):
+    """Barycentric weights of the closest point on triangles abc to points p (row-wise)."""
+    ab, ac, ap = b - a, c - a, p - a
+    d00 = (ab * ab).sum(1); d01 = (ab * ac).sum(1); d11 = (ac * ac).sum(1)
+    d20 = (ap * ab).sum(1); d21 = (ap * ac).sum(1)
+    den = np.maximum(d00 * d11 - d01 * d01, 1e-20)
+    v = (d11 * d20 - d01 * d21) / den; w = (d00 * d21 - d01 * d20) / den
+    inside = (v >= 0) & (w >= 0) & (v + w <= 1)
+    out = np.c_[1 - v - w, v, w]
+    if (~inside).any():
+        # outside the triangle: the nearest point is on one of its edges
+        best = np.full(len(p), np.inf); res = np.zeros((len(p), 3))
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            P0, P1 = (a, b, c)[i], (a, b, c)[j]
+            e = P1 - P0
+            s_ = np.clip(((p - P0) * e).sum(1) / np.maximum((e * e).sum(1), 1e-20), 0, 1)
+            d = np.linalg.norm(P0 + s_[:, None] * e - p, axis=1)
+            m = d < best
+            r = np.zeros((len(p), 3)); r[:, i] = 1 - s_; r[:, j] = s_
+            best[m] = d[m]; res[m] = r[m]
+        out[~inside] = res[~inside]
     return out
 
 
@@ -495,11 +635,11 @@ CV = ['Atlas (C1)', 'Axis (C2)'] + ['Vertebra C%d' % i for i in range(3, 8)]
 SHEETS = [
     dict(id='latissimus_dorsi', label='Latissimus dorsi', region='Trunk', group='Back · superficial', outward='posterior',
          insertion_bone='Humerus',
-         parts=[dict(id='main', label='Latissimus dorsi', obj='Latissimus dorsi muscle.{s}', K=14, J=48,
+         parts=[dict(id='main', label='Latissimus dorsi', objs=['Latissimus dorsi muscle.{s}'], merge_keep=0.1, tendon_from_pieces=True, K=14, J=48,
                      origin_bones=TV[6:] + LV + ['Sacrum', 'Hip bone.{s}'], insertion_bones=['Humerus.{s}'], moves_with='humerus',
                      # free of the chest wall over the last 13 cm (the posterior axillary fold)
                      free_m=0.13, prox_tendon_m=(0.012, 0.06), dist_tendon_m=0.035,
-                     fill_fibre_coords=True, strand_reach_m=0.05, fill_jump=0.06, fill_rings=1)]),
+                     fill_fibre_coords=True, strand_reach_m=0.05, fill_jump=0.06, fill_rings=1, smooth_fibre_steps=200, simplify=0.2)]),
     # One muscle: Z-Anatomy's three parts are merged into a single surface. They are still used
     # to tell which fibres are upper, middle or lower (for highlighting the fibres that act).
     # Z-Anatomy names them the other way round: its "ascending part" holds the upper fibres.
@@ -512,7 +652,7 @@ SHEETS = [
                               'Descending part of trapezius muscle.{s}'],
                      region_names=['upper', 'middle', 'lower'],
                      origin_bones=['Occipital bone'] + CV + TV, insertion_bones=['Clavicle.{s}', 'Scapula.{s}'],
-                     insertion_starts_at='Clavicle.{s}', fixed_m=0.02, fill_fibre_coords=True)]),
+                     insertion_starts_at='Clavicle.{s}', fixed_m=0.02, fill_fibre_coords=True, simplify=0.45)]),
 ]
 
 
@@ -639,9 +779,10 @@ for M in SHEETS:
                 'fibre_t': put(r['t'], np.float32), 'fibre_u': put(r['uh'], np.float32),
                 'strands': put(S, np.float32), 'K': P['K'], 'J': P['J'],
                 **{k: P[k] for k in ('free_m', 'fixed_m', 'prox_tendon_m', 'dist_tendon_m', 'region_names') if k in P},
-                **({'tendon': put(r['tendon'], np.float32), 'strand_a': np.round(r['strand_a'], 5).tolist(),
+                **({'tendon': put(r['tendon'], np.float32)} if 'tendon' in r else {}),
+                **({'strand_a': np.round(r['strand_a'], 5).tolist(),
                     'strand_b': np.round(r['strand_b'], 5).tolist(), 'strand_region': np.round(r['region'], 3).tolist(),
-                    'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'tendon' in r else {}),
+                    'strand_clavicle': np.round(r['clav'], 3).tolist()} if 'strand_a' in r else {}),
             })
         sides[s] = {'parts': out_parts, 'attachments': [],
                     'axes': {k: np.round(v, 6).tolist() for k, v in axes[s].items()}}

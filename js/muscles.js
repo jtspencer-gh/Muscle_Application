@@ -1054,6 +1054,8 @@ class MuscleSide {
 const SHEET_DENSE = 64;
 const SHEET_MARGIN = 0.004; // how close the mid-surface may come to a bone it slides over
 const SHEET_DEPTH = 0.012;  // the most a flat muscle is thick
+const SHEET_NORMAL_PASSES = 3; // how far the latissimus' sheet normal is averaged over (grid steps)
+const SHEET_EVEN_PASSES = 6; // how far the latissimus' fibre movement is evened out (in grid steps, squared)
 
 // Signed distance to a convex polytope given as planes [nx, ny, nz, d] (n . x + d <= 0 inside);
 // writes the push-out direction to `out`.
@@ -1067,6 +1069,26 @@ function polytopeDistance(planes, x, out) {
   const p = planes[bi];
   if (out) out.set(p[0], p[1], p[2]);
   return best;
+}
+
+// The same, rounded off over about `tau` (a smooth max of the planes), so that a point sliding
+// over the rib cage is pushed along a smooth surface instead of from facet to facet.
+function softPolytopeDistance(planes, x, out, tau = 0.006) {
+  let m = -Infinity;
+  const d = softPolytopeDistance.buf || (softPolytopeDistance.buf = new Float64Array(planes.length));
+  for (let i = 0; i < planes.length; i++) {
+    const p = planes[i];
+    d[i] = p[0] * x.x + p[1] * x.y + p[2] * x.z + p[3];
+    if (d[i] > m) m = d[i];
+  }
+  let sum = 0, gx = 0, gy = 0, gz = 0;
+  for (let i = 0; i < planes.length; i++) {
+    if (d[i] < m - 8 * tau) continue;
+    const w = Math.exp((d[i] - m) / tau), p = planes[i];
+    sum += w; gx += w * p[0]; gy += w * p[1]; gz += w * p[2];
+  }
+  if (out) out.set(gx, gy, gz).normalize();
+  return m + tau * Math.log(sum);
 }
 
 class SheetPart {
@@ -1288,6 +1310,55 @@ class SheetPart {
     }
   }
 
+  // The latissimus: each strand is built on its own, so neighbouring strands can move a little
+  // differently (where each leaves the chest wall, how it is pushed off the ribs). Even that out:
+  // the fibres' movement from rest is smoothed across and along the sheet (its rest shape is kept),
+  // then the sheet is laid back on the rib cage, which it slides over: it neither sinks into it
+  // nor, where it lay on the chest wall at rest, lifts off it.
+  evenOut(ctx) {
+    const K = this.K, J = this.J, G = this.G, G0 = this.G0;
+    const D = this.evenD || (this.evenD = new Float32Array(3 * K * J)), E = this.evenE || (this.evenE = new Float32Array(3 * K * J));
+    for (let i = 0; i < K * J; i++) { D[3 * i] = G[i].x - G0[i].x; D[3 * i + 1] = G[i].y - G0[i].y; D[3 * i + 2] = G[i].z - G0[i].z; }
+    const pass = (dk, dj, pinEnds) => {
+      E.set(D);
+      for (let k = 0; k < K; k++) for (let j = 0; j < J; j++) {
+        if (pinEnds && (j === 0 || j === J - 1)) continue;
+        const i = k * J + j;
+        const a = dk ? (k > 0 ? i - J : i) : j > 0 ? i - 1 : i;
+        const b = dk ? (k < K - 1 ? i + J : i) : j < J - 1 ? i + 1 : i;
+        for (let c = 0; c < 3; c++) D[3 * i + c] = 0.5 * E[3 * i + c] + 0.25 * (E[3 * a + c] + E[3 * b + c]);
+      }
+    };
+    for (let it = 0; it < SHEET_EVEN_PASSES; it++) { pass(1, 0, true); pass(0, 1, true); }
+    for (let i = 0; i < K * J; i++) G[i].set(G0[i].x + D[3 * i], G0[i].y + D[3 * i + 1], G0[i].z + D[3 * i + 2]);
+    // on the rib cage: each node keeps at least its rest distance from it, and a node that lay on
+    // the chest wall at rest (before its strand leaves the trunk) stays on it
+    if (!this.gd0) {
+      this.gd0 = new Float32Array(K * J); this.onChest = new Float32Array(K * J);
+      for (let k = 0; k < K; k++) {
+        const st = this.strands[k];
+        for (let j = 0; j < J; j++) {
+          const i = k * J + j, d = softPolytopeDistance(ctx.thorax, G0[i]);
+          this.gd0[i] = d;
+          this.onChest[i] = d < 0.02 ? 1 - smooth(st.sF - 0.04, st.sF, st.s0[j]) : 0;
+        }
+      }
+    }
+    const n = new THREE.Vector3();
+    for (let i = 0; i < K * J; i++) {
+      const j = i % J;
+      if (j === 0 || j === J - 1) continue;
+      for (let it = 0; it < 2; it++) {
+        const d = softPolytopeDistance(ctx.thorax, G[i], n), lo = Math.min(this.gd0[i], SHEET_MARGIN + 0.002);
+        let move = 0;
+        if (d < lo) move = lo - d;
+        else if (this.onChest[i] > 0 && d > this.gd0[i] + 0.001) move = -this.onChest[i] * (d - this.gd0[i] - 0.001);
+        if (Math.abs(move) < 1e-5) break;
+        G[i].addScaledVector(n, move);
+      }
+    }
+  }
+
   // Frames and thickness on the strand grid.
   gridFrames(isRest) {
     const K = this.K, J = this.J, G = this.G;
@@ -1340,6 +1411,30 @@ class SheetPart {
         }
       }
     }
+    if (!this.slide) {
+      // The latissimus' neighbouring strands are sampled at their own fibre coordinate, so across
+      // the sheet a node's neighbours lie a little ahead or behind: the normal measured from them
+      // wobbles from node to node. Average it over the nodes around (at rest and when moving alike,
+      // so the rest shape is kept) for a sheet that bends smoothly.
+      const NN = this.NN || (this.NN = this.N.map((n) => n.clone()));
+      for (let pass = 0; pass < SHEET_NORMAL_PASSES; pass++) {
+        for (let i = 0; i < K * J; i++) NN[i].copy(this.N[i]);
+        for (let k = 0; k < K; k++) for (let j = 0; j < J; j++) {
+          const n = this.N[k * J + j].set(0, 0, 0);
+          for (let dk = -1; dk <= 1; dk++) for (let dj = -1; dj <= 1; dj++) {
+            const kk = k + dk, jj = j + dj;
+            if (kk < 0 || kk >= K || jj < 0 || jj >= J) continue;
+            n.addScaledVector(NN[kk * J + jj], dk || dj ? 1 : 2);
+          }
+          n.normalize();
+        }
+      }
+      for (let i = 0; i < K * J; i++) {
+        const N = this.N[i], T = this.T[i];
+        T.addScaledVector(N, -T.dot(N)).normalize();
+        this.W[i].crossVectors(N, T);
+      }
+    }
   }
 
   // Grid cell and weights for vertex i.
@@ -1360,6 +1455,16 @@ class SheetPart {
 
   bind() {
     const nV = this.vt.length, K = this.K, J = this.J;
+    // tendon colour: from the build where it mapped the tendons, else from each vertex's place
+    // along its strand
+    this.tendon = new Float32Array(nV);
+    if (this.tendonW) this.tendon.set(this.tendonW);
+    else for (let i = 0; i < nV; i++) {
+      const [c, fk, fj] = this.cell(i);
+      const b = this.belly;
+      const v = b[c] * (1 - fk) * (1 - fj) + b[c + 1] * (1 - fk) * fj + b[c + J] * fk * (1 - fj) + b[c + J + 1] * fk * fj;
+      this.tendon[i] = 1 - v;
+    }
     this.cells = new Int32Array(nV);
     // The shoulder girdle turns the sheet only a little: each vertex keeps its offset along the
     // sheet as at rest and follows the fibre grid's displacement, which stays smooth even where the
@@ -1401,15 +1506,6 @@ class SheetPart {
     this.deepNode = deep;
     this.G0 = this.G.map((g) => g.clone());
     this.N0r = this.N.map((n) => n.clone());
-    // tendon colour: from the build where it mapped the tendons, else from each vertex's place along its strand
-    this.tendon = new Float32Array(nV);
-    if (this.tendonW) this.tendon.set(this.tendonW);
-    else for (let i = 0; i < nV; i++) {
-      const c = this.cells[i], fk = this.fk[i], fj = this.fj[i];
-      const b = this.belly;
-      const v = b[c] * (1 - fk) * (1 - fj) + b[c + 1] * (1 - fk) * fj + b[c + J] * fk * (1 - fj) + b[c + J + 1] * fk * fj;
-      this.tendon[i] = 1 - v;
-    }
     this.setActivation(0);
   }
 
@@ -1428,6 +1524,7 @@ class SheetPart {
       this.girdleFrames = { qS, qC };
     }
     for (let k = 0; k < this.K; k++) this.buildStrand(k, M, ctx, isRest);
+    if (this.def.moves_with === 'humerus' && !isRest && this.G0) this.evenOut(ctx);
     this.gridFrames(isRest);
     let num = 0, den = 0;
     for (const st of this.strands) { num += (st.b - st.a) * st.ratio; den += st.b - st.a; }
@@ -1616,6 +1713,14 @@ class SheetPart {
         this.scapV0[i] = H > -1 ? w - H : 1;
       }
     }
+    // Each point's shortfall is gathered on a fine grid over the fibre coordinates, spread and
+    // smoothed there, and the whole thickness of the sheet is lifted by it: the deep and outer
+    // faces move together, and neighbouring points by nearly the same amount, so the sheet eases
+    // over the bone in one smooth swell instead of crumpling point by point.
+    const FK = 4 * (K - 1) + 1, FJ = 2 * (J - 1) + 1;
+    const fine = this.scapFine || (this.scapFine = new Float32Array(FK * FJ));
+    fine.fill(0);
+    let short = false;
     for (let i = 0; i < nV; i++) {
       const c0 = this.scapV0[i];
       if (c0 < -0.004) continue;
@@ -1625,6 +1730,29 @@ class SheetPart {
       if (d >= want + soft || d < want - 0.03) continue;
       const e = d - want;
       const k = (e < -soft ? want : want + (e + soft) * (e + soft) / (4 * soft)) - d;
+      const fk = this.vu[i] * (FK - 1), fj = this.vt[i] * (FJ - 1);
+      const k0 = Math.min(FK - 2, Math.max(0, Math.floor(fk))), j0 = Math.min(FJ - 2, Math.max(0, Math.floor(fj)));
+      for (const n of [k0 * FJ + j0, k0 * FJ + j0 + 1, (k0 + 1) * FJ + j0, (k0 + 1) * FJ + j0 + 1]) fine[n] = Math.max(fine[n], k);
+      short = true;
+    }
+    if (!short) return;
+    const f0 = fine.slice();
+    for (let it = 0; it < 4; it++) {
+      const l = fine.slice();
+      for (let k = 0; k < FK; k++) for (let j = 0; j < FJ; j++) {
+        let sum = 2 * l[k * FJ + j], cnt = 2;
+        for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const kk = k + a, jj = j + b;
+          if (kk >= 0 && kk < FK && jj >= 0 && jj < FJ) { sum += l[kk * FJ + jj]; cnt++; }
+        }
+        fine[k * FJ + j] = Math.max(f0[k * FJ + j], sum / cnt);
+      }
+    }
+    for (let i = 0; i < nV; i++) {
+      const fk = Math.min(FK - 1, Math.max(0, this.vu[i] * (FK - 1))), fj = Math.min(FJ - 1, Math.max(0, this.vt[i] * (FJ - 1)));
+      const k0 = Math.min(FK - 2, Math.floor(fk)), j0 = Math.min(FJ - 2, Math.floor(fj)), a = fk - k0, b = fj - j0;
+      const k = fine[k0 * FJ + j0] * (1 - a) * (1 - b) + fine[k0 * FJ + j0 + 1] * (1 - a) * b + fine[(k0 + 1) * FJ + j0] * a * (1 - b) + fine[(k0 + 1) * FJ + j0 + 1] * a * b;
+      if (k <= 0) continue;
       pos[3 * i] += nW.x * k; pos[3 * i + 1] += nW.y * k; pos[3 * i + 2] += nW.z * k;
     }
   }

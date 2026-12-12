@@ -53,7 +53,7 @@ How the muscles are made and shown:
 - **Right side only in the data.** The viewer mirrors it for the left, as the source meshes are mirror images. The diaphragm is stored whole.
 - **Each rides on one bone,** so it will move with that bone once joints move.
 - **Loaded in the background,** one region file after another once the skeleton is up, so the page is usable straight away.
-- **The Muscles panel** lists muscles by region, and within a region under the joint or joints they cross (*Shoulder*, *Hip and knee*, *Vertebral column and ribs*, and so on; muscles that cross no joint, like the infrahyoids and the pelvic floor, are listed as such). Each muscle has its own checkbox and a *shape* tag while it has no actions, and every region heading has a checkbox that shows or hides the whole region (it shows a dash when only some of its muscles are shown). Click a name, or click the muscle in the 3D view, to choose it.
+- **The Muscles panel** lists muscles by region, and within a region under the joint or joints they cross (*Shoulder*, *Hip and knee*, *Vertebral column and ribs*, and so on; muscles that cross no joint, like the infrahyoids and the pelvic floor, are listed as such). Each muscle has its own checkbox and a *shape* tag while it has no actions, and every region heading and every joint heading within it has a checkbox that shows or hides all of its muscles (it shows a dash when only some of them are shown). Click a name, or click the muscle in the 3D view, to choose it.
 - **The controls below the list** (Fire, Action, Activate, Focus, Reset pose, Motion, Speed) are all on show. Until muscles have actions, only Focus works, which flies the camera to the chosen muscle; the rest are greyed out.
 
 ### The standard every muscle meets

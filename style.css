@@ -132,7 +132,8 @@ button.secondary { background: transparent; }
 .static-tag { color: var(--muted); font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
 #mc-note { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 4px 0; }
 #static-status { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
-.muscle-group { color: var(--muted); font-size: 12px; margin: 6px 0 2px 2px; }
+.muscle-group { color: var(--muted); font-size: 12px; margin: 6px 0 2px 2px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.group-toggle { accent-color: #c8424b; margin: 0; }
 .muscle-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; }
 .muscle-row.selected { background: rgba(232, 80, 90, 0.16); }
 .muscle-row input { accent-color: #c8424b; }

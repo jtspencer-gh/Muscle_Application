@@ -27,9 +27,11 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
 
   // ---- list, grouped by region then by group. Muscles can be added later (the static
   // regions load in the background), so regions and groups are made as they are needed.
-  // Each region has a checkbox that shows or hides all of its muscles; each muscle keeps its own.
+  // Each region, and each joint heading within it, has a checkbox that shows or hides all of
+  // its muscles; each muscle keeps its own.
   const all = [];
-  const regions = new Map();   // region -> { details, groups: Map(group -> last row element), muscles: [], cb }
+  // region -> { details, groups: Map(heading -> { last row element, muscles, cb }), muscles, cb }
+  const regions = new Map();
   const rows = new Map();
   const ORDER = ['Neck', 'Trunk', 'Upper limb', 'Lower limb'];
 
@@ -65,10 +67,16 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
     return r;
   }
 
+  // A box is ticked when any of its muscles is shown, and shows a dash when only some are.
+  function syncBox(cb, muscles) {
+    const shown = muscles.filter((m) => rows.get(m).cb.checked).length;
+    cb.checked = shown > 0;
+    cb.indeterminate = shown > 0 && shown < muscles.length;
+  }
+
   function syncRegion(r) {
-    const shown = r.muscles.filter((m) => rows.get(m).cb.checked).length;
-    r.cb.checked = shown > 0;
-    r.cb.indeterminate = shown > 0 && shown < r.muscles.length;
+    syncBox(r.cb, r.muscles);
+    for (const g of r.groups.values()) syncBox(g.cb, g.muscles);
   }
 
   function addMuscles(list) {
@@ -76,14 +84,28 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
       all.push(m);
       const r = regionFor(m.region);
       r.muscles.push(m);
-      let anchor = r.groups.get(m.group);
-      if (!anchor) {
-        const h = document.createElement('div');
+      let g = r.groups.get(m.group);
+      if (!g) {
+        const h = document.createElement('label');
         h.className = 'muscle-group';
-        h.textContent = m.group;
+        const gcb = document.createElement('input');
+        gcb.type = 'checkbox';
+        gcb.checked = true;
+        gcb.className = 'group-toggle';
+        gcb.title = `Show or hide every muscle under ${m.group.toLowerCase()} in the ${m.region.toLowerCase()}`;
+        const title = document.createElement('span');
+        title.textContent = m.group;
+        h.append(gcb, title);
         r.details.appendChild(h);
-        anchor = h;
+        g = { last: h, muscles: [], cb: gcb };
+        const group = g;
+        gcb.addEventListener('change', () => {
+          const on = gcb.checked;
+          for (const x of group.muscles) setShown(x, on);
+        });
+        r.groups.set(m.group, g);
       }
+      g.muscles.push(m);
       const row = document.createElement('div');
       row.className = 'muscle-row';
       const cb = document.createElement('input');
@@ -105,8 +127,8 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
         tag.title = 'Shape only: its actions are added later';
         row.appendChild(tag);
       }
-      anchor.after(row);
-      r.groups.set(m.group, row);
+      g.last.after(row);
+      g.last = row;
       rows.set(m, { row, cb, region: r });
     }
     for (const r of regions.values()) syncRegion(r);

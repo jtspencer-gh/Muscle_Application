@@ -3,8 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=14';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=14';
+import { createMusclePanel } from './muscle-panel.js?v=15';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=15';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).

@@ -18,7 +18,7 @@
    "id": "external_intercostals",
    "label": "External intercostals",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "Intercostales externi",
    "source": [
     "External intercostal muscles.{s}"
@@ -54,7 +54,7 @@
    "id": "internal_intercostals",
    "label": "Internal intercostals",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "Intercostales interni",
    "source": [
     "Internal intercostal muscles.{s}",
@@ -91,7 +91,7 @@
    "id": "transversus_thoracis",
    "label": "Transversus thoracis",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "",
    "source": [
     "Transversus thoracis muscle.{s}"
@@ -127,7 +127,7 @@
    "id": "levatores_costarum",
    "label": "Levatores costarum",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "",
    "source": [
     "Levatores breves costarum.{s}",
@@ -164,7 +164,7 @@
    "id": "serratus_posterior_superior",
    "label": "Serratus posterior superior",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "",
    "source": [
     "Serratus posterior superior muscle.{s}"
@@ -200,7 +200,7 @@
    "id": "serratus_posterior_inferior",
    "label": "Serratus posterior inferior",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "",
    "source": [
     "Serratus posterior inferior muscle.{s}"
@@ -236,7 +236,7 @@
    "id": "diaphragm",
    "label": "Diaphragm",
    "region": "Trunk",
-   "group": "Thorax",
+   "group": "Rib joints",
    "gray": "",
    "source": [
     "Diaphragm"
@@ -272,7 +272,7 @@
    "id": "external_oblique",
    "label": "External oblique",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 anterolateral",
+   "group": "Vertebral column and ribs",
    "gray": "Obliquus externus",
    "source": [
     "External abdominal oblique muscle.{s}"
@@ -308,7 +308,7 @@
    "id": "internal_oblique",
    "label": "Internal oblique",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 anterolateral",
+   "group": "Vertebral column and ribs",
    "gray": "Obliquus internus",
    "source": [
     "Internal abdominal oblique muscle.{s}"
@@ -344,7 +344,7 @@
    "id": "transversus_abdominis",
    "label": "Transversus abdominis",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 anterolateral",
+   "group": "No joint (abdominal wall and pelvic floor)",
    "gray": "Transversus",
    "source": [
     "Transversus abdominis muscle.{s}"
@@ -380,7 +380,7 @@
    "id": "rectus_abdominis",
    "label": "Rectus abdominis",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 anterolateral",
+   "group": "Vertebral column and ribs",
    "gray": "Rectus",
    "source": [
     "Rectus abdominis muscle.{s}"
@@ -416,7 +416,7 @@
    "id": "pyramidalis",
    "label": "Pyramidalis",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 anterolateral",
+   "group": "No joint (abdominal wall and pelvic floor)",
    "gray": "",
    "source": [
     "Pyramidalis muscle.{s}"
@@ -452,7 +452,7 @@
    "id": "quadratus_lumborum",
    "label": "Quadratus lumborum",
    "region": "Trunk",
-   "group": "Abdomen \u00b7 posterior",
+   "group": "Vertebral column and ribs",
    "gray": "",
    "source": [
     "Quadratus lumborum muscle.{s}"
@@ -488,7 +488,7 @@
    "id": "levator_ani",
    "label": "Levator ani",
    "region": "Trunk",
-   "group": "Pelvic floor and perineum",
+   "group": "No joint (abdominal wall and pelvic floor)",
    "gray": "",
    "source": [
     "Pubococcygeus muscle.{s}",
@@ -526,7 +526,7 @@
    "id": "coccygeus",
    "label": "Coccygeus",
    "region": "Trunk",
-   "group": "Pelvic floor and perineum",
+   "group": "No joint (abdominal wall and pelvic floor)",
    "gray": "",
    "source": [
     "Coccygeus muscle.{s}"
@@ -562,7 +562,7 @@
    "id": "external_anal_sphincter",
    "label": "External anal sphincter",
    "region": "Trunk",
-   "group": "Pelvic floor and perineum",
+   "group": "No joint (abdominal wall and pelvic floor)",
    "gray": "Sphincter ani externus",
    "source": [
     "External anal sphincter.{s}"

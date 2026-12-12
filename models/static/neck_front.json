@@ -9,7 +9,7 @@
    "id": "platysma",
    "label": "Platysma",
    "region": "Neck",
-   "group": "Neck \u00b7 superficial",
+   "group": "Temporomandibular joint",
    "gray": "",
    "source": [
     "Platysma.{s}"
@@ -45,7 +45,7 @@
    "id": "sternocleidomastoid",
    "label": "Sternocleidomastoid",
    "region": "Neck",
-   "group": "Neck \u00b7 lateral",
+   "group": "Head and vertebral column",
    "gray": "Sternocleidomastoideus",
    "source": [
     "Sternocleidomastoid muscle.{s}"
@@ -81,7 +81,7 @@
    "id": "digastric",
    "label": "Digastric",
    "region": "Neck",
-   "group": "Neck \u00b7 suprahyoid",
+   "group": "Temporomandibular joint",
    "gray": "Digastricus",
    "source": [
     "Anterior belly of digastric muscle.{s}",
@@ -119,7 +119,7 @@
    "id": "stylohyoid",
    "label": "Stylohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 suprahyoid",
+   "group": "No joint (hyoid bone and larynx)",
    "gray": "Stylohyoideus",
    "source": [
     "Stylohyoid muscle.{s}"
@@ -155,7 +155,7 @@
    "id": "mylohyoid",
    "label": "Mylohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 suprahyoid",
+   "group": "Temporomandibular joint",
    "gray": "Mylohyoideus",
    "source": [
     "Mylohyoid muscle.{s}"
@@ -191,7 +191,7 @@
    "id": "geniohyoid",
    "label": "Geniohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 suprahyoid",
+   "group": "Temporomandibular joint",
    "gray": "Geniohyoideus",
    "source": [
     "Geniohyoid muscle.{s}"
@@ -227,7 +227,7 @@
    "id": "sternohyoid",
    "label": "Sternohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 infrahyoid",
+   "group": "No joint (hyoid bone and larynx)",
    "gray": "Sternohyoideus",
    "source": [
     "Sternohyoid muscle.{s}"
@@ -263,7 +263,7 @@
    "id": "sternothyroid",
    "label": "Sternothyroid",
    "region": "Neck",
-   "group": "Neck \u00b7 infrahyoid",
+   "group": "No joint (hyoid bone and larynx)",
    "gray": "Sternothyreoideus",
    "source": [
     "Sternothyroid muscle.{s}"
@@ -299,7 +299,7 @@
    "id": "thyrohyoid",
    "label": "Thyrohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 infrahyoid",
+   "group": "No joint (hyoid bone and larynx)",
    "gray": "Thyreohyoideus",
    "source": [
     "Thyrohyoid muscle.{s}"
@@ -335,7 +335,7 @@
    "id": "omohyoid",
    "label": "Omohyoid",
    "region": "Neck",
-   "group": "Neck \u00b7 infrahyoid",
+   "group": "No joint (hyoid bone and larynx)",
    "gray": "Omohyoideus",
    "source": [
     "Omohyoid muscle.{s}"

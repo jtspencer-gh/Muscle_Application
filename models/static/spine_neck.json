@@ -18,7 +18,7 @@
    "id": "splenius_capitis",
    "label": "Splenius capitis",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Head and vertebral column",
    "gray": "",
    "source": [
     "Splenius capitis muscle.{s}"
@@ -54,7 +54,7 @@
    "id": "splenius_cervicis",
    "label": "Splenius cervicis",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Splenius colli muscle.{s}"
@@ -90,7 +90,7 @@
    "id": "erector_spinae",
    "label": "Erector spinae",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Head, vertebral column and ribs",
    "gray": "Sacrospinalis",
    "source": [
     "Iliocostalis lumborum muscle.{s}",
@@ -134,7 +134,7 @@
    "id": "semispinalis",
    "label": "Semispinalis",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Semispinalis thoracis muscle.{s}",
@@ -171,7 +171,7 @@
    "id": "multifidus",
    "label": "Multifidus",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Multifidus lumborum muscle.{s}",
@@ -209,7 +209,7 @@
    "id": "rotatores",
    "label": "Rotatores",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Rotatores.{s}"
@@ -245,7 +245,7 @@
    "id": "interspinales",
    "label": "Interspinales",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Interspinales colli muscles.{s}",
@@ -283,7 +283,7 @@
    "id": "intertransversarii",
    "label": "Intertransversarii",
    "region": "Trunk",
-   "group": "Back \u00b7 intrinsic (deep)",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Dorsal parts of lateral intertransversarii lumborum muscles.{s}",
@@ -320,7 +320,7 @@
    "id": "rectus_capitis_posterior_major",
    "label": "Rectus capitis posterior major",
    "region": "Trunk",
-   "group": "Back \u00b7 suboccipital",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Rectus posterior major capitis muscle.{s}"
@@ -356,7 +356,7 @@
    "id": "rectus_capitis_posterior_minor",
    "label": "Rectus capitis posterior minor",
    "region": "Trunk",
-   "group": "Back \u00b7 suboccipital",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Rectus posterior minor capitis muscle.{s}"
@@ -392,7 +392,7 @@
    "id": "obliquus_capitis_inferior",
    "label": "Obliquus capitis inferior",
    "region": "Trunk",
-   "group": "Back \u00b7 suboccipital",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Obliquus inferior capitis muscle.{s}"
@@ -428,7 +428,7 @@
    "id": "obliquus_capitis_superior",
    "label": "Obliquus capitis superior",
    "region": "Trunk",
-   "group": "Back \u00b7 suboccipital",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Obliquus superior capitis muscle.{s}"
@@ -464,7 +464,7 @@
    "id": "longus_colli",
    "label": "Longus colli",
    "region": "Neck",
-   "group": "Neck \u00b7 anterior vertebral",
+   "group": "Vertebral column",
    "gray": "",
    "source": [
     "Longus colli muscle.{s}"
@@ -500,7 +500,7 @@
    "id": "longus_capitis",
    "label": "Longus capitis",
    "region": "Neck",
-   "group": "Neck \u00b7 anterior vertebral",
+   "group": "Head and vertebral column",
    "gray": "",
    "source": [
     "Longus capitis muscle.{s}"
@@ -536,7 +536,7 @@
    "id": "rectus_capitis_anterior",
    "label": "Rectus capitis anterior",
    "region": "Neck",
-   "group": "Neck \u00b7 anterior vertebral",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Rectus anterior capitis muscle.{s}"
@@ -572,7 +572,7 @@
    "id": "rectus_capitis_lateralis",
    "label": "Rectus capitis lateralis",
    "region": "Neck",
-   "group": "Neck \u00b7 anterior vertebral",
+   "group": "Atlanto-occipital and atlanto-axial joints",
    "gray": "",
    "source": [
     "Rectus lateralis capitis muscle.{s}"
@@ -608,7 +608,7 @@
    "id": "scalenus_anterior",
    "label": "Scalenus anterior",
    "region": "Neck",
-   "group": "Neck \u00b7 scalenes",
+   "group": "Vertebral column and ribs",
    "gray": "",
    "source": [
     "Scalenus anterior muscle.{s}"
@@ -644,7 +644,7 @@
    "id": "scalenus_medius",
    "label": "Scalenus medius",
    "region": "Neck",
-   "group": "Neck \u00b7 scalenes",
+   "group": "Vertebral column and ribs",
    "gray": "",
    "source": [
     "Scalenus medius muscle.{s}"
@@ -680,7 +680,7 @@
    "id": "scalenus_posterior",
    "label": "Scalenus posterior",
    "region": "Neck",
-   "group": "Neck \u00b7 scalenes",
+   "group": "Vertebral column and ribs",
    "gray": "",
    "source": [
     "Scalenus posterior muscle.{s}"

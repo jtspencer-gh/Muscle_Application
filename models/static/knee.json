@@ -14,7 +14,7 @@
    "id": "sartorius",
    "label": "Sartorius",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 anterior",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Sartorius muscle.{s}"
@@ -50,7 +50,7 @@
    "id": "quadriceps_femoris",
    "label": "Quadriceps femoris",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 anterior",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Rectus femoris muscle.{s}",
@@ -89,7 +89,7 @@
    "id": "biceps_femoris",
    "label": "Biceps femoris",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 posterior (hamstrings)",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Long head of biceps femoris.{s}",
@@ -126,7 +126,7 @@
    "id": "semitendinosus",
    "label": "Semitendinosus",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 posterior (hamstrings)",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Semitendinosus muscle.{s}"
@@ -162,7 +162,7 @@
    "id": "semimembranosus",
    "label": "Semimembranosus",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 posterior (hamstrings)",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Semimembranosus muscle.{s}"
@@ -198,7 +198,7 @@
    "id": "popliteus",
    "label": "Popliteus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior deep",
+   "group": "Knee",
    "gray": "",
    "source": [
     "Popliteus muscle.{s}"

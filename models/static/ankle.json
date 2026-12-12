@@ -9,7 +9,7 @@
    "id": "tibialis_anterior",
    "label": "Tibialis anterior",
    "region": "Lower limb",
-   "group": "Leg \u00b7 anterior",
+   "group": "Ankle and subtalar joint",
    "gray": "",
    "source": [
     "Tibialis anterior muscle.{s}"
@@ -45,7 +45,7 @@
    "id": "extensor_hallucis_longus",
    "label": "Extensor hallucis longus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 anterior",
+   "group": "Ankle, subtalar joint and toes",
    "gray": "",
    "source": [
     "Extensor hallucis longus.{s}"
@@ -81,7 +81,7 @@
    "id": "extensor_digitorum_longus",
    "label": "Extensor digitorum longus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 anterior",
+   "group": "Ankle, subtalar joint and toes",
    "gray": "",
    "source": [
     "Extensor digitorum longus.{s}",
@@ -118,7 +118,7 @@
    "id": "fibularis_tertius",
    "label": "Fibularis tertius",
    "region": "Lower limb",
-   "group": "Leg \u00b7 anterior",
+   "group": "Ankle and subtalar joint",
    "gray": "Peronaeus tertius",
    "source": [
     "Fibularis tertius muscle.{s}"
@@ -154,7 +154,7 @@
    "id": "fibularis_longus",
    "label": "Fibularis longus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 lateral",
+   "group": "Ankle and subtalar joint",
    "gray": "Peronaeus longus",
    "source": [
     "Fibularis longus muscle.{s}"
@@ -190,7 +190,7 @@
    "id": "fibularis_brevis",
    "label": "Fibularis brevis",
    "region": "Lower limb",
-   "group": "Leg \u00b7 lateral",
+   "group": "Ankle and subtalar joint",
    "gray": "Peronaeus brevis",
    "source": [
     "Fibularis brevis muscle.{s}"
@@ -226,7 +226,7 @@
    "id": "gastrocnemius",
    "label": "Gastrocnemius",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior superficial",
+   "group": "Knee and ankle",
    "gray": "",
    "source": [
     "Medial head of gastrocnemius.{s}",
@@ -264,7 +264,7 @@
    "id": "soleus",
    "label": "Soleus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior superficial",
+   "group": "Ankle",
    "gray": "",
    "source": [
     "Soleus muscle.{s}"
@@ -300,7 +300,7 @@
    "id": "plantaris",
    "label": "Plantaris",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior superficial",
+   "group": "Knee and ankle",
    "gray": "",
    "source": [
     "Plantaris muscle.{s}"
@@ -336,7 +336,7 @@
    "id": "flexor_hallucis_longus",
    "label": "Flexor hallucis longus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior deep",
+   "group": "Ankle, subtalar joint and toes",
    "gray": "",
    "source": [
     "Flexor hallucis longus.{s}"
@@ -372,7 +372,7 @@
    "id": "flexor_digitorum_longus",
    "label": "Flexor digitorum longus",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior deep",
+   "group": "Ankle, subtalar joint and toes",
    "gray": "",
    "source": [
     "Flexor digitorum longus.{s}"
@@ -408,7 +408,7 @@
    "id": "tibialis_posterior",
    "label": "Tibialis posterior",
    "region": "Lower limb",
-   "group": "Leg \u00b7 posterior deep",
+   "group": "Ankle and subtalar joint",
    "gray": "",
    "source": [
     "Tibialis posterior muscle.{s}"

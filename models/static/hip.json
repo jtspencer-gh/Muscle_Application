@@ -14,7 +14,7 @@
    "id": "psoas_major",
    "label": "Psoas major",
    "region": "Lower limb",
-   "group": "Hip \u00b7 iliopsoas",
+   "group": "Hip and vertebral column",
    "gray": "",
    "source": [
     "Psoas major.{s}"
@@ -50,7 +50,7 @@
    "id": "iliacus",
    "label": "Iliacus",
    "region": "Lower limb",
-   "group": "Hip \u00b7 iliopsoas",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Iliacus muscle.{s}"
@@ -86,7 +86,7 @@
    "id": "gluteus_maximus",
    "label": "Gluteus maximus",
    "region": "Lower limb",
-   "group": "Hip \u00b7 gluteal",
+   "group": "Hip",
    "gray": "Glutaeus maximus",
    "source": [
     "Gluteus maximus muscle.{s}"
@@ -122,7 +122,7 @@
    "id": "gluteus_medius",
    "label": "Gluteus medius",
    "region": "Lower limb",
-   "group": "Hip \u00b7 gluteal",
+   "group": "Hip",
    "gray": "Glutaeus medius",
    "source": [
     "Gluteus medius muscle.{s}"
@@ -158,7 +158,7 @@
    "id": "gluteus_minimus",
    "label": "Gluteus minimus",
    "region": "Lower limb",
-   "group": "Hip \u00b7 gluteal",
+   "group": "Hip",
    "gray": "Glutaeus minimus",
    "source": [
     "Gluteus minimus muscle.{s}"
@@ -194,7 +194,7 @@
    "id": "tensor_fasciae_latae",
    "label": "Tensor fasciae latae",
    "region": "Lower limb",
-   "group": "Hip \u00b7 gluteal",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Tensor fasciae latae.{s}",
@@ -231,7 +231,7 @@
    "id": "piriformis",
    "label": "Piriformis",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Piriformis muscle.{s}"
@@ -267,7 +267,7 @@
    "id": "obturator_internus",
    "label": "Obturator internus",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Obturator internus.{s}"
@@ -303,7 +303,7 @@
    "id": "gemellus_superior",
    "label": "Gemellus superior",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Superior gemellus muscle.{s}"
@@ -339,7 +339,7 @@
    "id": "gemellus_inferior",
    "label": "Gemellus inferior",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Inferior gemellus muscle.{s}"
@@ -375,7 +375,7 @@
    "id": "quadratus_femoris",
    "label": "Quadratus femoris",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Quadratus femoris muscle.{s}"
@@ -411,7 +411,7 @@
    "id": "obturator_externus",
    "label": "Obturator externus",
    "region": "Lower limb",
-   "group": "Hip \u00b7 deep lateral rotators",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Obturator externus.{s}"
@@ -447,7 +447,7 @@
    "id": "pectineus",
    "label": "Pectineus",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 medial (adductors)",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Pectineus muscle.{s}"
@@ -483,7 +483,7 @@
    "id": "adductor_longus",
    "label": "Adductor longus",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 medial (adductors)",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Adductor longus.{s}"
@@ -519,7 +519,7 @@
    "id": "adductor_brevis",
    "label": "Adductor brevis",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 medial (adductors)",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Adductor brevis.{s}"
@@ -555,7 +555,7 @@
    "id": "adductor_magnus",
    "label": "Adductor magnus",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 medial (adductors)",
+   "group": "Hip",
    "gray": "",
    "source": [
     "Adductor magnus.{s}",
@@ -592,7 +592,7 @@
    "id": "gracilis",
    "label": "Gracilis",
    "region": "Lower limb",
-   "group": "Thigh \u00b7 medial (adductors)",
+   "group": "Hip and knee",
    "gray": "",
    "source": [
     "Gracilis muscle.{s}"

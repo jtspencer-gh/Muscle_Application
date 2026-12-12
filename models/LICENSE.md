@@ -35,6 +35,8 @@ The static muscle files in `static/` were made by `tools/build_static_muscles.py
   tendon throughout for the iliotibial tract, the calcaneal tendon, the digastric's intermediate
   tendon and the tendon of extensor digitorum longus. The abdominal aponeuroses, which the source
   doesn't mark, were marked medial to the lateral edge of the rectus abdominis.
+- The extensor digitorum longus' belly and its four tendons are open tubes in the source; their
+  open ends were capped before the remesh so they merge into one closed surface.
 
 ## Share-alike
 

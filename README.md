@@ -29,7 +29,7 @@ The earlier version, with 17 animated muscles, their actions, fibre guides and t
 
 Every skeletal muscle of the neck, trunk and limbs in the project's PowerPoint is in as a **static shape**: its real form, tendons and position, with no actions yet. The muscles of the head, the hand and fingers, and the foot and toes are left out, as are muscles that males and females don't share. Muscles are named in modern English; hover over a name in the panel for the name the PowerPoint uses (from Gray's Anatomy, 1918) when it differs.
 
-**Actions come next, one muscle at a time, and the primary actions of each muscle are confirmed with the project owner before work on it begins.** Every muscle that is animated must meet the standard below.
+**Actions come next, one joint at a time, organised by movement.** The primary and secondary actions of every muscle, and the movements they drive, were confirmed with the project owner up front in the master muscle action table: `models/muscle_actions.json`, built from `tools/muscle_action_specs.py`. Each movement (for example elbow flexion, 0 to 150°) names its prime movers and assisting muscles, and all of them move together. Muscles whose parts do different jobs (the three parts of the deltoid, the four heads of the quadriceps) list each part, so the animation reshapes each part of the one surface separately. The 17 muscles that move no joint (the pelvic floor, the infrahyoids, most breathing muscles) are left still for now. Every muscle that is animated must meet the standard below.
 
 | Region (data file) | Muscles |
 |---|---|
@@ -171,6 +171,14 @@ python tools/build_static_muscles.py -- Z-Anatomy/Startup.blend models/static al
 ```
 
 The muscles of each region, the Z-Anatomy objects they are made from and the bone each rides on are listed in `tools/static_muscle_specs.py`. Each region writes `models/static/<region>.json` and `.bin`; `models/static/regions.json` lists the regions the viewer loads, in order. A region takes a few minutes; separate regions can be built in parallel.
+
+### Muscle actions
+
+```sh
+python tools/build_muscle_actions.py
+```
+
+Checks the action table in `tools/muscle_action_specs.py` against the viewer's muscles (every muscle listed once, every movement naming real muscles and parts, every joint-moving muscle used by a movement) and writes `models/muscle_actions.json`. Ranges are the AAOS values where one exists; others are marked `approx`.
 
 ### Skeleton
 

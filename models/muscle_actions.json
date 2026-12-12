@@ -1,0 +1,2428 @@
+{
+ "confirmed": "2026-12-12",
+ "source": "Master muscle action table (Claude Doc), confirmed by the user",
+ "build_order": [
+  "elbow",
+  "radio_ulnar",
+  "wrist",
+  "fingers",
+  "thumb",
+  "knee",
+  "ankle",
+  "subtalar",
+  "toes",
+  "shoulder_girdle",
+  "shoulder",
+  "hip",
+  "spine",
+  "neck",
+  "head",
+  "jaw"
+ ],
+ "muscles": {
+  "trapezius": {
+   "label": "Trapezius",
+   "parts": {
+    "upper": {
+     "label": "Upper (descending) fibres",
+     "primary": [
+      "scapular elevation",
+      "scapular upward rotation"
+     ],
+     "secondary": [
+      "neck extension",
+      "neck lateral flexion (same side)",
+      "head rotation (opposite side)"
+     ]
+    },
+    "middle": {
+     "label": "Middle (transverse) fibres",
+     "primary": [
+      "scapular retraction"
+     ],
+     "secondary": []
+    },
+    "lower": {
+     "label": "Lower (ascending) fibres",
+     "primary": [
+      "scapular depression",
+      "scapular upward rotation"
+     ],
+     "secondary": [
+      "scapular retraction"
+     ]
+    }
+   }
+  },
+  "levator_scapulae": {
+   "label": "Levator scapulae",
+   "primary": [
+    "scapular elevation"
+   ],
+   "secondary": [
+    "scapular downward rotation",
+    "neck lateral flexion (same side)",
+    "neck rotation (same side)"
+   ]
+  },
+  "rhomboid_minor": {
+   "label": "Rhomboid minor",
+   "primary": [
+    "scapular retraction",
+    "scapular downward rotation"
+   ],
+   "secondary": [
+    "scapular elevation"
+   ],
+   "note": "Moves with rhomboid major."
+  },
+  "rhomboid_major": {
+   "label": "Rhomboid major",
+   "primary": [
+    "scapular retraction",
+    "scapular downward rotation"
+   ],
+   "secondary": [
+    "scapular elevation"
+   ]
+  },
+  "serratus_anterior": {
+   "label": "Serratus anterior",
+   "primary": [
+    "scapular protraction",
+    "scapular upward rotation (lower fibres)"
+   ],
+   "secondary": [
+    "holds scapula against the ribs"
+   ],
+   "note": "Not split: weight the upward rotation toward the lower fibres along the one shape."
+  },
+  "pectoralis_minor": {
+   "label": "Pectoralis minor",
+   "primary": [
+    "scapular depression",
+    "scapular protraction"
+   ],
+   "secondary": [
+    "scapular downward rotation",
+    "lifts ribs in forced breathing"
+   ]
+  },
+  "subclavius": {
+   "label": "Subclavius",
+   "primary": [
+    "depresses and steadies the clavicle"
+   ],
+   "secondary": [],
+   "note": "Barely visible movement."
+  },
+  "pectoralis_major": {
+   "label": "Pectoralis major",
+   "parts": {
+    "clavicular": {
+     "label": "Clavicular part",
+     "primary": [
+      "shoulder flexion",
+      "shoulder adduction",
+      "shoulder medial rotation"
+     ],
+     "secondary": [
+      "shoulder horizontal adduction"
+     ]
+    },
+    "sternocostal": {
+     "label": "Sternocostal part",
+     "primary": [
+      "shoulder adduction",
+      "shoulder medial rotation",
+      "shoulder extension from flexion"
+     ],
+     "secondary": [
+      "shoulder horizontal adduction"
+     ]
+    }
+   }
+  },
+  "latissimus_dorsi": {
+   "label": "Latissimus dorsi",
+   "primary": [
+    "shoulder extension",
+    "shoulder adduction",
+    "shoulder medial rotation"
+   ],
+   "secondary": [
+    "scapular depression",
+    "trunk extension and lateral flexion when the arm is fixed"
+   ]
+  },
+  "deltoid": {
+   "label": "Deltoid",
+   "parts": {
+    "anterior": {
+     "label": "Anterior (clavicular) fibres",
+     "primary": [
+      "shoulder flexion",
+      "shoulder medial rotation"
+     ],
+     "secondary": [
+      "shoulder horizontal adduction"
+     ]
+    },
+    "middle": {
+     "label": "Middle (acromial) fibres",
+     "primary": [
+      "shoulder abduction (after the first ~15 degrees)"
+     ],
+     "secondary": []
+    },
+    "posterior": {
+     "label": "Posterior (spinal) fibres",
+     "primary": [
+      "shoulder extension",
+      "shoulder lateral rotation"
+     ],
+     "secondary": [
+      "shoulder horizontal abduction"
+     ]
+    }
+   }
+  },
+  "supraspinatus": {
+   "label": "Supraspinatus",
+   "primary": [
+    "shoulder abduction (first ~15 degrees)"
+   ],
+   "secondary": [
+    "holds the humeral head in the socket"
+   ],
+   "note": "Rotator cuff."
+  },
+  "infraspinatus": {
+   "label": "Infraspinatus",
+   "primary": [
+    "shoulder lateral rotation"
+   ],
+   "secondary": [
+    "holds the humeral head in the socket",
+    "shoulder horizontal abduction"
+   ],
+   "note": "Rotator cuff."
+  },
+  "teres_minor": {
+   "label": "Teres minor",
+   "primary": [
+    "shoulder lateral rotation"
+   ],
+   "secondary": [
+    "holds the humeral head in the socket",
+    "shoulder adduction"
+   ],
+   "note": "Rotator cuff."
+  },
+  "subscapularis": {
+   "label": "Subscapularis",
+   "primary": [
+    "shoulder medial rotation"
+   ],
+   "secondary": [
+    "holds the humeral head in the socket",
+    "shoulder adduction"
+   ],
+   "note": "Rotator cuff."
+  },
+  "teres_major": {
+   "label": "Teres major",
+   "primary": [
+    "shoulder extension",
+    "shoulder adduction",
+    "shoulder medial rotation"
+   ],
+   "secondary": [],
+   "note": "Moves with latissimus dorsi."
+  },
+  "coracobrachialis": {
+   "label": "Coracobrachialis",
+   "primary": [
+    "shoulder flexion",
+    "shoulder adduction"
+   ],
+   "secondary": []
+  },
+  "biceps_brachii": {
+   "label": "Biceps brachii",
+   "parts": {
+    "long_head": {
+     "label": "Long head",
+     "primary": [
+      "forearm supination",
+      "elbow flexion"
+     ],
+     "secondary": [
+      "shoulder flexion",
+      "shoulder abduction"
+     ],
+     "note": "Strongest supinator when the elbow is bent."
+    },
+    "short_head": {
+     "label": "Short head",
+     "primary": [
+      "forearm supination",
+      "elbow flexion"
+     ],
+     "secondary": [
+      "shoulder flexion",
+      "shoulder adduction"
+     ]
+    }
+   }
+  },
+  "brachialis": {
+   "label": "Brachialis",
+   "primary": [
+    "elbow flexion"
+   ],
+   "secondary": [],
+   "note": "Deepest elbow flexor; works in any forearm position."
+  },
+  "brachioradialis": {
+   "label": "Brachioradialis",
+   "primary": [
+    "elbow flexion (strongest with the forearm mid-way)"
+   ],
+   "secondary": [
+    "brings the forearm to mid-position from pronation or supination"
+   ]
+  },
+  "triceps_brachii": {
+   "label": "Triceps brachii",
+   "parts": {
+    "long_head": {
+     "label": "Long head",
+     "primary": [
+      "elbow extension"
+     ],
+     "secondary": [
+      "shoulder extension",
+      "shoulder adduction"
+     ]
+    },
+    "lateral_head": {
+     "label": "Lateral head",
+     "primary": [
+      "elbow extension"
+     ],
+     "secondary": []
+    },
+    "medial_head": {
+     "label": "Medial head",
+     "primary": [
+      "elbow extension"
+     ],
+     "secondary": [],
+     "note": "Deepest head."
+    }
+   }
+  },
+  "anconeus": {
+   "label": "Anconeus",
+   "primary": [],
+   "secondary": [
+    "elbow extension",
+    "steadies the ulna in pronation"
+   ]
+  },
+  "pronator_teres": {
+   "label": "Pronator teres",
+   "primary": [
+    "forearm pronation"
+   ],
+   "secondary": [
+    "elbow flexion"
+   ]
+  },
+  "pronator_quadratus": {
+   "label": "Pronator quadratus",
+   "primary": [
+    "forearm pronation"
+   ],
+   "secondary": [],
+   "note": "Deepest pronator; starts every pronation."
+  },
+  "supinator": {
+   "label": "Supinator",
+   "primary": [
+    "forearm supination"
+   ],
+   "secondary": [],
+   "note": "Supinates alone when the elbow is straight."
+  },
+  "flexor_carpi_radialis": {
+   "label": "Flexor carpi radialis",
+   "primary": [
+    "wrist flexion",
+    "wrist radial deviation"
+   ],
+   "secondary": [
+    "elbow flexion"
+   ]
+  },
+  "palmaris_longus": {
+   "label": "Palmaris longus",
+   "primary": [],
+   "secondary": [
+    "wrist flexion",
+    "tenses the palmar fascia"
+   ],
+   "note": "Absent in about 14% of people."
+  },
+  "flexor_carpi_ulnaris": {
+   "label": "Flexor carpi ulnaris",
+   "primary": [
+    "wrist flexion",
+    "wrist ulnar deviation"
+   ],
+   "secondary": [
+    "elbow flexion"
+   ]
+  },
+  "flexor_digitorum_superficialis": {
+   "label": "Flexor digitorum superficialis",
+   "primary": [
+    "finger flexion at the PIP joints (index to little)"
+   ],
+   "secondary": [
+    "finger flexion at the MCP joints",
+    "wrist flexion"
+   ]
+  },
+  "flexor_digitorum_profundus": {
+   "label": "Flexor digitorum profundus",
+   "primary": [
+    "finger flexion at the DIP joints (index to little)"
+   ],
+   "secondary": [
+    "finger flexion at the PIP and MCP joints",
+    "wrist flexion"
+   ],
+   "note": "Only muscle that bends the fingertips."
+  },
+  "flexor_pollicis_longus": {
+   "label": "Flexor pollicis longus",
+   "primary": [
+    "thumb flexion at the IP joint"
+   ],
+   "secondary": [
+    "thumb flexion at the MCP and CMC joints",
+    "wrist flexion"
+   ]
+  },
+  "extensor_carpi_radialis_longus": {
+   "label": "Extensor carpi radialis longus",
+   "primary": [
+    "wrist extension",
+    "wrist radial deviation"
+   ],
+   "secondary": [
+    "elbow flexion"
+   ]
+  },
+  "extensor_carpi_radialis_brevis": {
+   "label": "Extensor carpi radialis brevis",
+   "primary": [
+    "wrist extension",
+    "wrist radial deviation"
+   ],
+   "secondary": []
+  },
+  "extensor_carpi_ulnaris": {
+   "label": "Extensor carpi ulnaris",
+   "primary": [
+    "wrist extension",
+    "wrist ulnar deviation"
+   ],
+   "secondary": []
+  },
+  "extensor_digitorum": {
+   "label": "Extensor digitorum",
+   "primary": [
+    "finger extension at the MCP joints (index to little)"
+   ],
+   "secondary": [
+    "finger extension at the IP joints",
+    "wrist extension"
+   ],
+   "note": "IP extension also needs hand muscles the app lacks."
+  },
+  "extensor_digiti_minimi": {
+   "label": "Extensor digiti minimi",
+   "primary": [
+    "little finger extension"
+   ],
+   "secondary": [
+    "wrist extension"
+   ]
+  },
+  "extensor_indicis": {
+   "label": "Extensor indicis",
+   "primary": [
+    "index finger extension"
+   ],
+   "secondary": [
+    "wrist extension"
+   ]
+  },
+  "abductor_pollicis_longus": {
+   "label": "Abductor pollicis longus",
+   "primary": [
+    "thumb abduction and extension at the CMC joint"
+   ],
+   "secondary": [
+    "wrist radial deviation"
+   ]
+  },
+  "extensor_pollicis_brevis": {
+   "label": "Extensor pollicis brevis",
+   "primary": [
+    "thumb extension at the MCP joint"
+   ],
+   "secondary": [
+    "thumb extension at the CMC joint",
+    "wrist radial deviation"
+   ]
+  },
+  "extensor_pollicis_longus": {
+   "label": "Extensor pollicis longus",
+   "primary": [
+    "thumb extension at the IP joint"
+   ],
+   "secondary": [
+    "thumb extension at the MCP and CMC joints",
+    "wrist extension"
+   ]
+  },
+  "psoas_major": {
+   "label": "Psoas major",
+   "primary": [
+    "hip flexion"
+   ],
+   "secondary": [
+    "lumbar lateral flexion (same side)",
+    "trunk flexion when the leg is fixed"
+   ],
+   "note": "Moves with iliacus (iliopsoas). No hip rotation (decided)."
+  },
+  "iliacus": {
+   "label": "Iliacus",
+   "primary": [
+    "hip flexion"
+   ],
+   "secondary": [
+    "tilts the pelvis forward when the leg is fixed"
+   ]
+  },
+  "gluteus_maximus": {
+   "label": "Gluteus maximus",
+   "primary": [
+    "hip extension",
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip abduction (upper fibres)",
+    "hip adduction (lower fibres)",
+    "steadies the extended knee via the iliotibial tract"
+   ]
+  },
+  "gluteus_medius": {
+   "label": "Gluteus medius",
+   "parts": {
+    "anterior": {
+     "label": "Anterior fibres",
+     "primary": [
+      "hip abduction",
+      "hip medial rotation"
+     ],
+     "secondary": [
+      "hip flexion"
+     ],
+     "note": "Keeps the pelvis level in walking."
+    },
+    "posterior": {
+     "label": "Posterior fibres",
+     "primary": [
+      "hip abduction"
+     ],
+     "secondary": [
+      "hip lateral rotation",
+      "hip extension"
+     ]
+    }
+   }
+  },
+  "gluteus_minimus": {
+   "label": "Gluteus minimus",
+   "parts": {
+    "anterior": {
+     "label": "Anterior fibres",
+     "primary": [
+      "hip abduction",
+      "hip medial rotation"
+     ],
+     "secondary": [
+      "hip flexion"
+     ]
+    },
+    "posterior": {
+     "label": "Posterior fibres",
+     "primary": [
+      "hip abduction"
+     ],
+     "secondary": [
+      "hip lateral rotation"
+     ]
+    }
+   }
+  },
+  "tensor_fasciae_latae": {
+   "label": "Tensor fasciae latae",
+   "primary": [
+    "hip abduction",
+    "hip medial rotation",
+    "hip flexion"
+   ],
+   "secondary": [
+    "steadies the extended knee via the iliotibial tract"
+   ]
+  },
+  "piriformis": {
+   "label": "Piriformis",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip abduction with the hip flexed"
+   ],
+   "note": "Animated as a lateral rotator only; its switch to medial rotation past ~60 degrees of hip flexion is not shown (decided)."
+  },
+  "gemellus_superior": {
+   "label": "Gemellus superior",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip abduction with the hip flexed"
+   ],
+   "note": "Moves with obturator internus."
+  },
+  "obturator_internus": {
+   "label": "Obturator internus",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip abduction with the hip flexed"
+   ]
+  },
+  "gemellus_inferior": {
+   "label": "Gemellus inferior",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip abduction with the hip flexed"
+   ],
+   "note": "Moves with obturator internus."
+  },
+  "quadratus_femoris": {
+   "label": "Quadratus femoris",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip adduction"
+   ]
+  },
+  "obturator_externus": {
+   "label": "Obturator externus",
+   "primary": [
+    "hip lateral rotation"
+   ],
+   "secondary": [
+    "hip adduction"
+   ]
+  },
+  "pectineus": {
+   "label": "Pectineus",
+   "primary": [
+    "hip adduction",
+    "hip flexion"
+   ],
+   "secondary": [
+    "hip medial rotation"
+   ]
+  },
+  "adductor_longus": {
+   "label": "Adductor longus",
+   "primary": [
+    "hip adduction"
+   ],
+   "secondary": [
+    "hip flexion",
+    "hip lateral rotation"
+   ],
+   "note": "Lateral rotation, as Gray's 1918 gives it (decided)."
+  },
+  "adductor_brevis": {
+   "label": "Adductor brevis",
+   "primary": [
+    "hip adduction"
+   ],
+   "secondary": [
+    "hip flexion"
+   ]
+  },
+  "adductor_magnus": {
+   "label": "Adductor magnus",
+   "parts": {
+    "adductor": {
+     "label": "Adductor part",
+     "primary": [
+      "hip adduction"
+     ],
+     "secondary": [
+      "hip flexion"
+     ]
+    },
+    "hamstring": {
+     "label": "Hamstring part",
+     "primary": [
+      "hip adduction",
+      "hip extension"
+     ],
+     "secondary": [
+      "hip medial rotation"
+     ]
+    }
+   }
+  },
+  "gracilis": {
+   "label": "Gracilis",
+   "primary": [
+    "hip adduction"
+   ],
+   "secondary": [
+    "knee flexion",
+    "knee medial rotation"
+   ]
+  },
+  "sartorius": {
+   "label": "Sartorius",
+   "primary": [
+    "hip flexion"
+   ],
+   "secondary": [
+    "hip abduction",
+    "hip lateral rotation",
+    "knee flexion",
+    "knee medial rotation"
+   ],
+   "note": "The cross-legged sitting muscle."
+  },
+  "quadriceps_femoris": {
+   "label": "Quadriceps femoris",
+   "parts": {
+    "rectus_femoris": {
+     "label": "Rectus femoris",
+     "primary": [
+      "knee extension",
+      "hip flexion"
+     ],
+     "secondary": [],
+     "note": "Only head that crosses the hip."
+    },
+    "vastus_lateralis": {
+     "label": "Vastus lateralis",
+     "primary": [
+      "knee extension"
+     ],
+     "secondary": []
+    },
+    "vastus_medialis": {
+     "label": "Vastus medialis",
+     "primary": [
+      "knee extension"
+     ],
+     "secondary": [
+      "keeps the kneecap on track"
+     ]
+    },
+    "vastus_intermedius": {
+     "label": "Vastus intermedius",
+     "primary": [
+      "knee extension"
+     ],
+     "secondary": [],
+     "note": "Deepest head."
+    }
+   }
+  },
+  "biceps_femoris": {
+   "label": "Biceps femoris",
+   "parts": {
+    "long_head": {
+     "label": "Long head",
+     "primary": [
+      "knee flexion",
+      "hip extension"
+     ],
+     "secondary": [
+      "knee lateral rotation (when bent)"
+     ]
+    },
+    "short_head": {
+     "label": "Short head",
+     "primary": [
+      "knee flexion"
+     ],
+     "secondary": [
+      "knee lateral rotation (when bent)"
+     ]
+    }
+   }
+  },
+  "semitendinosus": {
+   "label": "Semitendinosus",
+   "primary": [
+    "knee flexion",
+    "hip extension"
+   ],
+   "secondary": [
+    "knee medial rotation (when bent)"
+   ]
+  },
+  "semimembranosus": {
+   "label": "Semimembranosus",
+   "primary": [
+    "knee flexion",
+    "hip extension"
+   ],
+   "secondary": [
+    "knee medial rotation (when bent)"
+   ]
+  },
+  "popliteus": {
+   "label": "Popliteus",
+   "primary": [
+    "unlocks the straight knee (knee medial rotation)"
+   ],
+   "secondary": [
+    "knee flexion"
+   ]
+  },
+  "tibialis_anterior": {
+   "label": "Tibialis anterior",
+   "primary": [
+    "ankle dorsiflexion",
+    "foot inversion"
+   ],
+   "secondary": []
+  },
+  "extensor_hallucis_longus": {
+   "label": "Extensor hallucis longus",
+   "primary": [
+    "big toe extension"
+   ],
+   "secondary": [
+    "ankle dorsiflexion",
+    "foot inversion"
+   ]
+  },
+  "extensor_digitorum_longus": {
+   "label": "Extensor digitorum longus",
+   "primary": [
+    "extension of toes 2 to 5"
+   ],
+   "secondary": [
+    "ankle dorsiflexion",
+    "foot eversion"
+   ]
+  },
+  "fibularis_tertius": {
+   "label": "Fibularis tertius",
+   "primary": [],
+   "secondary": [
+    "ankle dorsiflexion",
+    "foot eversion"
+   ],
+   "note": "Missing in some people."
+  },
+  "fibularis_longus": {
+   "label": "Fibularis longus",
+   "primary": [
+    "foot eversion"
+   ],
+   "secondary": [
+    "ankle plantarflexion",
+    "supports the arches"
+   ]
+  },
+  "fibularis_brevis": {
+   "label": "Fibularis brevis",
+   "primary": [
+    "foot eversion"
+   ],
+   "secondary": [
+    "ankle plantarflexion"
+   ]
+  },
+  "gastrocnemius": {
+   "label": "Gastrocnemius",
+   "primary": [
+    "ankle plantarflexion"
+   ],
+   "secondary": [
+    "knee flexion"
+   ],
+   "note": "Not split: both heads do the same."
+  },
+  "soleus": {
+   "label": "Soleus",
+   "primary": [
+    "ankle plantarflexion"
+   ],
+   "secondary": [],
+   "note": "Deep to gastrocnemius; does most of the work with the knee bent."
+  },
+  "plantaris": {
+   "label": "Plantaris",
+   "primary": [],
+   "secondary": [
+    "ankle plantarflexion",
+    "knee flexion"
+   ],
+   "note": "Weak; missing in about 10% of people."
+  },
+  "tibialis_posterior": {
+   "label": "Tibialis posterior",
+   "primary": [
+    "foot inversion"
+   ],
+   "secondary": [
+    "ankle plantarflexion",
+    "supports the arch"
+   ],
+   "note": "Deepest calf muscle."
+  },
+  "flexor_digitorum_longus": {
+   "label": "Flexor digitorum longus",
+   "primary": [
+    "flexion of toes 2 to 5"
+   ],
+   "secondary": [
+    "ankle plantarflexion",
+    "foot inversion"
+   ]
+  },
+  "flexor_hallucis_longus": {
+   "label": "Flexor hallucis longus",
+   "primary": [
+    "big toe flexion"
+   ],
+   "secondary": [
+    "ankle plantarflexion",
+    "foot inversion"
+   ],
+   "note": "Push-off in walking."
+  },
+  "splenius_capitis": {
+   "label": "Splenius capitis",
+   "primary": [
+    "both sides: head and neck extension",
+    "one side: lateral flexion (same side)",
+    "one side: rotation (same side)"
+   ],
+   "secondary": []
+  },
+  "splenius_cervicis": {
+   "label": "Splenius cervicis",
+   "primary": [
+    "both sides: neck extension",
+    "one side: lateral flexion (same side)",
+    "one side: rotation (same side)"
+   ],
+   "secondary": []
+  },
+  "erector_spinae": {
+   "label": "Erector spinae",
+   "parts": {
+    "iliocostalis": {
+     "label": "Iliocostalis",
+     "primary": [
+      "both sides: spine extension",
+      "one side: lateral flexion (same side)"
+     ],
+     "secondary": [
+      "lowers the ribs"
+     ],
+     "note": "Outermost column."
+    },
+    "longissimus": {
+     "label": "Longissimus",
+     "primary": [
+      "both sides: spine and head extension",
+      "one side: lateral flexion (same side)"
+     ],
+     "secondary": [
+      "head rotation (same side)"
+     ]
+    },
+    "spinalis": {
+     "label": "Spinalis",
+     "primary": [
+      "both sides: spine extension"
+     ],
+     "secondary": [
+      "one side: lateral flexion"
+     ],
+     "note": "Innermost column."
+    }
+   }
+  },
+  "semispinalis": {
+   "label": "Semispinalis",
+   "primary": [
+    "both sides: thoracic and neck extension"
+   ],
+   "secondary": [
+    "one side: rotation (opposite side)"
+   ],
+   "note": "Capitis part not in the app."
+  },
+  "multifidus": {
+   "label": "Multifidus",
+   "primary": [
+    "steadies the vertebrae",
+    "both sides: spine extension"
+   ],
+   "secondary": [
+    "one side: lateral flexion",
+    "one side: rotation (opposite side)"
+   ],
+   "note": "Strongest in the lower back."
+  },
+  "rotatores": {
+   "label": "Rotatores",
+   "primary": [
+    "steadies the vertebrae"
+   ],
+   "secondary": [],
+   "note": "Left still: thought to act mainly as position sensors (decided).",
+   "still": true
+  },
+  "interspinales": {
+   "label": "Interspinales",
+   "primary": [
+    "steadies the vertebrae"
+   ],
+   "secondary": [
+    "spine extension"
+   ]
+  },
+  "intertransversarii": {
+   "label": "Intertransversarii",
+   "primary": [
+    "steadies the vertebrae"
+   ],
+   "secondary": [
+    "lateral flexion (same side)"
+   ],
+   "note": "Lumbar part only in the app."
+  },
+  "rectus_capitis_posterior_major": {
+   "label": "Rectus capitis posterior major",
+   "primary": [
+    "head extension"
+   ],
+   "secondary": [
+    "head rotation (same side)"
+   ]
+  },
+  "rectus_capitis_posterior_minor": {
+   "label": "Rectus capitis posterior minor",
+   "primary": [
+    "head extension"
+   ],
+   "secondary": []
+  },
+  "obliquus_capitis_inferior": {
+   "label": "Obliquus capitis inferior",
+   "primary": [
+    "head rotation (same side)"
+   ],
+   "secondary": [],
+   "note": "Turns the atlas on the axis."
+  },
+  "obliquus_capitis_superior": {
+   "label": "Obliquus capitis superior",
+   "primary": [
+    "head extension",
+    "head lateral flexion (same side)"
+   ],
+   "secondary": []
+  },
+  "rectus_abdominis": {
+   "label": "Rectus abdominis",
+   "primary": [
+    "trunk flexion"
+   ],
+   "secondary": [
+    "tilts the pelvis backward",
+    "compresses the abdomen"
+   ]
+  },
+  "external_oblique": {
+   "label": "External oblique",
+   "primary": [
+    "both sides: trunk flexion",
+    "one side: lateral flexion (same side)",
+    "one side: rotation (opposite side)"
+   ],
+   "secondary": [
+    "compresses the abdomen"
+   ]
+  },
+  "internal_oblique": {
+   "label": "Internal oblique",
+   "primary": [
+    "both sides: trunk flexion",
+    "one side: lateral flexion (same side)",
+    "one side: rotation (same side)"
+   ],
+   "secondary": [
+    "compresses the abdomen"
+   ],
+   "note": "Pairs with the opposite external oblique to rotate."
+  },
+  "quadratus_lumborum": {
+   "label": "Quadratus lumborum",
+   "primary": [
+    "one side: lateral flexion (same side)",
+    "one side: hikes the hip"
+   ],
+   "secondary": [
+    "both sides: lumbar extension",
+    "holds the 12th rib in breathing"
+   ]
+  },
+  "longus_colli": {
+   "label": "Longus colli",
+   "primary": [
+    "neck flexion"
+   ],
+   "secondary": [
+    "one side: lateral flexion",
+    "one side: rotation (opposite side)"
+   ],
+   "note": "Deepest neck flexor."
+  },
+  "longus_capitis": {
+   "label": "Longus capitis",
+   "primary": [
+    "head and upper neck flexion"
+   ],
+   "secondary": [
+    "one side: head rotation (same side)"
+   ]
+  },
+  "rectus_capitis_anterior": {
+   "label": "Rectus capitis anterior",
+   "primary": [
+    "head flexion (nodding)"
+   ],
+   "secondary": []
+  },
+  "rectus_capitis_lateralis": {
+   "label": "Rectus capitis lateralis",
+   "primary": [
+    "head lateral flexion (same side)"
+   ],
+   "secondary": []
+  },
+  "scalenus_anterior": {
+   "label": "Scalenus anterior",
+   "primary": [
+    "one side: neck lateral flexion (same side)"
+   ],
+   "secondary": [
+    "lifts the 1st rib in deep breathing",
+    "rotation (opposite side)"
+   ]
+  },
+  "scalenus_medius": {
+   "label": "Scalenus medius",
+   "primary": [
+    "one side: neck lateral flexion (same side)"
+   ],
+   "secondary": [
+    "lifts the 1st rib in deep breathing"
+   ]
+  },
+  "scalenus_posterior": {
+   "label": "Scalenus posterior",
+   "primary": [
+    "one side: neck lateral flexion (same side)"
+   ],
+   "secondary": [
+    "lifts the 2nd rib in deep breathing"
+   ]
+  },
+  "sternocleidomastoid": {
+   "label": "Sternocleidomastoid",
+   "primary": [
+    "one side: head rotation (opposite side)",
+    "one side: lateral flexion (same side)",
+    "both sides: neck flexion"
+   ],
+   "secondary": [
+    "both sides: head extension at the top joint",
+    "lifts the sternum in deep breathing"
+   ],
+   "note": "Animated doing both: flexes the neck and extends the head at the top joint (decided)."
+  },
+  "digastric": {
+   "label": "Digastric",
+   "primary": [
+    "jaw depression (opening)"
+   ],
+   "secondary": [
+    "raises the hyoid",
+    "jaw retraction"
+   ]
+  },
+  "mylohyoid": {
+   "label": "Mylohyoid",
+   "primary": [
+    "raises the hyoid and floor of the mouth"
+   ],
+   "secondary": [
+    "jaw depression"
+   ]
+  },
+  "geniohyoid": {
+   "label": "Geniohyoid",
+   "primary": [
+    "pulls the hyoid forward and up"
+   ],
+   "secondary": [
+    "jaw depression"
+   ]
+  },
+  "platysma": {
+   "label": "Platysma",
+   "primary": [
+    "tenses the neck skin",
+    "pulls the mouth corners down"
+   ],
+   "secondary": [
+    "jaw depression"
+   ],
+   "note": "A skin muscle; movement is mostly the skin, not a joint."
+  },
+  "diaphragm": {
+   "label": "Diaphragm",
+   "primary": [
+    "main muscle of breathing in: flattens and pulls down"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "breathing cycle"
+  },
+  "external_intercostals": {
+   "label": "External intercostals",
+   "primary": [
+    "lift the ribs in breathing in"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "breathing cycle"
+  },
+  "internal_intercostals": {
+   "label": "Internal intercostals",
+   "primary": [
+    "lower the ribs in forced breathing out"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "breathing cycle"
+  },
+  "transversus_thoracis": {
+   "label": "Transversus thoracis",
+   "primary": [
+    "lowers the ribs in forced breathing out"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "breathing cycle"
+  },
+  "levatores_costarum": {
+   "label": "Levatores costarum",
+   "primary": [
+    "lift the ribs"
+   ],
+   "secondary": [
+    "spine extension",
+    "spine rotation"
+   ],
+   "note": "Moves with the spine now; breathing cycle later (decided).",
+   "later": "breathing cycle"
+  },
+  "serratus_posterior_superior": {
+   "label": "Serratus posterior superior",
+   "primary": [
+    "thought to lift the upper ribs"
+   ],
+   "secondary": [],
+   "note": "Left still (decided).",
+   "still": true
+  },
+  "serratus_posterior_inferior": {
+   "label": "Serratus posterior inferior",
+   "primary": [
+    "thought to hold the lower ribs down"
+   ],
+   "secondary": [],
+   "note": "Left still (decided).",
+   "still": true
+  },
+  "transversus_abdominis": {
+   "label": "Transversus abdominis",
+   "primary": [
+    "compresses the abdomen",
+    "braces the lower back"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "squeeze"
+  },
+  "pyramidalis": {
+   "label": "Pyramidalis",
+   "primary": [
+    "tenses the linea alba"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "squeeze"
+  },
+  "levator_ani": {
+   "label": "Levator ani",
+   "primary": [
+    "supports the pelvic organs",
+    "holds continence"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "squeeze"
+  },
+  "coccygeus": {
+   "label": "Coccygeus",
+   "primary": [
+    "supports the pelvic floor",
+    "pulls the coccyx forward"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "squeeze"
+  },
+  "external_anal_sphincter": {
+   "label": "External anal sphincter",
+   "primary": [
+    "closes the anus"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "squeeze"
+  },
+  "stylohyoid": {
+   "label": "Stylohyoid",
+   "primary": [
+    "pulls the hyoid up and back in swallowing"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "swallow"
+  },
+  "sternohyoid": {
+   "label": "Sternohyoid",
+   "primary": [
+    "lowers the hyoid"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "swallow"
+  },
+  "sternothyroid": {
+   "label": "Sternothyroid",
+   "primary": [
+    "lowers the larynx"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "swallow"
+  },
+  "thyrohyoid": {
+   "label": "Thyrohyoid",
+   "primary": [
+    "lowers the hyoid or raises the larynx"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "swallow"
+  },
+  "omohyoid": {
+   "label": "Omohyoid",
+   "primary": [
+    "lowers the hyoid"
+   ],
+   "secondary": [],
+   "still": true,
+   "later": "swallow"
+  }
+ },
+ "movements": [
+  {
+   "joint": "elbow",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 150,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "brachialis",
+    "biceps_brachii",
+    "brachioradialis"
+   ],
+   "assist": [
+    "pronator_teres",
+    "flexor_carpi_radialis",
+    "flexor_carpi_ulnaris",
+    "extensor_carpi_radialis_longus"
+   ]
+  },
+  {
+   "joint": "elbow",
+   "movement": "extension",
+   "range": {
+    "from": 150,
+    "to": 0,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "triceps_brachii"
+   ],
+   "assist": [
+    "anconeus"
+   ]
+  },
+  {
+   "joint": "radio_ulnar",
+   "movement": "pronation",
+   "range": {
+    "from": 0,
+    "to": 90,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "pronator_quadratus",
+    "pronator_teres"
+   ],
+   "assist": [
+    "brachioradialis"
+   ],
+   "note": "Brachioradialis only from supination to mid-way."
+  },
+  {
+   "joint": "radio_ulnar",
+   "movement": "supination",
+   "range": {
+    "from": 0,
+    "to": 90,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "supinator",
+    "biceps_brachii"
+   ],
+   "assist": [
+    "brachioradialis"
+   ],
+   "note": "Brachioradialis only from pronation to mid-way."
+  },
+  {
+   "joint": "wrist",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 80,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "flexor_carpi_radialis",
+    "flexor_carpi_ulnaris"
+   ],
+   "assist": [
+    "palmaris_longus",
+    "flexor_digitorum_superficialis",
+    "flexor_digitorum_profundus",
+    "flexor_pollicis_longus"
+   ]
+  },
+  {
+   "joint": "wrist",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 70,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "extensor_carpi_radialis_longus",
+    "extensor_carpi_radialis_brevis",
+    "extensor_carpi_ulnaris"
+   ],
+   "assist": [
+    "extensor_digitorum",
+    "extensor_digiti_minimi",
+    "extensor_indicis",
+    "extensor_pollicis_longus"
+   ]
+  },
+  {
+   "joint": "wrist",
+   "movement": "radial deviation",
+   "range": {
+    "from": 0,
+    "to": 20,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "flexor_carpi_radialis",
+    "extensor_carpi_radialis_longus",
+    "extensor_carpi_radialis_brevis"
+   ],
+   "assist": [
+    "abductor_pollicis_longus",
+    "extensor_pollicis_brevis"
+   ]
+  },
+  {
+   "joint": "wrist",
+   "movement": "ulnar deviation",
+   "range": {
+    "from": 0,
+    "to": 30,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "flexor_carpi_ulnaris",
+    "extensor_carpi_ulnaris"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "fingers",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 90,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "flexor_digitorum_profundus",
+    "flexor_digitorum_superficialis"
+   ],
+   "assist": [],
+   "note": "Approximate: MCP 90, PIP 100, DIP 90 degrees. Profundus bends the DIP, superficialis the PIP, both the MCP."
+  },
+  {
+   "joint": "fingers",
+   "movement": "extension",
+   "range": {
+    "from": 90,
+    "to": 0,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "extensor_digitorum",
+    "extensor_indicis",
+    "extensor_digiti_minimi"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "thumb",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 80,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "flexor_pollicis_longus"
+   ],
+   "assist": [],
+   "note": "IP joint."
+  },
+  {
+   "joint": "thumb",
+   "movement": "extension",
+   "range": {
+    "from": 80,
+    "to": 0,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "extensor_pollicis_longus",
+    "extensor_pollicis_brevis"
+   ],
+   "assist": [
+    "abductor_pollicis_longus"
+   ],
+   "note": "IP joint."
+  },
+  {
+   "joint": "thumb",
+   "movement": "abduction",
+   "range": {
+    "from": 0,
+    "to": 70,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "abductor_pollicis_longus"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "knee",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 135,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "biceps_femoris.long_head",
+    "semitendinosus",
+    "semimembranosus",
+    "biceps_femoris.short_head"
+   ],
+   "assist": [
+    "gastrocnemius",
+    "gracilis",
+    "sartorius",
+    "popliteus",
+    "plantaris"
+   ]
+  },
+  {
+   "joint": "knee",
+   "movement": "extension",
+   "range": {
+    "from": 135,
+    "to": 0,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "quadriceps_femoris"
+   ],
+   "assist": [
+    "tensor_fasciae_latae",
+    "gluteus_maximus"
+   ],
+   "note": "Tensor fasciae latae and gluteus maximus via the iliotibial tract."
+  },
+  {
+   "joint": "knee",
+   "movement": "medial rotation (bent)",
+   "range": {
+    "from": 0,
+    "to": 10,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "popliteus",
+    "semitendinosus",
+    "semimembranosus"
+   ],
+   "assist": [
+    "gracilis",
+    "sartorius"
+   ]
+  },
+  {
+   "joint": "knee",
+   "movement": "lateral rotation (bent)",
+   "range": {
+    "from": 0,
+    "to": 40,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "biceps_femoris"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "ankle",
+   "movement": "dorsiflexion",
+   "range": {
+    "from": 0,
+    "to": 20,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "tibialis_anterior"
+   ],
+   "assist": [
+    "extensor_digitorum_longus",
+    "extensor_hallucis_longus",
+    "fibularis_tertius"
+   ]
+  },
+  {
+   "joint": "ankle",
+   "movement": "plantarflexion",
+   "range": {
+    "from": 0,
+    "to": 50,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "soleus",
+    "gastrocnemius"
+   ],
+   "assist": [
+    "tibialis_posterior",
+    "flexor_hallucis_longus",
+    "flexor_digitorum_longus",
+    "fibularis_longus",
+    "fibularis_brevis",
+    "plantaris"
+   ]
+  },
+  {
+   "joint": "subtalar",
+   "movement": "inversion",
+   "range": {
+    "from": 0,
+    "to": 35,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "tibialis_posterior",
+    "tibialis_anterior"
+   ],
+   "assist": [
+    "flexor_hallucis_longus",
+    "flexor_digitorum_longus",
+    "extensor_hallucis_longus"
+   ]
+  },
+  {
+   "joint": "subtalar",
+   "movement": "eversion",
+   "range": {
+    "from": 0,
+    "to": 15,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "fibularis_longus",
+    "fibularis_brevis"
+   ],
+   "assist": [
+    "fibularis_tertius",
+    "extensor_digitorum_longus"
+   ]
+  },
+  {
+   "joint": "toes",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "flexor_hallucis_longus",
+    "flexor_digitorum_longus"
+   ],
+   "assist": [],
+   "note": "Big toe MTP joint."
+  },
+  {
+   "joint": "toes",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 70,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "extensor_hallucis_longus",
+    "extensor_digitorum_longus"
+   ],
+   "assist": [],
+   "note": "Big toe MTP joint."
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "elevation",
+   "range": {
+    "from": 0,
+    "to": 10,
+    "unit": "cm",
+    "approx": true
+   },
+   "prime": [
+    "trapezius.upper",
+    "levator_scapulae"
+   ],
+   "assist": [
+    "rhomboid_major",
+    "rhomboid_minor"
+   ]
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "depression",
+   "range": {
+    "from": 0,
+    "to": 3,
+    "unit": "cm",
+    "approx": true
+   },
+   "prime": [
+    "trapezius.lower",
+    "pectoralis_minor"
+   ],
+   "assist": [
+    "latissimus_dorsi",
+    "subclavius"
+   ]
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "protraction",
+   "range": {
+    "from": 0,
+    "to": 15,
+    "unit": "cm",
+    "approx": true
+   },
+   "prime": [
+    "serratus_anterior"
+   ],
+   "assist": [
+    "pectoralis_minor"
+   ]
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "retraction",
+   "range": {
+    "from": 0,
+    "to": 15,
+    "unit": "cm",
+    "approx": true
+   },
+   "prime": [
+    "trapezius.middle",
+    "rhomboid_major",
+    "rhomboid_minor"
+   ],
+   "assist": [
+    "trapezius.lower"
+   ]
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "upward rotation",
+   "range": {
+    "from": 0,
+    "to": 60,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "serratus_anterior",
+    "trapezius.upper",
+    "trapezius.lower"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "shoulder_girdle",
+   "movement": "downward rotation",
+   "range": {
+    "from": 60,
+    "to": 0,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "rhomboid_major",
+    "rhomboid_minor",
+    "levator_scapulae"
+   ],
+   "assist": [
+    "pectoralis_minor"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 180,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "deltoid.anterior",
+    "pectoralis_major.clavicular"
+   ],
+   "assist": [
+    "coracobrachialis",
+    "biceps_brachii"
+   ],
+   "note": "Range includes the shoulder girdle: about 2 degrees at the shoulder for every 1 of scapular upward rotation."
+  },
+  {
+   "joint": "shoulder",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 50,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "latissimus_dorsi",
+    "teres_major",
+    "deltoid.posterior"
+   ],
+   "assist": [
+    "triceps_brachii.long_head",
+    "pectoralis_major.sternocostal"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "abduction",
+   "range": {
+    "from": 0,
+    "to": 180,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "supraspinatus",
+    "deltoid.middle"
+   ],
+   "assist": [
+    "biceps_brachii.long_head"
+   ],
+   "note": "Supraspinatus starts the first ~15 degrees. Range includes the shoulder girdle."
+  },
+  {
+   "joint": "shoulder",
+   "movement": "adduction",
+   "range": {
+    "from": 0,
+    "to": 30,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "pectoralis_major",
+    "latissimus_dorsi",
+    "teres_major"
+   ],
+   "assist": [
+    "coracobrachialis",
+    "triceps_brachii.long_head",
+    "biceps_brachii.short_head"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "medial rotation",
+   "range": {
+    "from": 0,
+    "to": 70,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "subscapularis",
+    "pectoralis_major",
+    "latissimus_dorsi",
+    "teres_major"
+   ],
+   "assist": [
+    "deltoid.anterior"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "lateral rotation",
+   "range": {
+    "from": 0,
+    "to": 90,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "infraspinatus",
+    "teres_minor"
+   ],
+   "assist": [
+    "deltoid.posterior"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "horizontal adduction",
+   "range": {
+    "from": 0,
+    "to": 130,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "pectoralis_major"
+   ],
+   "assist": [
+    "deltoid.anterior"
+   ]
+  },
+  {
+   "joint": "shoulder",
+   "movement": "horizontal abduction",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "deltoid.posterior"
+   ],
+   "assist": [
+    "infraspinatus",
+    "teres_minor"
+   ]
+  },
+  {
+   "joint": "hip",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 120,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "iliacus",
+    "psoas_major",
+    "quadriceps_femoris.rectus_femoris"
+   ],
+   "assist": [
+    "tensor_fasciae_latae",
+    "sartorius",
+    "pectineus",
+    "adductor_longus",
+    "adductor_brevis",
+    "gluteus_medius.anterior",
+    "gluteus_minimus.anterior"
+   ]
+  },
+  {
+   "joint": "hip",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 20,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "gluteus_maximus",
+    "biceps_femoris.long_head",
+    "semitendinosus",
+    "semimembranosus"
+   ],
+   "assist": [
+    "adductor_magnus.hamstring",
+    "gluteus_medius.posterior"
+   ]
+  },
+  {
+   "joint": "hip",
+   "movement": "abduction",
+   "range": {
+    "from": 0,
+    "to": 40,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "gluteus_medius",
+    "gluteus_minimus"
+   ],
+   "assist": [
+    "tensor_fasciae_latae",
+    "gluteus_maximus",
+    "sartorius"
+   ],
+   "note": "Only the upper fibres of gluteus maximus."
+  },
+  {
+   "joint": "hip",
+   "movement": "adduction",
+   "range": {
+    "from": 0,
+    "to": 20,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "adductor_longus",
+    "adductor_brevis",
+    "adductor_magnus"
+   ],
+   "assist": [
+    "pectineus",
+    "gracilis",
+    "gluteus_maximus",
+    "quadratus_femoris",
+    "obturator_externus"
+   ],
+   "note": "Only the lower fibres of gluteus maximus."
+  },
+  {
+   "joint": "hip",
+   "movement": "medial rotation",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "gluteus_medius.anterior",
+    "gluteus_minimus.anterior",
+    "tensor_fasciae_latae"
+   ],
+   "assist": [
+    "adductor_magnus.hamstring",
+    "pectineus"
+   ]
+  },
+  {
+   "joint": "hip",
+   "movement": "lateral rotation",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "gluteus_maximus",
+    "piriformis",
+    "obturator_internus",
+    "gemellus_superior",
+    "gemellus_inferior",
+    "quadratus_femoris",
+    "obturator_externus"
+   ],
+   "assist": [
+    "sartorius",
+    "gluteus_medius.posterior",
+    "gluteus_minimus.posterior",
+    "adductor_longus"
+   ]
+  },
+  {
+   "joint": "spine",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 90,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "rectus_abdominis",
+    "external_oblique",
+    "internal_oblique"
+   ],
+   "assist": [
+    "psoas_major"
+   ],
+   "note": "Thoracic and lumbar, spread over the vertebrae."
+  },
+  {
+   "joint": "spine",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 30,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "erector_spinae",
+    "multifidus"
+   ],
+   "assist": [
+    "semispinalis",
+    "interspinales",
+    "quadratus_lumborum",
+    "levatores_costarum"
+   ]
+  },
+  {
+   "joint": "spine",
+   "movement": "lateral flexion",
+   "range": {
+    "from": 0,
+    "to": 30,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "quadratus_lumborum",
+    "external_oblique",
+    "internal_oblique",
+    "erector_spinae"
+   ],
+   "assist": [
+    "intertransversarii",
+    "psoas_major"
+   ],
+   "note": "Each side; muscles of that side."
+  },
+  {
+   "joint": "spine",
+   "movement": "rotation",
+   "range": {
+    "from": 0,
+    "to": 30,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "external_oblique",
+    "internal_oblique"
+   ],
+   "assist": [
+    "multifidus",
+    "levatores_costarum"
+   ],
+   "note": "Each side: external oblique of the opposite side, internal oblique of the same side."
+  },
+  {
+   "joint": "neck",
+   "movement": "flexion",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "longus_colli",
+    "longus_capitis",
+    "sternocleidomastoid"
+   ],
+   "assist": [
+    "scalenus_anterior"
+   ]
+  },
+  {
+   "joint": "neck",
+   "movement": "extension",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "splenius_capitis",
+    "splenius_cervicis",
+    "semispinalis",
+    "erector_spinae"
+   ],
+   "assist": [
+    "trapezius.upper",
+    "levator_scapulae"
+   ]
+  },
+  {
+   "joint": "neck",
+   "movement": "lateral flexion",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "scalenus_anterior",
+    "scalenus_medius",
+    "scalenus_posterior",
+    "sternocleidomastoid"
+   ],
+   "assist": [
+    "splenius_capitis",
+    "splenius_cervicis",
+    "levator_scapulae",
+    "trapezius.upper"
+   ],
+   "note": "Each side."
+  },
+  {
+   "joint": "neck",
+   "movement": "rotation",
+   "range": {
+    "from": 0,
+    "to": 80,
+    "unit": "deg",
+    "approx": false
+   },
+   "prime": [
+    "sternocleidomastoid",
+    "splenius_capitis",
+    "splenius_cervicis"
+   ],
+   "assist": [
+    "obliquus_capitis_inferior",
+    "multifidus"
+   ],
+   "note": "Each side: sternocleidomastoid of the opposite side, splenius of the same side."
+  },
+  {
+   "joint": "head",
+   "movement": "nodding flexion",
+   "range": {
+    "from": 0,
+    "to": 20,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "rectus_capitis_anterior",
+    "longus_capitis"
+   ],
+   "assist": [],
+   "note": "Atlanto-occipital joint."
+  },
+  {
+   "joint": "head",
+   "movement": "nodding extension",
+   "range": {
+    "from": 0,
+    "to": 25,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "rectus_capitis_posterior_major",
+    "rectus_capitis_posterior_minor",
+    "obliquus_capitis_superior"
+   ],
+   "assist": [
+    "splenius_capitis",
+    "sternocleidomastoid"
+   ],
+   "note": "Atlanto-occipital joint."
+  },
+  {
+   "joint": "head",
+   "movement": "lateral flexion",
+   "range": {
+    "from": 0,
+    "to": 5,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "rectus_capitis_lateralis",
+    "obliquus_capitis_superior"
+   ],
+   "assist": []
+  },
+  {
+   "joint": "head",
+   "movement": "rotation",
+   "range": {
+    "from": 0,
+    "to": 40,
+    "unit": "deg",
+    "approx": true
+   },
+   "prime": [
+    "obliquus_capitis_inferior",
+    "rectus_capitis_posterior_major"
+   ],
+   "assist": [],
+   "note": "Atlanto-axial joint, each side."
+  },
+  {
+   "joint": "jaw",
+   "movement": "opening",
+   "range": {
+    "from": 0,
+    "to": 45,
+    "unit": "mm",
+    "approx": true
+   },
+   "prime": [
+    "digastric"
+   ],
+   "assist": [
+    "mylohyoid",
+    "geniohyoid",
+    "platysma"
+   ],
+   "note": "The jaw cannot close yet: masseter, temporalis and the pterygoids are not in the app."
+  }
+ ]
+}

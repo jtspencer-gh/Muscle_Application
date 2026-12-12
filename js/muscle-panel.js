@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // The muscle panel: show/hide checkboxes grouped by region, and controls to fire the
 // selected muscle (side, action, Activate, a slider to scrub the motion, speed).
 
-export function createMusclePanel({ lib, player, flyTo }) {
+export function createMusclePanel({ lib, player, flyTo, bodyCentre }) {
   const el = {
     list: document.getElementById('muscle-list'),
     controls: document.getElementById('muscle-controls'),
@@ -16,49 +16,99 @@ export function createMusclePanel({ lib, player, flyTo }) {
     reset: document.getElementById('mc-reset'),
     focus: document.getElementById('mc-focus'),
     readout: document.getElementById('mc-readout'),
+    note: document.getElementById('mc-note'),
+    legend: document.querySelector('#muscle-controls .legend'),
   };
 
   let current = null;
   let which = 'right';
   let action = null;
 
-  // ---- list, grouped by region then by group
-  const regions = new Map();
-  for (const m of lib.muscles) {
-    if (!regions.has(m.region)) regions.set(m.region, new Map());
-    const groups = regions.get(m.region);
-    if (!groups.has(m.group)) groups.set(m.group, []);
-    groups.get(m.group).push(m);
-  }
+  // ---- list, grouped by region then by group. Muscles can be added later (the static
+  // regions load in the background), so regions and groups are made as they are needed.
+  // Each region has a checkbox that shows or hides all of its muscles; each muscle keeps its own.
+  const all = [];
+  const regions = new Map();   // region -> { details, groups: Map(group -> last row element), muscles: [], cb }
   const rows = new Map();
-  for (const [region, groups] of regions) {
+  const ORDER = ['Neck', 'Trunk', 'Upper limb', 'Lower limb'];
+
+  function regionFor(name) {
+    if (regions.has(name)) return regions.get(name);
     const details = document.createElement('details');
     details.open = true;
-    details.innerHTML = `<summary>${region}</summary>`;
-    for (const [group, muscles] of groups) {
-      const h = document.createElement('div');
-      h.className = 'muscle-group';
-      h.textContent = group;
-      details.appendChild(h);
-      for (const m of muscles) {
-        const row = document.createElement('div');
-        row.className = 'muscle-row';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = true;
-        cb.id = `show-${m.id}`;
-        cb.title = `Show or hide the ${m.label.toLowerCase()}`;
-        cb.addEventListener('change', () => setShown(m, cb.checked));
-        const name = document.createElement('button');
-        name.className = 'muscle-name';
-        name.textContent = m.label;
-        name.addEventListener('click', () => select(m));
-        row.append(cb, name);
-        details.appendChild(row);
-        rows.set(m, { row, cb });
+    const summary = document.createElement('summary');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.className = 'region-toggle';
+    cb.title = `Show or hide every muscle of the ${name.toLowerCase()}`;
+    // A box inside <summary> would also fold the region open or shut, and the browser then
+    // undoes the tick: take the click over and set the box ourselves.
+    cb.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const on = cb.checked;   // the state the click asked for (the browser puts it back after this handler)
+      setTimeout(() => { for (const m of r.muscles) setShown(m, on); });
+    });
+    const title = document.createElement('span');
+    title.textContent = name;
+    summary.append(cb, title);
+    details.appendChild(summary);
+    const r = { details, groups: new Map(), muscles: [], cb };
+    regions.set(name, r);
+    // keep the regions in head-to-foot order whatever order they arrive in
+    const rank = (n) => (ORDER.includes(n) ? ORDER.indexOf(n) : ORDER.length);
+    const after = [...regions.entries()].filter(([n]) => n !== name && rank(n) > rank(name)).map(([, x]) => x.details);
+    const before = [...el.list.children].find((c) => after.includes(c));
+    el.list.insertBefore(details, before || null);
+    return r;
+  }
+
+  function syncRegion(r) {
+    const shown = r.muscles.filter((m) => rows.get(m).cb.checked).length;
+    r.cb.checked = shown > 0;
+    r.cb.indeterminate = shown > 0 && shown < r.muscles.length;
+  }
+
+  function addMuscles(list) {
+    for (const m of list) {
+      all.push(m);
+      const r = regionFor(m.region);
+      r.muscles.push(m);
+      let anchor = r.groups.get(m.group);
+      if (!anchor) {
+        const h = document.createElement('div');
+        h.className = 'muscle-group';
+        h.textContent = m.group;
+        r.details.appendChild(h);
+        anchor = h;
       }
+      const row = document.createElement('div');
+      row.className = 'muscle-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = true;
+      cb.id = `show-${m.id}`;
+      cb.title = `Show or hide the ${m.label.toLowerCase()}`;
+      cb.addEventListener('change', () => setShown(m, cb.checked));
+      const name = document.createElement('button');
+      name.className = 'muscle-name';
+      name.textContent = m.label;
+      if (m.gray) name.title = `${m.gray} in Gray's Anatomy`;
+      name.addEventListener('click', () => select(m));
+      row.append(cb, name);
+      if (m.kind === 'static') {
+        const tag = document.createElement('span');
+        tag.className = 'static-tag';
+        tag.textContent = 'shape';
+        tag.title = 'Shape only: its actions are added later';
+        row.appendChild(tag);
+      }
+      anchor.after(row);
+      r.groups.set(m.group, row);
+      rows.set(m, { row, cb, region: r });
     }
-    el.list.appendChild(details);
+    for (const r of regions.values()) syncRegion(r);
   }
 
   function setShown(m, shown) {
@@ -66,8 +116,12 @@ export function createMusclePanel({ lib, player, flyTo }) {
       side.group.visible = shown;
       side.attachments.forEach((a) => { a.visible = shown; });
     }
-    rows.get(m).cb.checked = shown;
+    const r = rows.get(m);
+    r.cb.checked = shown;
+    syncRegion(r.region);
   }
+
+  addMuscles(lib.muscles);
 
   // ---- side buttons
   el.sides.querySelectorAll('button').forEach((b) => {
@@ -119,6 +173,13 @@ export function createMusclePanel({ lib, player, flyTo }) {
       el.action.appendChild(o);
     }
     action = m.actions[0] || null;
+    const animated = m.actions.length > 0;
+    for (const x of [el.sides.closest('.field'), el.action.closest('.field'), el.scrub.closest('.field'), el.speed.closest('.field'), el.activate, el.reset, el.legend]) {
+      if (x) x.hidden = !animated;
+    }
+    if (!animated) el.sides.hidden = true;
+    el.note.hidden = animated;
+    el.note.textContent = animated ? '' : `Shape only for now: its actions are added later.${m.gray ? ` Gray's Anatomy calls it the ${m.gray.toLowerCase()}.` : ''}`;
     el.controls.hidden = false;
     if (action) player.prepare(m, action, which);
     el.scrub.value = 0;
@@ -128,6 +189,7 @@ export function createMusclePanel({ lib, player, flyTo }) {
   function focus() {
     if (!current) return;
     if (current.kind === 'sheet') return focusTrunk();
+    if (current.kind === 'static') return focusStatic();
     const sides = which === 'both' ? ['right', 'left'] : [which];
     const target = new THREE.Vector3();
     for (const s of sides) target.add(current.sides[s].rig.elbowPoint);
@@ -158,8 +220,28 @@ export function createMusclePanel({ lib, player, flyTo }) {
     flyTo(target, target.clone().addScaledVector(dir, Math.max(0.7, 1.9 * size)));
   }
 
+  // Static muscles: look at the muscle from the side of the body it lies on.
+  function focusStatic() {
+    const sides = which === 'both' || !current.sides[which] ? Object.keys(current.sides) : [which];
+    const box = new THREE.Box3();
+    for (const s of sides) for (const p of current.sides[s].parts) {
+      p.updateWorldMatrix(true, false);
+      box.union(p.geometry.boundingBox.clone().applyMatrix4(p.matrixWorld));
+    }
+    const target = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    // from the body's long axis out through the muscle; a muscle on the midline is seen from in front or behind
+    const c = bodyCentre || new THREE.Vector3();
+    const out = new THREE.Vector3(sides.length > 1 ? 0 : target.x - c.x, 0, target.z - c.z);
+    if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
+    out.normalize();
+    out.y = 0.15;
+    out.normalize();
+    flyTo(target, target.clone().addScaledVector(out, Math.max(0.35, 1.8 * size)));
+  }
+
   function selectByMesh(mesh) {
-    for (const m of lib.muscles) {
+    for (const m of all) {
       for (const [side, ms] of Object.entries(m.sides)) {
         if (ms.meshes.includes(mesh)) {
           if (current !== m) select(m);
@@ -174,6 +256,7 @@ export function createMusclePanel({ lib, player, flyTo }) {
   // live readout of the joint angles and the belly's shortening
   function refresh() {
     if (!current) return;
+    if (current.kind === 'static') { el.readout.textContent = ''; return; }
     const s = which === 'both' ? 'right' : which;
     const ms = current.sides[s];
     if (!ms) return;
@@ -215,5 +298,5 @@ export function createMusclePanel({ lib, player, flyTo }) {
   }
 
   if (lib.muscles.length) select(lib.muscles[0]);
-  return { select, selectByMesh, refresh, focus };
+  return { select, selectByMesh, refresh, focus, addMuscles };
 }

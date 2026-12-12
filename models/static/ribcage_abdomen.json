@@ -1,0 +1,598 @@
+{
+ "region": "ribcage_abdomen",
+ "label": "Ribcage and abdomen",
+ "units": "metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb). Right side only unless midline: mirror x for the left.",
+ "source": "Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)",
+ "missing": [
+  {
+   "name": "Superficial and deep transverse perineal muscles, bulbospongiosus (bulbocavernosus), ischiocavernosus and sphincter urethrae",
+   "note": "Z-Anatomy has no meshes for the muscles of the urogenital region."
+  },
+  {
+   "name": "Internal anal sphincter and corrugator cutis ani",
+   "note": "Left out by choice: they are smooth muscle, not skeletal."
+  }
+ ],
+ "muscles": [
+  {
+   "id": "external_intercostals",
+   "label": "External intercostals",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "Intercostales externi",
+   "source": [
+    "External intercostal muscles.{s}"
+   ],
+   "bone": "Sixth rib.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 0,
+    "count": 14496,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 57984,
+    "count": 28872,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 115728,
+    "count": 4832,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 615976,
+    "vertices": 4832,
+    "pieces": 11,
+    "gap_max_mm": 1.488,
+    "gap_p999_mm": 0.466,
+    "gap_rms_mm": 0.1034
+   }
+  },
+  {
+   "id": "internal_intercostals",
+   "label": "Internal intercostals",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "Intercostales interni",
+   "source": [
+    "Internal intercostal muscles.{s}",
+    "Innermost intercostal muscles.{s}"
+   ],
+   "bone": "Sixth rib.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 120560,
+    "count": 25200,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 221360,
+    "count": 51420,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 324200,
+    "count": 8400,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 877424,
+    "vertices": 8400,
+    "pieces": 10,
+    "gap_max_mm": 1.168,
+    "gap_p999_mm": 0.504,
+    "gap_rms_mm": 0.1028
+   }
+  },
+  {
+   "id": "transversus_thoracis",
+   "label": "Transversus thoracis",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "",
+   "source": [
+    "Transversus thoracis muscle.{s}"
+   ],
+   "bone": "Body of sternum",
+   "midline": false,
+   "positions": {
+    "offset": 332600,
+    "count": 1350,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 338000,
+    "count": 2748,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 343496,
+    "count": 450,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 58738,
+    "vertices": 450,
+    "pieces": 1,
+    "gap_max_mm": 1.248,
+    "gap_p999_mm": 0.592,
+    "gap_rms_mm": 0.1016
+   }
+  },
+  {
+   "id": "levatores_costarum",
+   "label": "Levatores costarum",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "",
+   "source": [
+    "Levatores breves costarum.{s}",
+    "Levatores longi costarum.{s}"
+   ],
+   "bone": "Vertebra T6",
+   "midline": false,
+   "positions": {
+    "offset": 343948,
+    "count": 2598,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 354340,
+    "count": 5208,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 364756,
+    "count": 866,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 74094,
+    "vertices": 866,
+    "pieces": 1,
+    "gap_max_mm": 0.951,
+    "gap_p999_mm": 0.576,
+    "gap_rms_mm": 0.1187
+   }
+  },
+  {
+   "id": "serratus_posterior_superior",
+   "label": "Serratus posterior superior",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "",
+   "source": [
+    "Serratus posterior superior muscle.{s}"
+   ],
+   "bone": "Vertebra T1",
+   "midline": false,
+   "positions": {
+    "offset": 365624,
+    "count": 1692,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 372392,
+    "count": 3372,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 379136,
+    "count": 564,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 96000,
+    "vertices": 564,
+    "pieces": 1,
+    "gap_max_mm": 1.222,
+    "gap_p999_mm": 0.511,
+    "gap_rms_mm": 0.1069
+   }
+  },
+  {
+   "id": "serratus_posterior_inferior",
+   "label": "Serratus posterior inferior",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "",
+   "source": [
+    "Serratus posterior inferior muscle.{s}"
+   ],
+   "bone": "Vertebra T12",
+   "midline": false,
+   "positions": {
+    "offset": 379700,
+    "count": 3309,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 392936,
+    "count": 6606,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 406148,
+    "count": 1103,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 141046,
+    "vertices": 1103,
+    "pieces": 1,
+    "gap_max_mm": 0.839,
+    "gap_p999_mm": 0.453,
+    "gap_rms_mm": 0.1021
+   }
+  },
+  {
+   "id": "diaphragm",
+   "label": "Diaphragm",
+   "region": "Trunk",
+   "group": "Thorax",
+   "gray": "",
+   "source": [
+    "Diaphragm"
+   ],
+   "bone": "Vertebra T12",
+   "midline": true,
+   "positions": {
+    "offset": 407252,
+    "count": 5559,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 429488,
+    "count": 11130,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 451748,
+    "count": 1853,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 949812,
+    "vertices": 1853,
+    "pieces": 1,
+    "gap_max_mm": 0.864,
+    "gap_p999_mm": 0.417,
+    "gap_rms_mm": 0.112
+   }
+  },
+  {
+   "id": "external_oblique",
+   "label": "External oblique",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 anterolateral",
+   "gray": "Obliquus externus",
+   "source": [
+    "External abdominal oblique muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 453604,
+    "count": 9969,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 493480,
+    "count": 19938,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 533356,
+    "count": 3323,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 850850,
+    "vertices": 3323,
+    "pieces": 1,
+    "gap_max_mm": 1.287,
+    "gap_p999_mm": 0.473,
+    "gap_rms_mm": 0.108
+   }
+  },
+  {
+   "id": "internal_oblique",
+   "label": "Internal oblique",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 anterolateral",
+   "gray": "Obliquus internus",
+   "source": [
+    "Internal abdominal oblique muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 536680,
+    "count": 7947,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 568468,
+    "count": 15894,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 600256,
+    "count": 2649,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 678332,
+    "vertices": 2649,
+    "pieces": 1,
+    "gap_max_mm": 1.32,
+    "gap_p999_mm": 0.46,
+    "gap_rms_mm": 0.1008
+   }
+  },
+  {
+   "id": "transversus_abdominis",
+   "label": "Transversus abdominis",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 anterolateral",
+   "gray": "Transversus",
+   "source": [
+    "Transversus abdominis muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 602908,
+    "count": 9501,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 640912,
+    "count": 18990,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 678892,
+    "count": 3167,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 810256,
+    "vertices": 3167,
+    "pieces": 1,
+    "gap_max_mm": 1.14,
+    "gap_p999_mm": 0.491,
+    "gap_rms_mm": 0.1118
+   }
+  },
+  {
+   "id": "rectus_abdominis",
+   "label": "Rectus abdominis",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 anterolateral",
+   "gray": "Rectus",
+   "source": [
+    "Rectus abdominis muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 682060,
+    "count": 3801,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 697264,
+    "count": 7590,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 712444,
+    "count": 1267,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 215990,
+    "vertices": 1267,
+    "pieces": 1,
+    "gap_max_mm": 0.832,
+    "gap_p999_mm": 0.503,
+    "gap_rms_mm": 0.1169
+   }
+  },
+  {
+   "id": "pyramidalis",
+   "label": "Pyramidalis",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 anterolateral",
+   "gray": "",
+   "source": [
+    "Pyramidalis muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 713712,
+    "count": 354,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 715128,
+    "count": 720,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 716568,
+    "count": 118,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 12378,
+    "vertices": 118,
+    "pieces": 1,
+    "gap_max_mm": 1.268,
+    "gap_p999_mm": 0.538,
+    "gap_rms_mm": 0.0992
+   }
+  },
+  {
+   "id": "quadratus_lumborum",
+   "label": "Quadratus lumborum",
+   "region": "Trunk",
+   "group": "Abdomen \u00b7 posterior",
+   "gray": "",
+   "source": [
+    "Quadratus lumborum muscle.{s}"
+   ],
+   "bone": "Vertebra L3",
+   "midline": false,
+   "positions": {
+    "offset": 716688,
+    "count": 1170,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 721368,
+    "count": 2328,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 726024,
+    "count": 390,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 66310,
+    "vertices": 390,
+    "pieces": 1,
+    "gap_max_mm": 1.024,
+    "gap_p999_mm": 0.554,
+    "gap_rms_mm": 0.1122
+   }
+  },
+  {
+   "id": "levator_ani",
+   "label": "Levator ani",
+   "region": "Trunk",
+   "group": "Pelvic floor and perineum",
+   "gray": "",
+   "source": [
+    "Pubococcygeus muscle.{s}",
+    "Pubo-analis muscle.{s}",
+    "Iliococcygeus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 726416,
+    "count": 1530,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 732536,
+    "count": 3060,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 738656,
+    "count": 510,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 65308,
+    "vertices": 510,
+    "pieces": 1,
+    "gap_max_mm": 0.953,
+    "gap_p999_mm": 0.483,
+    "gap_rms_mm": 0.097
+   }
+  },
+  {
+   "id": "coccygeus",
+   "label": "Coccygeus",
+   "region": "Trunk",
+   "group": "Pelvic floor and perineum",
+   "gray": "",
+   "source": [
+    "Coccygeus muscle.{s}"
+   ],
+   "bone": "Sacrum",
+   "midline": false,
+   "positions": {
+    "offset": 739168,
+    "count": 324,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 740464,
+    "count": 636,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 741736,
+    "count": 108,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.525,
+    "source_vertices": 10870,
+    "vertices": 108,
+    "pieces": 1,
+    "gap_max_mm": 0.77,
+    "gap_p999_mm": 0.453,
+    "gap_rms_mm": 0.1011
+   }
+  },
+  {
+   "id": "external_anal_sphincter",
+   "label": "External anal sphincter",
+   "region": "Trunk",
+   "group": "Pelvic floor and perineum",
+   "gray": "Sphincter ani externus",
+   "source": [
+    "External anal sphincter.{s}"
+   ],
+   "bone": "Coccyx",
+   "midline": false,
+   "positions": {
+    "offset": 741844,
+    "count": 207,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 742672,
+    "count": 402,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 743476,
+    "count": 69,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.45,
+    "source_vertices": 2036,
+    "vertices": 69,
+    "pieces": 1,
+    "gap_max_mm": 0.344,
+    "gap_p999_mm": 0.324,
+    "gap_rms_mm": 0.0879
+   }
+  }
+ ]
+}

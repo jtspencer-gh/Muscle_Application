@@ -39,6 +39,33 @@ Seventeen muscles so far, each on both sides:
 
 Each is drawn as one seamless muscle, and the parts that do an action light up separately (see the standard below).
 
+### Static muscles (shape only)
+
+Every other skeletal muscle of the neck, trunk and limbs is in as a **static shape**: its real form, tendons and position, with no actions yet. Actions are added one muscle at a time, after the project owner confirms each muscle's primary actions. The muscles of the head, the hand and fingers, and the foot and toes are left out, as are muscles that males and females don't share. Muscles are named in modern English; hover over a name in the panel for the name the project's PowerPoint uses (from Gray's Anatomy, 1918) when it differs.
+
+| Region (data file) | Muscles |
+|---|---|
+| Spine and neck, deep (`spine_neck`) | Splenius capitis, splenius cervicis, erector spinae (sacrospinalis), semispinalis, multifidus, rotatores, interspinales, intertransversarii; the four suboccipital muscles; longus colli, longus capitis, rectus capitis anterior and lateralis; scalenus anterior, medius and posterior |
+| Ribcage and abdomen (`ribcage_abdomen`) | External and internal intercostals, transversus thoracis, levatores costarum, serratus posterior superior and inferior, diaphragm; external and internal oblique, transversus abdominis, rectus abdominis, pyramidalis; quadratus lumborum; levator ani, coccygeus, external anal sphincter |
+| Sternocleidomastoid and the front of the neck (`neck_front`) | Platysma, sternocleidomastoid, digastric, stylohyoid, mylohyoid, geniohyoid, sternohyoid, sternothyroid, thyrohyoid, omohyoid |
+| Hip (`hip`) | Psoas major, iliacus; gluteus maximus, medius and minimus, tensor fasciae latae (with the iliotibial tract); piriformis, obturator internus, gemellus superior and inferior, quadratus femoris, obturator externus; pectineus, adductor longus, brevis and magnus, gracilis |
+| Knee (`knee`) | Sartorius, quadriceps femoris (rectus femoris and the three vasti as one muscle), biceps femoris, semitendinosus, semimembranosus, popliteus |
+| Ankle (`ankle`) | Tibialis anterior, extensor hallucis longus, extensor digitorum longus, fibularis tertius; fibularis longus and brevis; gastrocnemius (with the calcaneal tendon), soleus, plantaris; flexor hallucis longus, flexor digitorum longus, tibialis posterior |
+| Shoulder and arm (`arm`) | Coracobrachialis, brachialis |
+| Forearm (`forearm`) | Pronator teres, flexor carpi radialis, palmaris longus, flexor digitorum superficialis, flexor carpi ulnaris; flexor digitorum profundus, flexor pollicis longus, pronator quadratus; brachioradialis, extensor carpi radialis longus and brevis, anconeus, extensor digitorum, extensor digiti minimi, extensor carpi ulnaris; supinator, abductor pollicis longus, extensor pollicis brevis and longus, extensor indicis |
+
+**Not included, because Z-Anatomy has no mesh for them:** psoas minor, articularis genu (only its attachment), semispinalis capitis, the intertransversarii of the neck and thorax, and the muscles of the urogenital region (superficial and deep transverse perineal, bulbospongiosus, ischiocavernosus, sphincter urethrae). **Left out by choice:** the internal anal sphincter and corrugator cutis ani, which are smooth muscle. Psoas major, piriformis and obturator internus appear twice in the PowerPoint (trunk and lower limb) and are included once.
+
+How the static muscles are made and shown:
+
+- **One surface.** A muscle made of several Z-Anatomy objects (the four heads of the quadriceps, the nine parts of the erector spinae) is voxel remeshed as one union, so the parts fuse with no seam. Parts that are separate in the body stay separate pieces of the same muscle (the slips of the intercostals, the little interspinales).
+- **Tendons where Z-Anatomy puts them.** Z-Anatomy marks each face of a muscle as muscle or tendon. That becomes a tendon weight per vertex, coloured cream and fading into the red belly over a millimetre or two. A few objects are tendon throughout (the iliotibial tract, the calcaneal tendon, the digastric's intermediate tendon).
+- **As few points as accuracy allows.** Each surface is simplified by edge collapse to the lowest point count whose surface stays within 0.6 mm of the full surface (99.9 % of points, checked both ways; tighter for muscles under 7.5 cm, down to 0.45 mm) and 0.12 mm on average. The counts and gaps are stored with each muscle (`stats` in the region's JSON).
+- **Right side only in the data.** The viewer mirrors it for the left, as the source meshes are mirror images. The diaphragm is stored whole.
+- **Each rides on one bone,** so it moves with that bone when the animated muscles move the skeleton (the brachialis and the forearm muscles follow the arm during a biceps action). Where a muscle crosses a moving joint it looks stiff until it has its own animation.
+- **Loaded in the background,** one region file after another once the animated muscles are up, so the page is usable straight away. The eight region files add about 2 MB in all (151,000 points for both sides of all 102 muscles).
+- In the **Muscles** panel each static muscle has its own checkbox and a *shape* tag, and every region heading has a checkbox that shows or hides the whole region (it shows a dash when only some of its muscles are shown). Choosing a static muscle shows its name and the Focus button.
+
 Each muscle has only its primary actions, and **the primary actions of each new muscle are confirmed with the project owner before work on it begins.** A new muscle is mostly data: an entry in `tools/build_muscles.py` and its actions in `js/muscles.js`. Every muscle, including any added later, must meet the standard below.
 
 ### The standard every muscle meets
@@ -254,6 +281,8 @@ Muscles:
 - **The serratus anterior's lowest slips bunch up at the end of upward rotation,** where the inferior angle of the scapula swings far forward, and a few small specks of it can show through the scapula during protraction.
 - **The pectoralis minor's slips on the ribs look frayed.** That is the source mesh's shape.
 - **The deltoid is the slowest muscle to update,** about 15–20 ms per pose change in headless Chrome, mostly its bone contact. The pectoralis major takes about 13 ms and the serratus anterior about 8 ms.
+- **Static muscles don't deform.** Each rides rigidly on one bone, so one that crosses a joint that moves (the brachialis and forearm muscles during the biceps' elbow flexion) keeps its rest shape and can cut through bone or another muscle until it is animated. Static muscles don't touch or push on the animated ones either.
+- **Static muscles keep a few Z-Anatomy quirks:** the erector spinae and the rotatores have almost no tendon marked in the source, so they show as all belly, and the external anal sphincter is two mirrored halves.
 - **Tested in headless Chrome only,** from screenshots of each action at several points in the motion.
 
 Skeleton:
@@ -296,6 +325,15 @@ python tools/build_muscles.py -- Z-Anatomy/Startup.blend models/muscles
 ```
 
 This writes `models/muscles.json` (centrelines, tendon and belly zones, fibre strands, fitted joint axes, shoulder girdle joints, contact shapes, attachment footprints) and `models/muscles.bin` (vertex positions, triangles and fibre maps, about 6 MB). Arm muscles are listed in `MUSCLES` and flat trunk muscles in `SHEETS`. It reads `models/joint_pivots.json` for the shoulder centre and the girdle joints.
+
+### Static muscles
+
+```sh
+pip install bpy==5.3.1 scipy
+python tools/build_static_muscles.py -- Z-Anatomy/Startup.blend models/static all          # or e.g. hip,knee
+```
+
+The muscles of each region, the Z-Anatomy objects they are made from and the bone each rides on are listed in `tools/static_muscle_specs.py`. Each region writes `models/static/<region>.json` and `.bin`; `models/static/regions.json` lists the regions the viewer loads, in order. A region takes a few minutes; separate regions can be built in parallel.
 
 ### Skeleton
 

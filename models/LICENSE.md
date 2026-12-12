@@ -1,6 +1,6 @@
 # Licence for the files in `models/`
 
-`skeleton.glb`, `joint_pivots.json`, `muscles.json` and `muscles.bin` are licensed under the
+`skeleton.glb`, `joint_pivots.json`, `muscles.json`, `muscles.bin` and the files in `static/` are licensed under the
 **Creative Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0)**:
 https://creativecommons.org/licenses/by-sa/4.0/
 
@@ -53,6 +53,16 @@ The muscle files were made by `tools/build_muscles.py`:
 - Centrelines, tendon and belly zones, fibre maps, joint axes (elbow flexion, forearm rotation),
   and the contact shapes for the rib cage and scapula were computed from the geometry. They are
   estimates, not part of the source data.
+
+The static muscle files in `static/` were made by `tools/build_static_muscles.py`:
+
+- 102 muscles of the neck, trunk and limbs were baked into world space from the right side's
+  objects (the left side is mirrored from them when shown). The objects that make up each muscle
+  were merged into one surface (voxel remesh and light smoothing in Blender) and simplified (edge
+  collapse) to within 0.6 mm of that surface.
+- A tendon weight per vertex was computed from the source faces' "Tendon" material, and set to
+  tendon throughout for the iliotibial tract, the calcaneal tendon, the digastric's intermediate
+  tendon and the tendon of extensor digitorum longus.
 
 ## Share-alike
 

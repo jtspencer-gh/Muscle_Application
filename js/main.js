@@ -3,9 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { loadMuscles, ActionPlayer } from './muscles.js?v=13';
-import { createMusclePanel } from './muscle-panel.js?v=13';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=13';
+import { createMusclePanel } from './muscle-panel.js?v=14';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=14';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -68,8 +67,6 @@ let selected = null;
 let hovered = null;
 let homeView = null;
 const pivotMarkers = [];
-let muscleLib = null;
-let player = null;
 let panel = null;
 
 // ---------- load model ----------
@@ -110,22 +107,9 @@ loader.load(
     for (const [id, obj] of bones) restWorld.set(id, obj.matrixWorld.clone());
     const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
 
-    loadMuscles({ url: './models/muscles', scene: gltf.scene, bones, skeletonRoot })
-      .then((lib) => {
-        muscleLib = lib;
-        player = new ActionPlayer(lib);
-        if (guidesBox.checked) lib.setGuides(true);
-        for (const m of lib.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
-        panel = createMusclePanel({ lib, player, flyTo, bodyCentre, onSelect: () => {} });
-        window.skeleton.muscles = lib;
-        window.skeleton.player = player;
-        statusEl.hidden = true;
-        loadStaticMuscles(restWorld);
-      })
-      .catch((error) => {
-        console.error(error);
-        statusEl.textContent = 'Could not load the muscles. See the browser console for details.';
-      });
+    // The muscles: shape only for now, one data file per region, loaded one after another.
+    panel = createMusclePanel({ flyTo, bodyCentre });
+    loadStaticMuscles(restWorld);
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
@@ -150,6 +134,7 @@ async function loadStaticMuscles(restWorld) {
   const statusLine = document.createElement('p');
   statusLine.id = 'static-status';
   document.getElementById('muscle-list').after(statusLine);
+  statusEl.hidden = true;
   let ids = [];
   try {
     ids = (await fetch('./models/static/regions.json', { cache: 'no-cache' }).then((r) => r.json())).regions;
@@ -158,7 +143,7 @@ async function loadStaticMuscles(restWorld) {
   }
   const material = staticMaterial();
   for (const id of ids) {
-    statusLine.textContent = `Loading more muscles… (${staticRegions.length + 1} of ${ids.length})`;
+    statusLine.textContent = `Loading muscles… (${staticRegions.length + 1} of ${ids.length})`;
     try {
       const region = await loadStaticRegion({ url: `./models/static/${id}`, bones, restWorld, fallback: skeletonRoot, material });
       staticRegions.push(region);
@@ -268,8 +253,6 @@ document.getElementById('show-pivots').addEventListener('change', (e) => {
   pivotMarkers.forEach((m) => { m.visible = e.target.checked; });
 });
 
-const guidesBox = document.getElementById('show-guides');
-guidesBox.addEventListener('change', () => { if (muscleLib) muscleLib.setGuides(guidesBox.checked); });
 
 // frame rate, averaged over half a second
 const fpsEl = document.getElementById('fps');
@@ -382,20 +365,7 @@ window.addEventListener('resize', () => {
   if (skeletonRoot) frameHome();
 });
 
-let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(100, now - last);
-  last = now;
-  if (player) {
-    player.step(dt);
-    for (const m of muscleLib.muscles) {
-      for (const [side, ms] of Object.entries(m.sides)) {
-        if (ms.group.visible) ms.sync();
-        ms.setActivation(player.glow(side, m), player.state[side]?.action);
-      }
-    }
-    panel.refresh();
-  }
   stepTween(now);
   controls.update();
   updateHover();

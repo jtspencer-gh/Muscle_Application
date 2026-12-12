@@ -1,0 +1,337 @@
+{
+ "region": "shoulder_girdle",
+ "label": "Shoulder girdle",
+ "units": "metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb). Right side only unless midline: mirror x for the left.",
+ "source": "Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)",
+ "missing": [],
+ "muscles": [
+  {
+   "id": "trapezius",
+   "label": "Trapezius",
+   "region": "Trunk",
+   "group": "Shoulder girdle, head and vertebral column",
+   "gray": "",
+   "source": [
+    "Descending part of trapezius muscle.{s}",
+    "Transverse part of trapezius muscle.{s}",
+    "Ascending part of trapezius muscle.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 0,
+    "count": 5598,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 22392,
+    "count": 11184,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 44760,
+    "count": 1866,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 477242,
+    "vertices": 1866,
+    "pieces": 1,
+    "gap_max_mm": 1.165,
+    "gap_p999_mm": 0.534,
+    "gap_rms_mm": 0.1131
+   }
+  },
+  {
+   "id": "latissimus_dorsi",
+   "label": "Latissimus dorsi",
+   "region": "Trunk",
+   "group": "Shoulder",
+   "gray": "",
+   "source": [
+    "Latissimus dorsi muscle.{s}"
+   ],
+   "bone": "Humerus.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 46628,
+    "count": 7989,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 78584,
+    "count": 15978,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 110540,
+    "count": 2663,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 681786,
+    "vertices": 2663,
+    "pieces": 1,
+    "gap_max_mm": 0.92,
+    "gap_p999_mm": 0.534,
+    "gap_rms_mm": 0.1121
+   }
+  },
+  {
+   "id": "levator_scapulae",
+   "label": "Levator scapulae",
+   "region": "Trunk",
+   "group": "Shoulder girdle and vertebral column",
+   "gray": "",
+   "source": [
+    "Levator scapulae.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 113204,
+    "count": 825,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 116504,
+    "count": 1638,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 119780,
+    "count": 275,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 34964,
+    "vertices": 275,
+    "pieces": 1,
+    "gap_max_mm": 1.019,
+    "gap_p999_mm": 0.544,
+    "gap_rms_mm": 0.1134
+   }
+  },
+  {
+   "id": "rhomboid_minor",
+   "label": "Rhomboid minor",
+   "region": "Trunk",
+   "group": "Shoulder girdle",
+   "gray": "Rhomboideus minor",
+   "source": [
+    "Rhomboid minor muscle.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 120056,
+    "count": 378,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 121568,
+    "count": 744,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 123056,
+    "count": 126,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 15928,
+    "vertices": 126,
+    "pieces": 1,
+    "gap_max_mm": 0.783,
+    "gap_p999_mm": 0.458,
+    "gap_rms_mm": 0.1068
+   }
+  },
+  {
+   "id": "rhomboid_major",
+   "label": "Rhomboid major",
+   "region": "Trunk",
+   "group": "Shoulder girdle",
+   "gray": "Rhomboideus major",
+   "source": [
+    "Rhomboid major muscle.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 123184,
+    "count": 1212,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 128032,
+    "count": 2412,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 132856,
+    "count": 404,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 51480,
+    "vertices": 404,
+    "pieces": 1,
+    "gap_max_mm": 0.65,
+    "gap_p999_mm": 0.442,
+    "gap_rms_mm": 0.1012
+   }
+  },
+  {
+   "id": "pectoralis_major",
+   "label": "Pectoralis major",
+   "region": "Trunk",
+   "group": "Shoulder",
+   "gray": "",
+   "source": [
+    "Clavicular head of pectoralis major muscle.{s}",
+    "Sternocostal head of pectoralis major muscle.{s}",
+    "(Abdominal part of pectoralis major muscle).{s}"
+   ],
+   "bone": "Humerus.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 133260,
+    "count": 3813,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 148512,
+    "count": 7614,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 163740,
+    "count": 1271,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 324940,
+    "vertices": 1271,
+    "pieces": 1,
+    "gap_max_mm": 1.448,
+    "gap_p999_mm": 0.554,
+    "gap_rms_mm": 0.1064
+   }
+  },
+  {
+   "id": "pectoralis_minor",
+   "label": "Pectoralis minor",
+   "region": "Trunk",
+   "group": "Shoulder girdle",
+   "gray": "",
+   "source": [
+    "Pectoralis minor muscle.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 165012,
+    "count": 1185,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 169752,
+    "count": 2358,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 174468,
+    "count": 395,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 50328,
+    "vertices": 395,
+    "pieces": 1,
+    "gap_max_mm": 1.305,
+    "gap_p999_mm": 0.554,
+    "gap_rms_mm": 0.1144
+   }
+  },
+  {
+   "id": "subclavius",
+   "label": "Subclavius",
+   "region": "Trunk",
+   "group": "Shoulder girdle",
+   "gray": "",
+   "source": [
+    "Subclavius muscle.{s}"
+   ],
+   "bone": "Clavicle.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 174864,
+    "count": 270,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 175944,
+    "count": 528,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 177000,
+    "count": 90,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 9032,
+    "vertices": 90,
+    "pieces": 1,
+    "gap_max_mm": 0.969,
+    "gap_p999_mm": 0.495,
+    "gap_rms_mm": 0.119
+   }
+  },
+  {
+   "id": "serratus_anterior",
+   "label": "Serratus anterior",
+   "region": "Trunk",
+   "group": "Shoulder girdle",
+   "gray": "",
+   "source": [
+    "Serratus anterior muscle.{s}"
+   ],
+   "bone": "Scapula.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 177092,
+    "count": 7305,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 206312,
+    "count": 14598,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 235508,
+    "count": 2435,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 415354,
+    "vertices": 2435,
+    "pieces": 1,
+    "gap_max_mm": 1.153,
+    "gap_p999_mm": 0.523,
+    "gap_rms_mm": 0.1157
+   }
+  }
+ ]
+}

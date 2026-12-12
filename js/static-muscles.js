@@ -70,7 +70,7 @@ export async function loadStaticRegion({ url, bones, restWorld, fallback, materi
       group.name = `${label} (static)`;
       group.add(mesh);
       bone.add(group);
-      sides[side] = { group, meshes: [mesh], parts: [mesh], attachments: [] };
+      sides[side] = { group, meshes: [mesh], parts: [mesh] };
     }
     muscles.push({
       id: def.id, label: def.label, gray: def.gray, kind: 'static', region: def.region, group: def.group,

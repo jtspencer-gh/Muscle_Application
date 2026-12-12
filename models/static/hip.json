@@ -1,0 +1,628 @@
+{
+ "region": "hip",
+ "label": "Hip",
+ "units": "metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb). Right side only unless midline: mirror x for the left.",
+ "source": "Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)",
+ "missing": [
+  {
+   "name": "Psoas minor",
+   "note": "Z-Anatomy has no mesh for it (it is also absent in about half of people)."
+  }
+ ],
+ "muscles": [
+  {
+   "id": "psoas_major",
+   "label": "Psoas major",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 iliopsoas",
+   "gray": "",
+   "source": [
+    "Psoas major.{s}"
+   ],
+   "bone": "Vertebra L3",
+   "midline": false,
+   "positions": {
+    "offset": 0,
+    "count": 3348,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 13392,
+    "count": 6684,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 26760,
+    "count": 1116,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 142660,
+    "vertices": 1116,
+    "pieces": 1,
+    "gap_max_mm": 1.056,
+    "gap_p999_mm": 0.461,
+    "gap_rms_mm": 0.0944
+   }
+  },
+  {
+   "id": "iliacus",
+   "label": "Iliacus",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 iliopsoas",
+   "gray": "",
+   "source": [
+    "Iliacus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 27876,
+    "count": 2064,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 36132,
+    "count": 4116,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 44364,
+    "count": 688,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 117210,
+    "vertices": 688,
+    "pieces": 1,
+    "gap_max_mm": 0.876,
+    "gap_p999_mm": 0.414,
+    "gap_rms_mm": 0.0953
+   }
+  },
+  {
+   "id": "gluteus_maximus",
+   "label": "Gluteus maximus",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 gluteal",
+   "gray": "Glutaeus maximus",
+   "source": [
+    "Gluteus maximus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 45052,
+    "count": 2841,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 56416,
+    "count": 5670,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 67756,
+    "count": 947,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 242112,
+    "vertices": 947,
+    "pieces": 1,
+    "gap_max_mm": 1.2,
+    "gap_p999_mm": 0.482,
+    "gap_rms_mm": 0.0882
+   }
+  },
+  {
+   "id": "gluteus_medius",
+   "label": "Gluteus medius",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 gluteal",
+   "gray": "Glutaeus medius",
+   "source": [
+    "Gluteus medius muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 68704,
+    "count": 2298,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 77896,
+    "count": 4584,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 87064,
+    "count": 766,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 130402,
+    "vertices": 766,
+    "pieces": 1,
+    "gap_max_mm": 1.019,
+    "gap_p999_mm": 0.392,
+    "gap_rms_mm": 0.0863
+   }
+  },
+  {
+   "id": "gluteus_minimus",
+   "label": "Gluteus minimus",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 gluteal",
+   "gray": "Glutaeus minimus",
+   "source": [
+    "Gluteus minimus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 87832,
+    "count": 1266,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 92896,
+    "count": 2520,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 97936,
+    "count": 422,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 71828,
+    "vertices": 422,
+    "pieces": 1,
+    "gap_max_mm": 0.629,
+    "gap_p999_mm": 0.384,
+    "gap_rms_mm": 0.0934
+   }
+  },
+  {
+   "id": "tensor_fasciae_latae",
+   "label": "Tensor fasciae latae",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 gluteal",
+   "gray": "",
+   "source": [
+    "Tensor fasciae latae.{s}",
+    "Iliotibial tract.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 98360,
+    "count": 5559,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 120596,
+    "count": 11106,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 142808,
+    "count": 1853,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 473878,
+    "vertices": 1853,
+    "pieces": 1,
+    "gap_max_mm": 0.957,
+    "gap_p999_mm": 0.341,
+    "gap_rms_mm": 0.0776
+   }
+  },
+  {
+   "id": "piriformis",
+   "label": "Piriformis",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Piriformis muscle.{s}"
+   ],
+   "bone": "Sacrum",
+   "midline": false,
+   "positions": {
+    "offset": 144664,
+    "count": 867,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 148132,
+    "count": 1722,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 151576,
+    "count": 289,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 36830,
+    "vertices": 289,
+    "pieces": 1,
+    "gap_max_mm": 0.622,
+    "gap_p999_mm": 0.412,
+    "gap_rms_mm": 0.0878
+   }
+  },
+  {
+   "id": "obturator_internus",
+   "label": "Obturator internus",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Obturator internus.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 151868,
+    "count": 981,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 155792,
+    "count": 1950,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 159692,
+    "count": 327,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 41620,
+    "vertices": 327,
+    "pieces": 1,
+    "gap_max_mm": 0.696,
+    "gap_p999_mm": 0.414,
+    "gap_rms_mm": 0.1112
+   }
+  },
+  {
+   "id": "gemellus_superior",
+   "label": "Gemellus superior",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Superior gemellus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 160020,
+    "count": 267,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 161088,
+    "count": 522,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 162132,
+    "count": 89,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 11240,
+    "vertices": 89,
+    "pieces": 1,
+    "gap_max_mm": 0.626,
+    "gap_p999_mm": 0.495,
+    "gap_rms_mm": 0.1089
+   }
+  },
+  {
+   "id": "gemellus_inferior",
+   "label": "Gemellus inferior",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Inferior gemellus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 162224,
+    "count": 330,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 163544,
+    "count": 648,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 164840,
+    "count": 110,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 11138,
+    "vertices": 110,
+    "pieces": 1,
+    "gap_max_mm": 0.467,
+    "gap_p999_mm": 0.401,
+    "gap_rms_mm": 0.1055
+   }
+  },
+  {
+   "id": "quadratus_femoris",
+   "label": "Quadratus femoris",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Quadratus femoris muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 164952,
+    "count": 585,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 167292,
+    "count": 1158,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 169608,
+    "count": 195,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 19814,
+    "vertices": 195,
+    "pieces": 2,
+    "gap_max_mm": 0.513,
+    "gap_p999_mm": 0.37,
+    "gap_rms_mm": 0.0946
+   }
+  },
+  {
+   "id": "obturator_externus",
+   "label": "Obturator externus",
+   "region": "Lower limb",
+   "group": "Hip \u00b7 deep lateral rotators",
+   "gray": "",
+   "source": [
+    "Obturator externus.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 169804,
+    "count": 708,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 172636,
+    "count": 1404,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 175444,
+    "count": 236,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 30016,
+    "vertices": 236,
+    "pieces": 1,
+    "gap_max_mm": 0.749,
+    "gap_p999_mm": 0.499,
+    "gap_rms_mm": 0.0991
+   }
+  },
+  {
+   "id": "pectineus",
+   "label": "Pectineus",
+   "region": "Lower limb",
+   "group": "Thigh \u00b7 medial (adductors)",
+   "gray": "",
+   "source": [
+    "Pectineus muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 175680,
+    "count": 933,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 179412,
+    "count": 1854,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 183120,
+    "count": 311,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 52830,
+    "vertices": 311,
+    "pieces": 1,
+    "gap_max_mm": 0.676,
+    "gap_p999_mm": 0.382,
+    "gap_rms_mm": 0.0869
+   }
+  },
+  {
+   "id": "adductor_longus",
+   "label": "Adductor longus",
+   "region": "Lower limb",
+   "group": "Thigh \u00b7 medial (adductors)",
+   "gray": "",
+   "source": [
+    "Adductor longus.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 183432,
+    "count": 1143,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 188004,
+    "count": 2274,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 192552,
+    "count": 381,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 97090,
+    "vertices": 381,
+    "pieces": 1,
+    "gap_max_mm": 0.864,
+    "gap_p999_mm": 0.516,
+    "gap_rms_mm": 0.1168
+   }
+  },
+  {
+   "id": "adductor_brevis",
+   "label": "Adductor brevis",
+   "region": "Lower limb",
+   "group": "Thigh \u00b7 medial (adductors)",
+   "gray": "",
+   "source": [
+    "Adductor brevis.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 192936,
+    "count": 963,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 196788,
+    "count": 1914,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 200616,
+    "count": 321,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 54450,
+    "vertices": 321,
+    "pieces": 1,
+    "gap_max_mm": 0.778,
+    "gap_p999_mm": 0.451,
+    "gap_rms_mm": 0.1019
+   }
+  },
+  {
+   "id": "adductor_magnus",
+   "label": "Adductor magnus",
+   "region": "Lower limb",
+   "group": "Thigh \u00b7 medial (adductors)",
+   "gray": "",
+   "source": [
+    "Adductor magnus.{s}",
+    "(Adductor minimus).{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 200940,
+    "count": 4128,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 217452,
+    "count": 8280,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 234012,
+    "count": 1376,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 235668,
+    "vertices": 1376,
+    "pieces": 1,
+    "gap_max_mm": 1.538,
+    "gap_p999_mm": 0.486,
+    "gap_rms_mm": 0.094
+   }
+  },
+  {
+   "id": "gracilis",
+   "label": "Gracilis",
+   "region": "Lower limb",
+   "group": "Thigh \u00b7 medial (adductors)",
+   "gray": "",
+   "source": [
+    "Gracilis muscle.{s}"
+   ],
+   "bone": "Hip bone.{s}",
+   "midline": false,
+   "positions": {
+    "offset": 235388,
+    "count": 2100,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 243788,
+    "count": 4200,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 252188,
+    "count": 700,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 119588,
+    "vertices": 700,
+    "pieces": 1,
+    "gap_max_mm": 1.137,
+    "gap_p999_mm": 0.432,
+    "gap_rms_mm": 0.0974
+   }
+  }
+ ]
+}

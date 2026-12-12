@@ -1,0 +1,371 @@
+{
+ "region": "neck_front",
+ "label": "Sternocleidomastoid and the front of the neck",
+ "units": "metres, +Y up, body faces +Z, left is +X (same frame as skeleton.glb). Right side only unless midline: mirror x for the left.",
+ "source": "Z-Anatomy Startup.blend (CC BY-SA 4.0), derived from BodyParts3D (CC BY-SA 2.1 JP)",
+ "missing": [],
+ "muscles": [
+  {
+   "id": "platysma",
+   "label": "Platysma",
+   "region": "Neck",
+   "group": "Neck \u00b7 superficial",
+   "gray": "",
+   "source": [
+    "Platysma.{s}"
+   ],
+   "bone": "Manubrium of sternum",
+   "midline": false,
+   "positions": {
+    "offset": 0,
+    "count": 2964,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 11856,
+    "count": 5916,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 23688,
+    "count": 988,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 168446,
+    "vertices": 988,
+    "pieces": 1,
+    "gap_max_mm": 0.876,
+    "gap_p999_mm": 0.406,
+    "gap_rms_mm": 0.0945
+   }
+  },
+  {
+   "id": "sternocleidomastoid",
+   "label": "Sternocleidomastoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 lateral",
+   "gray": "Sternocleidomastoideus",
+   "source": [
+    "Sternocleidomastoid muscle.{s}"
+   ],
+   "bone": "Manubrium of sternum",
+   "midline": false,
+   "positions": {
+    "offset": 24676,
+    "count": 1293,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 29848,
+    "count": 2574,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 34996,
+    "count": 431,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 55002,
+    "vertices": 431,
+    "pieces": 1,
+    "gap_max_mm": 0.844,
+    "gap_p999_mm": 0.433,
+    "gap_rms_mm": 0.0963
+   }
+  },
+  {
+   "id": "digastric",
+   "label": "Digastric",
+   "region": "Neck",
+   "group": "Neck \u00b7 suprahyoid",
+   "gray": "Digastricus",
+   "source": [
+    "Anterior belly of digastric muscle.{s}",
+    "Intermediate tendon of digastric muscle.{s}",
+    "Posterior belly of digastric muscle.{s}"
+   ],
+   "bone": "Hyoid bone",
+   "midline": false,
+   "positions": {
+    "offset": 35428,
+    "count": 441,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 37192,
+    "count": 870,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 38932,
+    "count": 147,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 10628,
+    "vertices": 147,
+    "pieces": 1,
+    "gap_max_mm": 1.493,
+    "gap_p999_mm": 0.584,
+    "gap_rms_mm": 0.1128
+   }
+  },
+  {
+   "id": "stylohyoid",
+   "label": "Stylohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 suprahyoid",
+   "gray": "Stylohyoideus",
+   "source": [
+    "Stylohyoid muscle.{s}"
+   ],
+   "bone": "Hyoid bone",
+   "midline": false,
+   "positions": {
+    "offset": 39080,
+    "count": 312,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 40328,
+    "count": 612,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 41552,
+    "count": 104,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 4364,
+    "vertices": 104,
+    "pieces": 1,
+    "gap_max_mm": 0.588,
+    "gap_p999_mm": 0.398,
+    "gap_rms_mm": 0.1121
+   }
+  },
+  {
+   "id": "mylohyoid",
+   "label": "Mylohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 suprahyoid",
+   "gray": "Mylohyoideus",
+   "source": [
+    "Mylohyoid muscle.{s}"
+   ],
+   "bone": "Mandible",
+   "midline": false,
+   "positions": {
+    "offset": 41656,
+    "count": 378,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 43168,
+    "count": 744,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 44656,
+    "count": 126,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.45,
+    "source_vertices": 7064,
+    "vertices": 126,
+    "pieces": 1,
+    "gap_max_mm": 0.529,
+    "gap_p999_mm": 0.394,
+    "gap_rms_mm": 0.0831
+   }
+  },
+  {
+   "id": "geniohyoid",
+   "label": "Geniohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 suprahyoid",
+   "gray": "Geniohyoideus",
+   "source": [
+    "Geniohyoid muscle.{s}"
+   ],
+   "bone": "Mandible",
+   "midline": false,
+   "positions": {
+    "offset": 44784,
+    "count": 231,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 45708,
+    "count": 450,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 46608,
+    "count": 77,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.45,
+    "source_vertices": 3222,
+    "vertices": 77,
+    "pieces": 1,
+    "gap_max_mm": 0.382,
+    "gap_p999_mm": 0.329,
+    "gap_rms_mm": 0.0833
+   }
+  },
+  {
+   "id": "sternohyoid",
+   "label": "Sternohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 infrahyoid",
+   "gray": "Sternohyoideus",
+   "source": [
+    "Sternohyoid muscle.{s}"
+   ],
+   "bone": "Hyoid bone",
+   "midline": false,
+   "positions": {
+    "offset": 46688,
+    "count": 372,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 48176,
+    "count": 732,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 49640,
+    "count": 124,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 15652,
+    "vertices": 124,
+    "pieces": 1,
+    "gap_max_mm": 0.719,
+    "gap_p999_mm": 0.494,
+    "gap_rms_mm": 0.1132
+   }
+  },
+  {
+   "id": "sternothyroid",
+   "label": "Sternothyroid",
+   "region": "Neck",
+   "group": "Neck \u00b7 infrahyoid",
+   "gray": "Sternothyreoideus",
+   "source": [
+    "Sternothyroid muscle.{s}"
+   ],
+   "bone": "Manubrium of sternum",
+   "midline": false,
+   "positions": {
+    "offset": 49764,
+    "count": 300,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 50964,
+    "count": 588,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 52140,
+    "count": 100,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 12554,
+    "vertices": 100,
+    "pieces": 1,
+    "gap_max_mm": 1.02,
+    "gap_p999_mm": 0.49,
+    "gap_rms_mm": 0.1114
+   }
+  },
+  {
+   "id": "thyrohyoid",
+   "label": "Thyrohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 infrahyoid",
+   "gray": "Thyreohyoideus",
+   "source": [
+    "Thyrohyoid muscle.{s}"
+   ],
+   "bone": "Hyoid bone",
+   "midline": false,
+   "positions": {
+    "offset": 52240,
+    "count": 249,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 53236,
+    "count": 486,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 54208,
+    "count": 83,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.45,
+    "source_vertices": 4650,
+    "vertices": 83,
+    "pieces": 1,
+    "gap_max_mm": 0.586,
+    "gap_p999_mm": 0.406,
+    "gap_rms_mm": 0.0697
+   }
+  },
+  {
+   "id": "omohyoid",
+   "label": "Omohyoid",
+   "region": "Neck",
+   "group": "Neck \u00b7 infrahyoid",
+   "gray": "Omohyoideus",
+   "source": [
+    "Omohyoid muscle.{s}"
+   ],
+   "bone": "Hyoid bone",
+   "midline": false,
+   "positions": {
+    "offset": 54292,
+    "count": 504,
+    "type": "f32"
+   },
+   "indices": {
+    "offset": 56308,
+    "count": 996,
+    "type": "u16"
+   },
+   "tendon": {
+    "offset": 58300,
+    "count": 168,
+    "type": "u8"
+   },
+   "stats": {
+    "tol_mm": 0.6,
+    "source_vertices": 17064,
+    "vertices": 168,
+    "pieces": 1,
+    "gap_max_mm": 0.585,
+    "gap_p999_mm": 0.446,
+    "gap_rms_mm": 0.1093
+   }
+  }
+ ]
+}

@@ -3,8 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { loadMuscles, ActionPlayer } from './muscles.js?v=12';
-import { createMusclePanel } from './muscle-panel.js?v=12';
+import { loadMuscles, ActionPlayer } from './muscles.js?v=13';
+import { createMusclePanel } from './muscle-panel.js?v=13';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=13';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -103,16 +104,23 @@ loader.load(
     setView('front', false);
     statusEl.textContent = 'Loading muscles…';
 
+    // every bone's world matrix in the rest pose, for hanging the static muscles on their bones
+    skeletonRoot.updateMatrixWorld(true);
+    const restWorld = new Map();
+    for (const [id, obj] of bones) restWorld.set(id, obj.matrixWorld.clone());
+    const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
+
     loadMuscles({ url: './models/muscles', scene: gltf.scene, bones, skeletonRoot })
       .then((lib) => {
         muscleLib = lib;
         player = new ActionPlayer(lib);
         if (guidesBox.checked) lib.setGuides(true);
         for (const m of lib.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
-        panel = createMusclePanel({ lib, player, flyTo, onSelect: () => {} });
+        panel = createMusclePanel({ lib, player, flyTo, bodyCentre, onSelect: () => {} });
         window.skeleton.muscles = lib;
         window.skeleton.player = player;
         statusEl.hidden = true;
+        loadStaticMuscles(restWorld);
       })
       .catch((error) => {
         console.error(error);
@@ -134,6 +142,35 @@ loader.load(
 
 const pivotGeometry = new THREE.SphereGeometry(0.004, 12, 8);
 const pivotMaterial = new THREE.MeshBasicMaterial({ color: 0xff4d6d, depthTest: false, transparent: true, opacity: 0.9 });
+
+// ---------- static muscles ----------
+// Shape-only muscles, one data file per region, loaded one after another in the background.
+const staticRegions = [];
+async function loadStaticMuscles(restWorld) {
+  const statusLine = document.createElement('p');
+  statusLine.id = 'static-status';
+  document.getElementById('muscle-list').after(statusLine);
+  let ids = [];
+  try {
+    ids = (await fetch('./models/static/regions.json', { cache: 'no-cache' }).then((r) => r.json())).regions;
+  } catch (error) {
+    console.error(error);
+  }
+  const material = staticMaterial();
+  for (const id of ids) {
+    statusLine.textContent = `Loading more muscles… (${staticRegions.length + 1} of ${ids.length})`;
+    try {
+      const region = await loadStaticRegion({ url: `./models/static/${id}`, bones, restWorld, fallback: skeletonRoot, material });
+      staticRegions.push(region);
+      for (const m of region.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
+      panel.addMuscles(region.muscles);
+    } catch (error) {
+      console.error(`Could not load the ${id} muscles`, error);
+    }
+  }
+  statusLine.remove();
+  window.skeleton.staticRegions = staticRegions;
+}
 
 // ---------- camera views ----------
 function frameHome() {

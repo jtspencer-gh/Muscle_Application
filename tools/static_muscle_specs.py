@@ -10,7 +10,7 @@ Each muscle:
   aponeurosis_medial_to  (object, margin): aponeurosis medial to that muscle's lateral edge plus the margin,
                    for sheets whose aponeurosis Z-Anatomy doesn't mark (the abdominal wall)
   tendon_objs      objects that are all tendon or aponeurosis whatever their material (the iliotibial tract)
-Optional build settings: remesh, voxel_m, tol_max_m, tol_rms_m, tendon_smooth_m.
+Optional build settings: remesh, fill_holes (cap open ends before remeshing), voxel_m, tol_max_m, tol_rms_m, tendon_smooth_m.
 
 `missing` lists the PowerPoint's muscles that Z-Anatomy has no mesh for. They are left out.
 """
@@ -218,7 +218,7 @@ REGIONS = {
                  objs=['Extensor hallucis longus.{s}'], bone='Fibula.{s}'),
             dict(id='extensor_digitorum_longus', label='Extensor digitorum longus', region='Lower limb', group='Leg · anterior',
                  objs=['Extensor digitorum longus.{s}', 'Tendon of extensor digitorum longus.{s}'],
-                 tendon_objs=['Tendon of extensor digitorum longus.{s}'], bone='Fibula.{s}'),
+                 tendon_objs=['Tendon of extensor digitorum longus.{s}'], fill_holes=True, bone='Fibula.{s}'),
             dict(id='fibularis_tertius', label='Fibularis tertius', gray='Peronaeus tertius', region='Lower limb', group='Leg · anterior',
                  objs=['Fibularis tertius muscle.{s}'], bone='Fibula.{s}'),
             dict(id='fibularis_longus', label='Fibularis longus', gray='Peronaeus longus', region='Lower limb', group='Leg · lateral',

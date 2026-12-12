@@ -63,6 +63,28 @@ def mesh(name):
     return np.c_[V[:, 0], V[:, 2], -V[:, 1]], F, T
 
 
+def capped(V, F, T):
+    """Close every hole with a fan of triangles about its centre, so the voxel remesh sees a solid.
+    Z-Anatomy leaves a few muscles as open tubes (the extensor digitorum longus' belly is open where
+    its four tendons begin, and each tendon is open at both ends); a voxel remesh of an open surface
+    breaks into fragments. Each cap takes the tendon flag of the faces around its edge."""
+    E = np.vstack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    owner = np.tile(np.arange(len(F)), 3)
+    half = {(int(a), int(b)): i for i, (a, b) in enumerate(E)}
+    nxt = {a: (b, i) for (a, b), i in half.items() if (b, a) not in half}
+    V, newF, newT = list(V), [], []
+    while nxt:
+        cur, loop = next(iter(nxt)), []
+        while cur in nxt:
+            b, i = nxt.pop(cur); loop.append((cur, b, i)); cur = b
+        c = len(V); V.append(np.mean([V[a] for a, _, _ in loop], axis=0))
+        for a, b, i in loop:
+            newF.append((b, a, c)); newT.append(T[owner[i]])
+    if not newF:
+        return np.asarray(V), F, T
+    return np.asarray(V), np.vstack([F, np.array(newF, dtype=np.int64)]), np.concatenate([T, np.array(newT, dtype=bool)])
+
+
 def bl_object(V, F, name):
     me = bpy.data.meshes.new(name); me.from_pydata(V.tolist(), [], F.tolist()); me.update()
     ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
@@ -250,6 +272,7 @@ def build(M):
     Vs, Fs, Ts, off = [], [], [], 0
     for n in names:
         V, F, T = mesh(n)
+        if M.get('fill_holes'): V, F, T = capped(V, F, T)
         if n in all_tendon: T[:] = True
         Vs.append(V); Fs.append(F + off); Ts.append(T); off += len(V)
     Vs, Fs, Ts = np.vstack(Vs), np.vstack(Fs), np.concatenate(Ts)

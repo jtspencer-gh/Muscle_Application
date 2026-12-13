@@ -116,7 +116,10 @@ button.secondary { background: transparent; }
   left: 12px;
   width: 290px;
   max-height: calc(100vh - 110px);
-  overflow-y: auto;
+  /* the muscle list scrolls on its own, so the controls below it are always in view */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 12px 14px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -140,6 +143,8 @@ button.secondary { background: transparent; }
 .muscle-name { background: transparent; border: none; padding: 3px 2px; text-align: left; flex: 1; }
 .muscle-name:hover { background: transparent; text-decoration: underline; }
 
+#muscle-panel > * { flex: none; }
+#muscle-list { flex: 1 1 auto; min-height: 80px; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
 #muscle-controls { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 #muscle-controls h3 { font-size: 14px; margin: 0 0 8px; }
 .field { display: flex; align-items: center; gap: 8px; margin: 8px 0; }

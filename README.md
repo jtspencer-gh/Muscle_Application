@@ -1,6 +1,6 @@
 # 3D Human Muscle Viewer
 
-A desktop web app for viewing an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The elbow, forearm and wrist move now: elbow flexion and extension, forearm pronation and supination, and wrist flexion, extension, radial and ulnar deviation, played from the master muscle action table. Every other muscle is a static shape for now.
+A desktop web app for viewing an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The elbow, forearm, wrist, fingers and thumb move now: elbow flexion and extension, forearm pronation and supination, wrist flexion, extension, radial and ulnar deviation, finger flexion and extension, and thumb flexion, extension and abduction, played from the master muscle action table. Every other muscle is a static shape for now.
 It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with no build step.
 
 **Live app:** https://jtspencer-gh.github.io/Muscle_Application/
@@ -12,8 +12,8 @@ The earlier version, with 17 animated muscles, their actions, fibre guides and t
 - The full skeleton, made from 230 real bone and cartilage meshes from the Z-Anatomy atlas, which is built on BodyParts3D.
 - The shoulder girdle, spine, ribcage and upper limbs keep the most detail (up to 5,000 triangles per bone). The other bones are simplified more (up to 1,500 triangles).
 - Each bone is its own named object with an English label, positioned in anatomical position.
-- Each bone's origin is a joint pivot, and the bones form a parent and child hierarchy, so they can be animated. The elbow, the forearm and the wrist move (see *Movements* below); the other joints don't move yet.
-- 119 muscles of the neck, trunk and limbs (see below). The 23 that cross the elbow, the forearm joints or the wrist change shape as those joints move, and the muscles of each movement light up as they work.
+- Each bone's origin is a joint pivot, and the bones form a parent and child hierarchy, so they can be animated. The elbow, the forearm, the wrist, the fingers and the thumb move (see *Movements* below); the other joints don't move yet.
+- 119 muscles of the neck, trunk and limbs (see below). The 23 that cross the elbow, the forearm joints or the wrist change shape as those joints move (and the 9 among them whose tendons reach the fingers and thumb, as those move), and the muscles of each movement light up as they work.
 - Controls:
   - Drag with the left mouse button to rotate.
   - Use the mouse wheel to zoom.
@@ -58,7 +58,7 @@ How the muscles are made and shown:
 
 ## Movements
 
-The elbow, the forearm and the wrist move, playing the eight movements the master muscle action table gives them. The animation reads `models/muscle_actions.json`: each movement's range, its prime movers and its assisting muscles.
+The elbow, the forearm, the wrist, the fingers and the thumb move, playing the 13 movements the master muscle action table gives them. The animation reads `models/muscle_actions.json`: each movement's range, its prime movers and its assisting muscles.
 
 | Movement | Range played | Working |
 |---|---|---|
@@ -70,11 +70,18 @@ The elbow, the forearm and the wrist move, playing the eight movements the maste
 | Wrist extension | 0° to 70° | Extensor carpi radialis longus and brevis, extensor carpi ulnaris; assisted by extensor digitorum, extensor digiti minimi, extensor indicis, extensor pollicis longus |
 | Wrist radial deviation | 0° to 20° | Flexor carpi radialis, extensor carpi radialis longus and brevis; assisted by abductor pollicis longus, extensor pollicis brevis |
 | Wrist ulnar deviation | 0° to 30° | Flexor carpi ulnaris, extensor carpi ulnaris |
+| Finger flexion | 0° to 90° at the knuckles (MCP), with the PIP joints through 100° and the DIP joints through 90° (approximate), all four fingers together, from straight fingers | Flexor digitorum profundus, flexor digitorum superficialis |
+| Finger extension | The same, back to straight fingers | Extensor digitorum, extensor indicis, extensor digiti minimi |
+| Thumb flexion | 0° to 80° at the IP joint (approximate), from a straight thumb | Flexor pollicis longus |
+| Thumb extension | 80° to 0° at the IP joint | Extensor pollicis longus and brevis; assisted by abductor pollicis longus |
+| Thumb abduction | 0° to 70° at the carpometacarpal joint (approximate): palmar abduction, the thumb moving forward out of the plane of the palm | Abductor pollicis longus |
 
 - **Joint axes are fitted, not guessed.** The elbow turns about an axis fitted to the humerus' articular surface (the capitulum and trochlea), and the forearm about the line from the centre of the radial head to the centre of the ulnar head, fitted to those surfaces (`models/joint_axes.json`; the fits are within 0.2 to 0.8 mm). The rig hangs the ulna on an elbow hinge and the radius, with the hand, on a forearm rotation node, so the hand follows the radius. The hand (the scaphoid and the lunate, and every bone below them) turns at the wrist as one piece about the head of the capitate, where the wrist's axes cross: flexion about the line across the bases of the second and fifth metacarpals, deviation about the line from the palm to the back of the hand, both at right angles to the forearm.
-- **The angles are true angles.** The source skeleton's elbows are bent about 12°. That is the rest pose; flexion starts from a straight elbow (0°), so it begins by straightening the arm the last 12°. The readout under the controls shows the elbow's flexion, how far the forearm is turned from mid-way, and the wrist's flexion or deviation when it isn't straight.
+- **The fingers and the thumb turn about fitted axes too** (`tools/fit_hand_axes.py`, the `hand` entry of `models/joint_axes.json`). Each finger's PIP and DIP joints and the thumb's IP joint are hinges about an axis fitted to the head of the nearer bone (a surface of revolution, within 0.2 to 0.3 mm). Each finger's MCP joint turns about the centre of a sphere fitted to the metacarpal's head (within 0.4 to 0.5 mm), parallel to the same finger's PIP axis, as the heads are too round to say which way the axis runs. The thumb's carpometacarpal joint is a saddle the coarse bone mesh can't resolve, so abduction turns it in the plane at right angles to the palm that holds the first metacarpal, about an axis across the base of that bone at the centre of curvature of its joint surface in that plane. A node on each axis carries the bones beyond it. Only the movements in the table are played: the MCP joints don't spread the fingers, and the thumb's MCP joint stays still.
+- **The angles are true angles.** The source skeleton's elbows are bent about 12°. That is the rest pose; flexion starts from a straight elbow (0°), so it begins by straightening the arm the last 12°. Likewise the source skeleton's fingers are a little bent (4° to 24° at each joint) and its thumb stands about 19° out of the plane of the palm: each joint's rest angle is measured between the long axes of its bones, and finger flexion, thumb flexion and thumb abduction start from 0°. The readout under the controls shows the elbow's flexion, how far the forearm is turned from mid-way, the wrist's flexion or deviation when it isn't straight, and the fingers' and thumb's angles when they have moved.
 - **Prime movers work at full effort and assisting muscles at about half.** Working muscles turn a brighter red, and their tendons a brighter cream. They stay lit at the end of the movement until *Reset pose*.
 - **How a muscle changes shape** (`js/joint-rig.js`). Each of the 23 muscles that cross the elbow, the forearm joints or the wrist has a line of action from its origin to its insertion, found from where it lies on those bones (for example, the biceps from the scapula to the radius, the flexors from the medial epicondyle to the hand). As the bones move, the line becomes a smooth curve that leaves each bone along that bone's own direction, so the brachioradialis curls round the front of the bent elbow while the biceps bowstrings across it. Each cross-section is carried along the curve and turned with the bones, so muscles wind round the forearm as it turns. A muscle that crosses the wrist bends round it with the hand: the 4 cm of its curve centred on the wrist turn with the hand by degrees about the head of the capitate, so the tendons keep their distance from the wrist and wrap round it (as the retinacula hold them) instead of cutting across the bend. Those on the outside of the bend lengthen and those on the inside shorten, and the belly takes up the change, so the flexor bellies shorten and thicken as the wrist flexes. Tendons keep their length and the fleshy belly takes up all the change. A working belly that shortens thickens to keep its volume (capped at a third), rising away from the bone rather than into it; a resting one goes slack at its own thickness, or thins a little when stretched. The pronator quadratus and the supinator, which only wind round the forearm's turning axis, turn about that axis by how close each part is to the radius. At rest every muscle is exactly its source shape again.
+- **Tendons in the fingers and the thumb** (`DigitSlips` in `js/joint-rig.js`). The 9 muscles whose tendons reach the digits (the long flexors and extensors of the fingers and thumb, and the abductor pollicis longus) have one slip per digit: a centreline down the middle of the tendon, sampled every 2 mm along the digit, with each vertex stored as a distance along it and an offset across it. As the joints turn, the centreline is carried with the bones. On the outside of a bend (the extensors over the knuckles) it wraps round the joint at its own distance from the axis; on the inside (the flexors) it takes a smooth short cut across the bend, as the pulleys of the tendon sheath hold it, instead of folding. The tendon keeps its length and slides: its end stays on the bone it inserts on, and the change in its path, the tendon's excursion (about 2.5 cm for the finger flexors in a full fist, 2 cm for the extensor digitorum), is taken up in the palm and, beyond the wrist, by the belly, so the finger flexor bellies shorten by about a sixth and thicken as the fist closes, and the extensors are drawn out. A vertex near two slips, where a muscle's slips part in the palm, follows each in proportion to how near it is, so they part with no seam.
 
 ### The standard every muscle meets
 
@@ -149,11 +156,13 @@ humerus.rotation.z = -0.6;                         // abducts the right arm abou
 
 Muscles:
 
-- **Only the elbow, the forearm and the wrist move so far.** The other joints come next, in the table's build order.
+- **Only the elbow, the forearm, the wrist, the fingers and the thumb move so far.** The other joints come next, in the table's build order.
 - **Muscles don't touch one another.** Near full elbow flexion the forearm muscles pass into the biceps and the brachialis, where in a real arm they press against each other (that pressure is what stops flexion at about 150°).
 - **Nothing checks for bone in the way.** The deep side of a thickening belly is held in place, so it rises away from the bone, but a muscle isn't stopped from meeting bone. I checked the start, middle and end of each movement on screenshots, not every pose up close.
 - **The deformation is per muscle, not per head.** The table gives the heads of the biceps and the triceps the same elbow and forearm actions, so each muscle is reshaped as one; per-head work comes with the shoulder.
-- **The forearm tendons that reach the fingers ride one hand bone each,** as the fingers don't move yet.
+- **The hand's own muscles aren't in the app** (the lumbricals, the interossei, the thenar and hypothenar muscles), so the fingers' and thumb's movements show only the forearm muscles the table names. The palmar aponeurosis (with the palmaris longus) rides on the hand as one piece and doesn't follow the fingers, so the flexed fingers pass through its distal edge.
+- **A tendon's slide shows as a change in its length between the belly and the fingers.** The tendon in the forearm stretches and the one in the palm shortens by the excursion, instead of the same tendon moving along; as a tendon is a plain cord there, it looks the same. A tendon on the inside of a finger bend takes a short cut across it; I checked the fist and the thumb's movements on screenshots from several sides, but nothing stops a tendon meeting bone.
+- **The extensor pollicis brevis has almost no belly between its origin and its insertion,** so its small part there is stretched hard when the thumb abducts (its belly beyond the origin stays as it is).
 - **The hand turns at the wrist as one piece.** In the body the movement is shared between the radiocarpal and the midcarpal joints, and the carpal bones glide on one another; here the carpus turns as a block about the head of the capitate.
 - **A few source-mesh quirks remain:** the erector spinae and the rotatores have almost no tendon marked in Z-Anatomy, so they show as all belly; the external anal sphincter is two mirrored halves; the platysma's lower edge and the pectoralis minor's slips look slightly ragged.
 - **The Origin and Insertion legend in the panel has no markers to point to yet;** the attachment markers were removed and are to be added for every muscle later.
@@ -161,7 +170,7 @@ Muscles:
 
 Skeleton:
 
-- **Pivots are geometric estimates.** They aren't measured joint centres or rotation axes. Simple hinge joints like the fingers use the centre of the contact surface, not a fitted axis. The elbow and the forearm turn about fitted axes instead, and the wrist about axes taken from the hand's bones (see *Movements*).
+- **Pivots are geometric estimates.** They aren't measured joint centres or rotation axes. The other joints use the centre of the contact surface, not a fitted axis. The elbow, the forearm, the fingers and the thumb turn about fitted axes instead, and the wrist about axes taken from the hand's bones (see *Movements*).
 - **Ribs hang only from the vertebra with the same number.** In reality, the heads of ribs 2 to 9 also touch the vertebra above.
 - **The manubrium is parented to T2 at its own centre.** The sternum has no joint with the spine, because it is held by the costal cartilages.
 - **Fused bones are simplified.** The cranial bones are grouped under a `Cranium` node, each pivoting at its own centre. The ossicles are children of the temporal bones.
@@ -207,6 +216,15 @@ python tools/build_muscle_actions.py
 ```
 
 Checks the action table in `tools/muscle_action_specs.py` against the viewer's muscles (every muscle listed once, every movement naming real muscles and parts, every joint-moving muscle used by a movement) and writes `models/muscle_actions.json`. Ranges are the AAOS values where one exists; others are marked `approx`.
+
+### Joint axes of the fingers and thumb
+
+```sh
+pip install numpy scipy DracoPy pygltflib
+python tools/fit_hand_axes.py
+```
+
+Fits the axes from the bones in `models/skeleton.glb` (and the thumb's palmar side from its tendons in `models/static/forearm`) and writes the `hand` entry of `models/joint_axes.json`, leaving the arm's entry as it is. The elbow and forearm axes were fitted to the full-resolution Z-Anatomy meshes by an earlier tool (commit `9797498`).
 
 ### Skeleton
 

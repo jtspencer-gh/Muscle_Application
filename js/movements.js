@@ -8,7 +8,8 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist' };
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb' };
+const FINGERS = [2, 3, 4, 5];
 
 // Movement -> the pose at the start and the end of the sweep.
 //   Elbow: flexion and extension within the listed range, the forearm in the anatomical position.
@@ -18,6 +19,11 @@ const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist' };
 //   mid-way (pronation 0 to 90, supination 0 to 90), so the sweep covers both.
 //   Wrist: from straight to the end of the listed range, the arm otherwise at rest (the elbow as
 //   the skeleton stands, the forearm in the anatomical position, palm forward).
+//   Fingers: all four together, at their MCP, PIP and DIP joints, each in proportion to its own
+//   range at the top of the movement's range (the table's `joints`: MCP 90, PIP 100, DIP 90), from
+//   straight fingers (flexion) or back to them (extension); the wrist straight.
+//   Thumb: flexion and extension at its IP joint, abduction at its CMC joint, from where the thumb
+//   rests in the source skeleton (palmar abduction: the thumb moves forward, away from the palm).
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
@@ -36,6 +42,21 @@ const ANIMATED = {
     if (!k) return null;
     const [key, sign] = k;
     return { start: { [key]: sign * mv.range.from }, end: { [key]: sign * mv.range.to } };
+  },
+  fingers: (mv) => {
+    const J = mv.joints || { MCP: 90, PIP: 100, DIP: 90 };
+    const top = Math.max(mv.range.from, mv.range.to);
+    const at = (a) => {
+      const pose = {};
+      for (const f of FINGERS) for (const [j, deg] of Object.entries(J)) pose[`${j.toLowerCase()}${f}`] = (deg * a) / top;
+      return pose;
+    };
+    return { start: at(mv.range.from), end: at(mv.range.to) };
+  },
+  thumb: (mv) => {
+    const key = { flexion: 'ip1', extension: 'ip1', abduction: 'cmc1' }[mv.movement];
+    if (!key) return null;
+    return { start: { [key]: mv.range.from }, end: { [key]: mv.range.to } };
   },
 };
 
@@ -96,7 +117,7 @@ export function roleOf(mv, muscleId) {
   return null;
 }
 
-export function describePose(pose) {
+export function describePose(pose, rest = {}) {
   const parts = [`Elbow ${Math.round(pose.elbow)}° flexed`];
   // pron is counted from full supination; mid-way is 90
   const fromMid = Math.round(pose.pron - 90);
@@ -108,6 +129,13 @@ export function describePose(pose) {
     if (dev) w.push(dev > 0 ? `${dev}° ulnar deviation` : `${-dev}° radial deviation`);
     parts.push(`wrist ${w.join(', ')}`);
   }
+  // the fingers (the middle finger's angles) and the thumb, when they have moved from rest
+  const moved = (k) => pose[k] !== undefined && Math.abs(pose[k] - (rest[k] ?? 0)) > 0.05;
+  if (['mcp3', 'pip3', 'dip3'].some(moved)) {
+    parts.push(`fingers flexed ${Math.round(pose.mcp3)}° at the knuckles (MCP), ${Math.round(pose.pip3)}° PIP, ${Math.round(pose.dip3)}° DIP`);
+  }
+  if (moved('ip1')) parts.push(`thumb IP joint ${Math.round(pose.ip1)}° flexed`);
+  if (moved('cmc1')) parts.push(`thumb ${Math.round(pose.cmc1)}° abducted`);
   return parts.join(' · ');
 }
 
@@ -187,7 +215,7 @@ export function createPlayer({ rigs, movements, onChange }) {
 
   function info() {
     const side = state.sides.includes('right') ? 'right' : 'left';
-    return { movement: state.movement, phase: state.phase, p: state.p, pose: rigs[side].pose, playing: state.phase === 'setup' || state.phase === 'sweep' || state.phase === 'home' };
+    return { movement: state.movement, phase: state.phase, p: state.p, pose: rigs[side].pose, rest: rigs[side].restPose, playing: state.phase === 'setup' || state.phase === 'sweep' || state.phase === 'home' };
   }
 
   function step(dt) {

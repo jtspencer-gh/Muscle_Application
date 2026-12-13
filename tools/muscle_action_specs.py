@@ -17,6 +17,7 @@ MOVEMENTS, in the order the joints will be built: joint, movement, range, prime 
   range               (from, to, unit, approx): approx is True where no AAOS figure was found
                       (AAOS figures via https://www.physio-pedia.com/Range_of_Motion_Normative_Values)
   prime, assist       muscle ids, or `id.part` for one part of a muscle with parts
+  joints              for a movement shared by several joints: each joint's angle at the top of the range
 """
 
 
@@ -237,14 +238,18 @@ def R(a, b, unit='deg', approx=False):
     return {'from': a, 'to': b, 'unit': unit, 'approx': approx}
 
 
-def V(joint, movement, rng, prime, assist=(), note=''):
+def V(joint, movement, rng, prime, assist=(), note='', joints=None):
     d = dict(joint=joint, movement=movement, range=rng, prime=list(prime), assist=list(assist))
     if note:
         d['note'] = note
+    if joints:
+        d['joints'] = joints
     return d
 
 
 HAMSTRINGS = ['biceps_femoris.long_head', 'semitendinosus', 'semimembranosus']
+# Each finger joint's angle at the end of the fingers' range (90), from the note on finger flexion.
+FINGER_JOINTS = {'MCP': 90, 'PIP': 100, 'DIP': 90}
 
 MOVEMENTS = [
     V('elbow', 'flexion', R(0, 150), ['brachialis', 'biceps_brachii', 'brachioradialis'],
@@ -262,8 +267,10 @@ MOVEMENTS = [
       ['abductor_pollicis_longus', 'extensor_pollicis_brevis']),
     V('wrist', 'ulnar deviation', R(0, 30), ['flexor_carpi_ulnaris', 'extensor_carpi_ulnaris']),
     V('fingers', 'flexion', R(0, 90, approx=True), ['flexor_digitorum_profundus', 'flexor_digitorum_superficialis'], [],
-      'Approximate: MCP 90, PIP 100, DIP 90 degrees. Profundus bends the DIP, superficialis the PIP, both the MCP.'),
-    V('fingers', 'extension', R(90, 0, approx=True), ['extensor_digitorum', 'extensor_indicis', 'extensor_digiti_minimi']),
+      'Approximate: MCP 90, PIP 100, DIP 90 degrees. Profundus bends the DIP, superficialis the PIP, both the MCP.',
+      FINGER_JOINTS),
+    V('fingers', 'extension', R(90, 0, approx=True), ['extensor_digitorum', 'extensor_indicis', 'extensor_digiti_minimi'],
+      joints=FINGER_JOINTS),
     V('thumb', 'flexion', R(0, 80, approx=True), ['flexor_pollicis_longus'], [], 'IP joint.'),
     V('thumb', 'extension', R(80, 0, approx=True), ['extensor_pollicis_longus', 'extensor_pollicis_brevis'], ['abductor_pollicis_longus'], 'IP joint.'),
     V('thumb', 'abduction', R(0, 70, approx=True), ['abductor_pollicis_longus']),

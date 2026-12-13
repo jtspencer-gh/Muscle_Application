@@ -1550,7 +1550,12 @@
     "flexor_digitorum_superficialis"
    ],
    "assist": [],
-   "note": "Approximate: MCP 90, PIP 100, DIP 90 degrees. Profundus bends the DIP, superficialis the PIP, both the MCP."
+   "note": "Approximate: MCP 90, PIP 100, DIP 90 degrees. Profundus bends the DIP, superficialis the PIP, both the MCP.",
+   "joints": {
+    "MCP": 90,
+    "PIP": 100,
+    "DIP": 90
+   }
   },
   {
    "joint": "fingers",
@@ -1566,7 +1571,12 @@
     "extensor_indicis",
     "extensor_digiti_minimi"
    ],
-   "assist": []
+   "assist": [],
+   "joints": {
+    "MCP": 90,
+    "PIP": 100,
+    "DIP": 90
+   }
   },
   {
    "joint": "thumb",

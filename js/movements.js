@@ -1,0 +1,192 @@
+// Joint movements, played from the master muscle action table (models/muscle_actions.json).
+//
+// Each movement there names its joint, its range of motion and the muscles that do it (prime
+// movers and assisting muscles). All of them work together: prime movers at full effort,
+// assisting muscles at about half. The joints are built one at a time; ANIMATED lists the
+// ones that move so far, and how each movement's range becomes a pose of the arm (see
+// joint-rig.js for the pose).
+
+const ASSIST = 0.55;
+
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm' };
+
+// Movement -> the pose at the start and the end of the sweep.
+//   Elbow: flexion and extension within the listed range, the forearm in the anatomical position.
+//   Forearm: the elbow bent to 90 degrees (so the arm can't help by turning at the shoulder), and
+//   the forearm turned the whole way: pronation from full supination (the anatomical position)
+//   through mid-way to full pronation, supination back again. The table gives each half from
+//   mid-way (pronation 0 to 90, supination 0 to 90), so the sweep covers both.
+const ANIMATED = {
+  elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
+  radio_ulnar: (mv, table) => {
+    const sup = table.find((m) => m.joint === 'radio_ulnar' && m.movement === 'supination').range.to;
+    const pro = table.find((m) => m.joint === 'radio_ulnar' && m.movement === 'pronation').range.to;
+    // pron is counted from full supination: mid-way is `sup`, full pronation `sup + pro`
+    return mv.movement === 'pronation'
+      ? { start: { elbow: 90, pron: 0 }, end: { elbow: 90, pron: sup + pro } }
+      : { start: { elbow: 90, pron: sup + pro }, end: { elbow: 90, pron: 0 } };
+  },
+};
+
+// Muscles that work over only part of a sweep, from the table's notes, as the share of the
+// sweep they work over. Brachioradialis brings the forearm to mid-way from either side.
+const WINDOWS = {
+  'radio_ulnar.pronation': { brachioradialis: [0, 0.5] },  // "only from supination to mid-way"
+  'radio_ulnar.supination': { brachioradialis: [0, 0.5] }, // "only from pronation to mid-way"
+};
+
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const lerpPose = (a, b, t) => ({ elbow: a.elbow + (b.elbow - a.elbow) * t, pron: a.pron + (b.pron - a.pron) * t });
+
+export function movementsFrom(table) {
+  const out = [];
+  for (const mv of table.movements) {
+    const pose = ANIMATED[mv.joint];
+    if (!pose) continue;
+    const id = `${mv.joint}.${mv.movement}`;
+    const { start, end } = pose(mv, table.movements);
+    out.push({
+      id, joint: mv.joint, movement: mv.movement, range: mv.range, note: mv.note || '',
+      label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
+      prime: mv.prime, assist: mv.assist,
+      start, end,
+      windows: WINDOWS[id] || {},
+    });
+  }
+  return out;
+}
+
+// muscle id (or id.part) -> how hard it works, at share p of the sweep
+function effort(mv, id, p) {
+  const base = id.split('.')[0];
+  let a = 0;
+  for (const m of mv.prime) if (m.split('.')[0] === base) a = Math.max(a, 1);
+  for (const m of mv.assist) if (m.split('.')[0] === base) a = Math.max(a, ASSIST);
+  const w = mv.windows[base];
+  if (w && a) {
+    // fade out over the last tenth of its window, so the light doesn't snap off
+    const [lo, hi] = w;
+    const fade = 0.1 * (hi - lo);
+    if (p < lo || p > hi + fade) a = 0;
+    else if (p > hi - fade) a *= 1 - (p - (hi - fade)) / (2 * fade);
+  }
+  return a;
+}
+
+export function roleOf(mv, muscleId) {
+  if (mv.prime.some((m) => m.split('.')[0] === muscleId)) return 'prime mover';
+  if (mv.assist.some((m) => m.split('.')[0] === muscleId)) return 'assisting';
+  return null;
+}
+
+export function describePose(pose) {
+  const parts = [`Elbow ${Math.round(pose.elbow)}° flexed`];
+  // pron is counted from full supination; mid-way is 90
+  const fromMid = Math.round(pose.pron - 90);
+  parts.push(fromMid === 0 ? 'forearm mid-way' : fromMid < 0 ? `forearm ${-fromMid}° supinated` : `forearm ${fromMid}° pronated`);
+  return parts.join(' · ');
+}
+
+// Plays one movement on one or both arms. Each frame, step(dt) sets the arms' poses and every
+// muscle's effort; the deformers and painters then reshape and colour the muscles.
+export function createPlayer({ rigs, movements, onChange }) {
+  const SWEEP = 2.6;   // seconds for a whole sweep at normal speed
+  const SETUP = 0.6;   // seconds to get into the start pose
+  const muscles = new Map();   // muscle id -> { right, left } of deformers or painters
+  const state = {
+    movement: null, sides: ['right'], speed: 1,
+    phase: 'idle',     // idle | setup | sweep | hold | home
+    t: 0, p: 0,
+    from: { right: { ...rigs.right.restPose }, left: { ...rigs.left.restPose } },
+  };
+
+  function register(id, side, shaper) {
+    if (!muscles.has(id)) muscles.set(id, {});
+    muscles.get(id)[side] = shaper;
+    shaper.update(0);
+  }
+
+  const poseOf = (side) => ({ ...rigs[side].pose });
+
+  function play(movement, sides) {
+    state.movement = movement;
+    state.sides = sides;
+    state.phase = 'setup';
+    state.t = 0;
+    state.p = 0;
+    for (const s of ['right', 'left']) state.from[s] = poseOf(s);
+  }
+
+  // Jump to share p of the sweep (the Motion slider).
+  function scrub(movement, sides, p) {
+    state.movement = movement;
+    state.sides = sides;
+    state.phase = 'hold';
+    state.p = p;
+    apply();
+  }
+
+  function reset() {
+    state.phase = 'home';
+    state.t = 0;
+    for (const s of ['right', 'left']) state.from[s] = poseOf(s);
+  }
+
+  function target(side) {
+    const mv = state.movement;
+    if (!mv || !state.sides.includes(side)) return { ...rigs[side].restPose };
+    return lerpPose(mv.start, mv.end, state.p);
+  }
+
+  function apply(setupT = null) {
+    for (const s of ['right', 'left']) {
+      let pose = target(s);
+      if (setupT !== null) {
+        const to = state.phase !== 'home' && state.movement && state.sides.includes(s) ? state.movement.start : rigs[s].restPose;
+        pose = lerpPose(state.from[s], to, ease(setupT));
+      }
+      rigs[s].setPose(pose);
+      rigs[s].humerus.updateMatrixWorld(true);
+    }
+    const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
+    for (const [id, bySide] of muscles) {
+      for (const [s, shaper] of Object.entries(bySide)) {
+        const a = lit && state.sides.includes(s) ? effort(state.movement, id, state.p) : 0;
+        shaper.update(a);
+      }
+    }
+    if (onChange) onChange(info());
+  }
+
+  function info() {
+    const side = state.sides.includes('right') ? 'right' : 'left';
+    return { movement: state.movement, phase: state.phase, p: state.p, pose: rigs[side].pose, playing: state.phase === 'setup' || state.phase === 'sweep' || state.phase === 'home' };
+  }
+
+  function step(dt) {
+    if (state.phase === 'setup' || state.phase === 'home') {
+      state.t += dt / SETUP;
+      if (state.t >= 1) {
+        if (state.phase === 'home') {
+          // exactly the rest pose, so the muscles are exactly their source shapes again
+          state.phase = 'idle'; state.movement = null; state.p = 0; apply(); return;
+        }
+        state.phase = 'sweep'; state.t = 0; state.p = 0;
+        apply();
+        return;
+      }
+      apply(state.t);
+    } else if (state.phase === 'sweep') {
+      state.t += (dt * state.speed) / SWEEP;
+      state.p = ease(Math.min(1, state.t));
+      if (state.t >= 1) { state.p = 1; state.phase = 'hold'; }
+      apply();
+    }
+  }
+
+  return {
+    register, play, scrub, reset, step, info,
+    setSpeed: (s) => { state.speed = s; },
+    get busy() { return state.phase !== 'idle'; },
+  };
+}

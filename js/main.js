@@ -3,8 +3,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=15';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=15';
+import { createMusclePanel } from './muscle-panel.js?v=16';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=16';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=16';
+import { createPlayer, movementsFrom } from './movements.js?v=16';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -73,7 +75,17 @@ let panel = null;
 const draco = new DRACOLoader().setDecoderPath('./vendor/three/draco/');
 const loader = new GLTFLoader().setDRACOLoader(draco);
 
-loader.load(
+// The fitted joint axes and the master muscle action table, needed before the skeleton is set up.
+let jointAxes = null;
+let movements = [];
+let rigs = null;
+let player = null;
+const ready = Promise.all([
+  fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
+  fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
+]).then(([axes, table]) => { jointAxes = axes; movements = movementsFrom(table); });
+
+ready.then(() => loader.load(
   './models/skeleton.glb',
   (gltf) => {
     skeletonRoot = gltf.scene.getObjectByName('Skeleton') || gltf.scene;
@@ -107,13 +119,17 @@ loader.load(
     for (const [id, obj] of bones) restWorld.set(id, obj.matrixWorld.clone());
     const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
 
-    // The muscles: shape only for now, one data file per region, loaded one after another.
-    panel = createMusclePanel({ flyTo, bodyCentre });
+    // The joints that move so far, and the movements they play (from the master action table).
+    rigs = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot) };
+    player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
+
+    // The muscles, one data file per region, loaded one after another.
+    panel = createMusclePanel({ flyTo, bodyCentre, player, movements });
     loadStaticMuscles(restWorld);
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null) };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -122,7 +138,10 @@ loader.load(
     console.error(error);
     statusEl.textContent = 'Could not load the skeleton model. See the browser console for details.';
   }
-);
+)).catch((error) => {
+  console.error(error);
+  statusEl.textContent = 'Could not load the joint or action data. See the browser console for details.';
+});
 
 const pivotGeometry = new THREE.SphereGeometry(0.004, 12, 8);
 const pivotMaterial = new THREE.MeshBasicMaterial({ color: 0xff4d6d, depthTest: false, transparent: true, opacity: 0.9 });
@@ -148,6 +167,7 @@ async function loadStaticMuscles(restWorld) {
       const region = await loadStaticRegion({ url: `./models/static/${id}`, bones, restWorld, fallback: skeletonRoot, material });
       staticRegions.push(region);
       for (const m of region.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
+      shapeMuscles(region.muscles, restWorld);
       panel.addMuscles(region.muscles);
     } catch (error) {
       console.error(`Could not load the ${id} muscles`, error);
@@ -155,6 +175,31 @@ async function loadStaticMuscles(restWorld) {
   }
   statusLine.remove();
   window.skeleton.staticRegions = staticRegions;
+}
+
+// Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
+// in a movement lights up when it works.
+const inMovement = (id) => movements.some((mv) => [...mv.prime, ...mv.assist].some((m) => m.split('.')[0] === id));
+function shapeMuscles(list, restWorld) {
+  for (const m of list) {
+    const ends = ATTACHMENTS[m.id];
+    for (const [side, ms] of Object.entries(m.sides)) {
+      const s = side === 'right' ? 'r' : 'l';
+      const mesh = ms.meshes[0];
+      let shaper = null;
+      if (ends) {
+        shaper = new MuscleDeformer({
+          mesh, tendon: mesh.userData.tendon, rig: rigs[side], bones, restWorld,
+          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap',
+        });
+      } else if (inMovement(m.id)) {
+        shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });
+      }
+      if (shaper) player.register(m.id, side, shaper);
+    }
+    m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));
+    if (m.movements.length) m.kind = 'animated';
+  }
 }
 
 // ---------- camera views ----------
@@ -365,7 +410,11 @@ window.addEventListener('resize', () => {
   if (skeletonRoot) frameHome();
 });
 
+let lastNow = null;
 renderer.setAnimationLoop((now) => {
+  const dt = lastNow === null ? 0 : Math.min(0.1, (now - lastNow) / 1000);
+  lastNow = now;
+  if (player) player.step(dt);
   stepTween(now);
   controls.update();
   updateHover();

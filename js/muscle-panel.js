@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import { roleOf, describePose } from './movements.js?v=16';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
-// crosses, and the controls for the chosen muscle. No muscle has actions yet, so the action
-// controls (side, action, Activate, Reset pose, Motion, Speed) are shown but inactive; only
-// Focus works. They come to life when muscles are given actions again.
+// crosses, and the controls. The Action list holds the movements of the joints that move so
+// far (all of them until a muscle is chosen, then the ones that muscle takes part in).
+// Activate plays the chosen movement on the side(s) picked under Fire: every muscle of the
+// movement works together. Motion scrubs through it, Speed sets its pace, Reset pose
+// returns the arms to the anatomical position.
 
-export function createMusclePanel({ flyTo, bodyCentre }) {
+export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
   const el = {
     list: document.getElementById('muscle-list'),
     controls: document.getElementById('muscle-controls'),
@@ -120,11 +123,11 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
       if (m.gray) name.title = `${m.gray} in Gray's Anatomy`;
       name.addEventListener('click', () => select(m));
       row.append(cb, name);
-      if (m.kind === 'static') {
+      if (m.kind !== 'animated') {
         const tag = document.createElement('span');
         tag.className = 'static-tag';
         tag.textContent = 'shape';
-        tag.title = 'Shape only: its actions are added later';
+        tag.title = 'Shape only: its actions are added joint by joint (it may still be carried along by a joint that moves)';
         row.appendChild(tag);
       }
       g.last.after(row);
@@ -141,7 +144,7 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
     syncRegion(r.region);
   }
 
-  // ---- controls: side buttons pick the side Focus looks at; the action controls stay inactive
+  // ---- controls
   el.sides.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
       which = b.dataset.side;
@@ -150,11 +153,73 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
   });
   el.focus.addEventListener('click', () => focus());
 
-  function setInactive() {
-    el.action.innerHTML = '<option>No actions yet</option>';
-    for (const x of [el.action, el.activate, el.reset, el.scrub, el.speed]) x.disabled = true;
-    el.scrub.value = 0;
-    el.readout.textContent = '';
+  let options = [];   // the movements in the Action list
+  const chosen = () => options[el.action.selectedIndex] || null;
+  const firing = () => {
+    if (which === 'both') return ['right', 'left'];
+    return [which];
+  };
+
+  function fillActions() {
+    options = current ? (current.movements || []) : movements;
+    el.action.innerHTML = '';
+    for (const mv of options) {
+      const o = document.createElement('option');
+      const role = current ? roleOf(mv, current.id) : null;
+      o.textContent = role ? `${mv.label} (${role})` : mv.label;
+      el.action.appendChild(o);
+    }
+    if (!options.length) el.action.innerHTML = '<option>No actions yet</option>';
+    const none = !options.length;
+    for (const x of [el.action, el.activate, el.scrub]) x.disabled = none;
+    el.reset.disabled = false;
+    el.speed.disabled = false;
+    describe();
+  }
+
+  // the note says who does the chosen movement
+  function describe() {
+    const mv = chosen();
+    el.note.hidden = false;
+    if (!mv) {
+      el.note.textContent = current
+        ? `Shape only for now: its actions are added joint by joint.${current.gray ? ` Gray's Anatomy calls it the ${current.gray.toLowerCase()}.` : ''}`
+        : 'Click a muscle in the list or in the 3D view.';
+      return;
+    }
+    const name = (id) => {
+      const m = all.find((x) => x.id === id.split('.')[0]);
+      return m ? m.label.toLowerCase() : id.replace(/_/g, ' ');
+    };
+    const r = mv.range;
+    const span = mv.joint === 'radio_ulnar'
+      ? 'Elbow bent to 90°; the forearm turns the whole way, from full supination to full pronation or back (90° each side of mid-way).'
+      : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
+    const lines = [
+      `${mv.label}: ${span}`,
+      `Prime movers: ${mv.prime.map(name).join(', ')}.`,
+    ];
+    if (mv.assist.length) lines.push(`Assisting: ${mv.assist.map(name).join(', ')}.`);
+    if (mv.note) lines.push(mv.note);
+    el.note.textContent = lines.join(' ');
+  }
+
+  el.action.addEventListener('change', describe);
+  el.activate.addEventListener('click', () => {
+    const mv = chosen();
+    if (mv) player.play(mv, firing());
+  });
+  el.reset.addEventListener('click', () => player.reset());
+  el.scrub.addEventListener('input', () => {
+    const mv = chosen();
+    if (mv) player.scrub(mv, firing(), el.scrub.value / 1000);
+  });
+  el.speed.addEventListener('change', () => player.setSpeed(Number(el.speed.value)));
+
+  // called by the player whenever the pose changes
+  function showProgress(info) {
+    if (document.activeElement !== el.scrub) el.scrub.value = Math.round(info.p * 1000);
+    el.readout.textContent = info.phase === 'idle' ? '' : describePose(info.pose);
   }
 
   function select(m) {
@@ -164,9 +229,7 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
     el.focus.disabled = false;
     const hasBoth = m.sides.left && m.sides.right;
     for (const b of el.sides.querySelectorAll('button')) b.disabled = !hasBoth && b.dataset.side !== 'right';
-    setInactive();
-    el.note.hidden = false;
-    el.note.textContent = `Shape only for now: its actions are added later.${m.gray ? ` Gray's Anatomy calls it the ${m.gray.toLowerCase()}.` : ''}`;
+    fillActions();
   }
 
   // Look at the muscle from the side of the body it lies on.
@@ -203,13 +266,11 @@ export function createMusclePanel({ flyTo, bodyCentre }) {
     }
   }
 
-  // Nothing is chosen at first, but every control is on show.
-  el.name.textContent = 'Choose a muscle';
+  // Nothing is chosen at first: the Action list holds every movement so far.
+  el.name.textContent = 'Choose a muscle, or play a movement';
   el.focus.disabled = true;
-  setInactive();
-  el.note.hidden = false;
-  el.note.textContent = 'Click a muscle in the list or in the 3D view.';
+  fillActions();
   el.controls.hidden = false;
 
-  return { select, selectByMesh, focus, addMuscles };
+  return { select, selectByMesh, focus, addMuscles, showProgress };
 }

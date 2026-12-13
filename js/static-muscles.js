@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 
-// Static muscles: shape only, no actions yet. Each region of the body is its own data file
+// The muscles' shapes. Each region of the body is its own data file
 // (models/static/<region>.json and .bin, built by tools/build_static_muscles.py) and loads in
-// the background after the animated muscles, so the page is usable straight away.
+// the background, so the page is usable straight away.
 //
 // Only the right side is stored; the left is its mirror image. Each side rides on one bone
-// (`bone` in the data), so it moves with that bone when the animated muscles move the skeleton.
+// (`bone` in the data), so it moves with that bone. A muscle that crosses a moving joint is
+// also reshaped as the joint moves (joint-rig.js).
 
 const BELLY = new THREE.Color(0xa3323a);
 const TENDON = new THREE.Color(0xe4dccb);
@@ -62,7 +63,7 @@ export async function loadStaticRegion({ url, bones, restWorld, fallback, materi
       const label = def.midline ? def.label : `${side === 'right' ? 'Right' : 'Left'} ${def.label.toLowerCase()}`;
       const mesh = new THREE.Mesh(geometryFor(def, buf, mirror), material);
       mesh.name = label;
-      mesh.userData = { kind: 'muscle', label };
+      mesh.userData = { kind: 'muscle', label, tendon: readArray(buf, def.tendon) };
       // the geometry is in rest-pose world coordinates: hang it on its bone by the bone's rest matrix
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(rest).invert();

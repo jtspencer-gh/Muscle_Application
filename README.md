@@ -1,6 +1,6 @@
 # 3D Human Muscle Viewer
 
-A desktop web app for viewing an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The elbow and forearm move now: elbow flexion and extension, and forearm pronation and supination, played from the master muscle action table. Every other muscle is a static shape for now.
+A desktop web app for viewing an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The elbow, forearm and wrist move now: elbow flexion and extension, forearm pronation and supination, and wrist flexion, extension, radial and ulnar deviation, played from the master muscle action table. Every other muscle is a static shape for now.
 It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with no build step.
 
 **Live app:** https://jtspencer-gh.github.io/Muscle_Application/
@@ -12,8 +12,8 @@ The earlier version, with 17 animated muscles, their actions, fibre guides and t
 - The full skeleton, made from 230 real bone and cartilage meshes from the Z-Anatomy atlas, which is built on BodyParts3D.
 - The shoulder girdle, spine, ribcage and upper limbs keep the most detail (up to 5,000 triangles per bone). The other bones are simplified more (up to 1,500 triangles).
 - Each bone is its own named object with an English label, positioned in anatomical position.
-- Each bone's origin is a joint pivot, and the bones form a parent and child hierarchy, so they can be animated. The elbow and the forearm move (see *Movements* below); the other joints don't move yet.
-- 119 muscles of the neck, trunk and limbs (see below). The 21 that cross the elbow or the forearm joints change shape as those joints move, and the muscles of each movement light up as they work.
+- Each bone's origin is a joint pivot, and the bones form a parent and child hierarchy, so they can be animated. The elbow, the forearm and the wrist move (see *Movements* below); the other joints don't move yet.
+- 119 muscles of the neck, trunk and limbs (see below). The 23 that cross the elbow, the forearm joints or the wrist change shape as those joints move, and the muscles of each movement light up as they work.
 - Controls:
   - Drag with the left mouse button to rotate.
   - Use the mouse wheel to zoom.
@@ -58,7 +58,7 @@ How the muscles are made and shown:
 
 ## Movements
 
-The elbow and the forearm move, playing the four movements the master muscle action table gives them. The animation reads `models/muscle_actions.json`: each movement's range, its prime movers and its assisting muscles.
+The elbow, the forearm and the wrist move, playing the eight movements the master muscle action table gives them. The animation reads `models/muscle_actions.json`: each movement's range, its prime movers and its assisting muscles.
 
 | Movement | Range played | Working |
 |---|---|---|
@@ -66,11 +66,15 @@ The elbow and the forearm move, playing the four movements the master muscle act
 | Elbow extension | 150° to 0° | Triceps brachii; assisted by anconeus |
 | Forearm pronation | Elbow at 90°; full supination (the anatomical position) through mid-way to full pronation, 90° each side of mid-way | Pronator quadratus, pronator teres; brachioradialis assists from supination to mid-way only |
 | Forearm supination | Elbow at 90°; full pronation back to full supination | Supinator, biceps brachii; brachioradialis assists from pronation to mid-way only |
+| Wrist flexion | 0° to 80°, forearm in the anatomical position | Flexor carpi radialis, flexor carpi ulnaris; assisted by palmaris longus, flexor digitorum superficialis, flexor digitorum profundus, flexor pollicis longus |
+| Wrist extension | 0° to 70° | Extensor carpi radialis longus and brevis, extensor carpi ulnaris; assisted by extensor digitorum, extensor digiti minimi, extensor indicis, extensor pollicis longus |
+| Wrist radial deviation | 0° to 20° | Flexor carpi radialis, extensor carpi radialis longus and brevis; assisted by abductor pollicis longus, extensor pollicis brevis |
+| Wrist ulnar deviation | 0° to 30° | Flexor carpi ulnaris, extensor carpi ulnaris |
 
-- **Joint axes are fitted, not guessed.** The elbow turns about an axis fitted to the humerus' articular surface (the capitulum and trochlea), and the forearm about the line from the centre of the radial head to the centre of the ulnar head, fitted to those surfaces (`models/joint_axes.json`; the fits are within 0.2 to 0.8 mm). The rig hangs the ulna on an elbow hinge and the radius, with the hand, on a forearm rotation node, so the hand follows the radius.
-- **The angles are true angles.** The source skeleton's elbows are bent about 12°. That is the rest pose; flexion starts from a straight elbow (0°), so it begins by straightening the arm the last 12°. The readout under the controls shows the elbow's flexion and how far the forearm is turned from mid-way.
+- **Joint axes are fitted, not guessed.** The elbow turns about an axis fitted to the humerus' articular surface (the capitulum and trochlea), and the forearm about the line from the centre of the radial head to the centre of the ulnar head, fitted to those surfaces (`models/joint_axes.json`; the fits are within 0.2 to 0.8 mm). The rig hangs the ulna on an elbow hinge and the radius, with the hand, on a forearm rotation node, so the hand follows the radius. The hand (the scaphoid and the lunate, and every bone below them) turns at the wrist as one piece about the head of the capitate, where the wrist's axes cross: flexion about the line across the bases of the second and fifth metacarpals, deviation about the line from the palm to the back of the hand, both at right angles to the forearm.
+- **The angles are true angles.** The source skeleton's elbows are bent about 12°. That is the rest pose; flexion starts from a straight elbow (0°), so it begins by straightening the arm the last 12°. The readout under the controls shows the elbow's flexion, how far the forearm is turned from mid-way, and the wrist's flexion or deviation when it isn't straight.
 - **Prime movers work at full effort and assisting muscles at about half.** Working muscles turn a brighter red, and their tendons a brighter cream. They stay lit at the end of the movement until *Reset pose*.
-- **How a muscle changes shape** (`js/joint-rig.js`). Each of the 21 muscles that cross the elbow or forearm joints has a line of action from its origin to its insertion, found from where it lies on those bones (for example, the biceps from the scapula to the radius, the flexors from the medial epicondyle to the hand). As the bones move, the line becomes a smooth curve that leaves each bone along that bone's own direction, so the brachioradialis curls round the front of the bent elbow while the biceps bowstrings across it. Each cross-section is carried along the curve and turned with the bones, so muscles wind round the forearm as it turns. Tendons keep their length and the fleshy belly takes up all the change. A working belly that shortens thickens to keep its volume (capped at a third), rising away from the bone rather than into it; a resting one goes slack at its own thickness, or thins a little when stretched. The pronator quadratus and the supinator, which only wind round the forearm's turning axis, turn about that axis by how close each part is to the radius. At rest every muscle is exactly its source shape again.
+- **How a muscle changes shape** (`js/joint-rig.js`). Each of the 23 muscles that cross the elbow, the forearm joints or the wrist has a line of action from its origin to its insertion, found from where it lies on those bones (for example, the biceps from the scapula to the radius, the flexors from the medial epicondyle to the hand). As the bones move, the line becomes a smooth curve that leaves each bone along that bone's own direction, so the brachioradialis curls round the front of the bent elbow while the biceps bowstrings across it. Each cross-section is carried along the curve and turned with the bones, so muscles wind round the forearm as it turns. A muscle that crosses the wrist bends round it with the hand: the 4 cm of its curve centred on the wrist turn with the hand by degrees about the head of the capitate, so the tendons keep their distance from the wrist and wrap round it (as the retinacula hold them) instead of cutting across the bend. Those on the outside of the bend lengthen and those on the inside shorten, and the belly takes up the change, so the flexor bellies shorten and thicken as the wrist flexes. Tendons keep their length and the fleshy belly takes up all the change. A working belly that shortens thickens to keep its volume (capped at a third), rising away from the bone rather than into it; a resting one goes slack at its own thickness, or thins a little when stretched. The pronator quadratus and the supinator, which only wind round the forearm's turning axis, turn about that axis by how close each part is to the radius. At rest every muscle is exactly its source shape again.
 
 ### The standard every muscle meets
 
@@ -141,18 +145,19 @@ humerus.rotation.z = -0.6;                         // abducts the right arm abou
 
 Muscles:
 
-- **Only the elbow and the forearm move so far.** The other joints come next, in the table's build order (the wrist after these).
+- **Only the elbow, the forearm and the wrist move so far.** The other joints come next, in the table's build order.
 - **Muscles don't touch one another.** Near full elbow flexion the forearm muscles pass into the biceps and the brachialis, where in a real arm they press against each other (that pressure is what stops flexion at about 150°).
 - **Nothing checks for bone in the way.** The deep side of a thickening belly is held in place, so it rises away from the bone, but a muscle isn't stopped from meeting bone. I checked the start, middle and end of each movement on screenshots, not every pose up close.
 - **The deformation is per muscle, not per head.** The table gives the heads of the biceps and the triceps the same elbow and forearm actions, so each muscle is reshaped as one; per-head work comes with the shoulder.
-- **The forearm tendons that reach the hand ride one hand bone each,** as the wrist and fingers don't move yet.
+- **The forearm tendons that reach the fingers ride one hand bone each,** as the fingers don't move yet.
+- **The hand turns at the wrist as one piece.** In the body the movement is shared between the radiocarpal and the midcarpal joints, and the carpal bones glide on one another; here the carpus turns as a block about the head of the capitate.
 - **A few source-mesh quirks remain:** the erector spinae and the rotatores have almost no tendon marked in Z-Anatomy, so they show as all belly; the external anal sphincter is two mirrored halves; the platysma's lower edge and the pectoralis minor's slips look slightly ragged.
 - **The Origin and Insertion legend in the panel has no markers to point to yet;** the attachment markers were removed and are to be added for every muscle later.
 - **Tested in headless Chrome only.**
 
 Skeleton:
 
-- **Pivots are geometric estimates.** They aren't measured joint centres or rotation axes. Simple hinge joints like the fingers use the centre of the contact surface, not a fitted axis. The elbow and the forearm turn about fitted axes instead (see *Movements*).
+- **Pivots are geometric estimates.** They aren't measured joint centres or rotation axes. Simple hinge joints like the fingers use the centre of the contact surface, not a fitted axis. The elbow and the forearm turn about fitted axes instead, and the wrist about axes taken from the hand's bones (see *Movements*).
 - **Ribs hang only from the vertebra with the same number.** In reality, the heads of ribs 2 to 9 also touch the vertebra above.
 - **The manubrium is parented to T2 at its own centre.** The sternum has no joint with the spine, because it is held by the costal cartilages.
 - **Fused bones are simplified.** The cranial bones are grouped under a `Cranium` node, each pivoting at its own centre. The ossicles are children of the temporal bones.

@@ -9,14 +9,22 @@ import * as THREE from 'three';
 // Bones turn about their pivots, but the elbow and the forearm turn about fitted axes
 // (models/joint_axes.json), so the rig adds two nodes per arm and hangs the bones on them:
 //   Humerus ─ Elbow hinge (on the elbow axis) ─ Ulna
-//                                            └─ Forearm rotation (on the radial head to ulnar head axis) ─ Radius ─ hand
+//                                            └─ Forearm rotation (on the radial head to ulnar head axis) ─ Radius
+//                                                 └─ Wrist flexion ─ Wrist deviation (both at the head of the capitate) ─ hand
 // The bones keep their world position when they are hung there, so the rest pose is unchanged.
+// The hand (the scaphoid and the lunate, and every bone hung below them) turns at the wrist as
+// one piece, about the head of the capitate, where the wrist's axes of flexion and deviation
+// cross. Its flexion axis runs across the hand, from the base of the index finger's metacarpal
+// to the little finger's, at right angles to the forearm; its deviation axis runs from the
+// palm to the back of the hand, at right angles to both.
 //
 // The pose of one arm, in degrees:
 //   elbow   elbow flexion (0 = straight; the source skeleton stands with its elbows bent about
 //           12 degrees, which is the rest pose, rig.restPose)
 //   pron    forearm pronation counted from full supination (0 = the anatomical position, palm forward;
 //           90 = mid-way, thumb forward; 180 = full pronation, palm back)
+//   flex    wrist flexion (palm toward the forearm); negative is extension
+//   dev     wrist ulnar deviation (little finger toward the forearm); negative is radial deviation
 //
 // How a muscle changes shape
 // --------------------------
@@ -39,16 +47,24 @@ import * as THREE from 'three';
 //     toward the bone), so the belly rises away from the bone instead of sinking into it.
 //     A resting muscle that is shortened goes slack and keeps its thickness; one that is
 //     stretched thins a little.
+//   * A muscle that crosses the wrist bends round it with the hand: its curve is first found as if
+//     the wrist were straight, and then the stretch of the curve within 2 cm of the wrist (the
+//     length of the carpus that the tendons pass over) turns with the hand by degrees, about
+//     the head of the capitate. So the tendons keep their distance from the wrist's centre and
+//     wrap round it, as the retinacula hold them, instead of cutting across the bend; those on
+//     the outside of the bend lengthen and those on the inside shorten, and the belly takes it.
 //   * The pronator quadratus and the supinator only wind round the forearm's turning axis: each
 //     point turns about the axis by how much nearer it lies to the radius than to the ulna.
 // With the bones at rest and the muscle at rest, the shape is exactly the source mesh.
 
 const DEG = Math.PI / 180;
+const WRIST_ZONE = 0.02;   // half the length of the stretch of a tendon that bends round the wrist
 
 // The bones each muscle that crosses the elbow or the forearm joints pulls between. Only
 // these change shape; every other muscle rides rigidly on its bone. Tendons that reach the
-// hand use one hand bone, as the wrist and fingers don't move yet. 'wrap' marks the two
-// muscles that only wind round the forearm's turning axis between the ulna and the radius.
+// fingers use one hand bone, as the fingers don't move yet (they ride on it past the end of the
+// line). 'wrap' marks the two muscles that only wind round the forearm's turning axis between
+// the ulna and the radius.
 export const ATTACHMENTS = {
   biceps_brachii: ['Scapula', 'Radius'],
   brachialis: ['Humerus', 'Ulna'],
@@ -59,6 +75,7 @@ export const ATTACHMENTS = {
   flexor_digitorum_superficialis: ['Humerus', 'Third metacarpal bone'],
   flexor_carpi_ulnaris: ['Humerus', 'Pisiform bone'],
   flexor_digitorum_profundus: ['Ulna', 'Third metacarpal bone'],
+  flexor_pollicis_longus: ['Radius', 'First metacarpal bone'],
   pronator_quadratus: ['Ulna', 'Radius', 'wrap'],
   brachioradialis: ['Humerus', 'Radius'],
   extensor_carpi_radialis_longus: ['Humerus', 'Second metacarpal bone'],
@@ -69,6 +86,7 @@ export const ATTACHMENTS = {
   extensor_carpi_ulnaris: ['Humerus', 'Fifth metacarpal bone'],
   supinator: ['Ulna', 'Radius', 'wrap'],
   abductor_pollicis_longus: ['Ulna', 'First metacarpal bone'],
+  extensor_pollicis_brevis: ['Radius', 'First metacarpal bone'],
   extensor_pollicis_longus: ['Ulna', 'First metacarpal bone'],
   extensor_indicis: ['Ulna', 'Second metacarpal bone'],
 };
@@ -115,6 +133,27 @@ export class ArmRig {
     this.elbow.updateMatrixWorld(true);
     this.elbow.attach(ulna);       // attach() keeps the world position
     this.forearm.attach(radius);
+    this.radius = radius;
+    // The wrist: at the head of the capitate (its contact with the lunate), with the axes from
+    // the hand's own bones (see above).
+    const at = (id) => bones.get(`${id}.${s}`).getWorldPosition(new THREE.Vector3());
+    this.wristPoint = at('Capitate bone');
+    this.handTip = at('Proximal phalanx of third finger of hand');   // head of the third metacarpal
+    const down = this.forearmAxis.clone().multiplyScalar(this.forearmAxis.y > 0 ? -1 : 1);   // toward the hand
+    this.forearmDown = down;
+    const across = at('Fifth metacarpal bone').sub(at('Second metacarpal bone'));
+    this.flexAxis = across.addScaledVector(down, -across.dot(down)).normalize();
+    this.devAxis = down.clone().cross(this.flexAxis).normalize();
+    this.wristFlex = new THREE.Object3D();
+    this.wristFlex.name = `Wrist flexion.${s}`;
+    this.wristFlex.position.copy(local(this.forearm, this.wristPoint));
+    this.forearm.add(this.wristFlex);
+    this.wristDev = new THREE.Object3D();
+    this.wristDev.name = `Wrist deviation.${s}`;
+    this.wristFlex.add(this.wristDev);
+    root.updateMatrixWorld(true);
+    this.wristDev.attach(bones.get(`Scaphoid bone.${s}`));
+    this.wristDev.attach(bones.get(`Lunate bone.${s}`));
     // Rotation signs from the anatomy rather than from the axes' directions: flexion brings
     // the forearm forward (+Z); pronation swings the lateral side of the forearm forward.
     const below = this.elbowPoint.clone().add(new THREE.Vector3(0, -0.1, 0)).applyMatrix4(rotAbout(this.elbowPoint, this.elbowAxis, 0.5));
@@ -123,6 +162,12 @@ export class ArmRig {
     const p0 = this.forearmPoint.clone().addScaledVector(this.forearmAxis, 0.18).addScaledVector(lateral, 0.02);
     const p1 = p0.clone().applyMatrix4(rotAbout(this.forearmPoint, this.forearmAxis, 0.3));
     this.sgnP = p1.z > p0.z ? 1 : -1;
+    // Wrist flexion brings the fingers forward (the palm faces forward at rest); ulnar
+    // deviation brings them toward the body's midline.
+    const tip = this.wristPoint.clone().addScaledVector(down, 0.08);
+    this.sgnF = tip.clone().applyMatrix4(rotAbout(this.wristPoint, this.flexAxis, 0.3)).z > tip.z ? 1 : -1;
+    const medial = side === 'right' ? 1 : -1;
+    this.sgnD = (tip.clone().applyMatrix4(rotAbout(this.wristPoint, this.devAxis, 0.3)).x - tip.x) * medial > 0 ? 1 : -1;
     // The source skeleton's elbow isn't quite straight: measure how far it is bent (the angle
     // between the humerus and the forearm, about the elbow axis), so the pose gives the true
     // angle and the movement can start from a straight elbow.
@@ -130,22 +175,29 @@ export class ArmRig {
     h.addScaledVector(this.elbowAxis, -h.dot(this.elbowAxis));
     f.addScaledVector(this.elbowAxis, -f.dot(this.elbowAxis));
     this.restElbow = Math.round(10 * this.sgnE * Math.atan2(h.clone().cross(f).dot(this.elbowAxis), h.dot(f)) / DEG) / 10;
-    this.restPose = Object.freeze({ elbow: this.restElbow, pron: 0 });
+    this.restPose = Object.freeze({ elbow: this.restElbow, pron: 0, flex: 0, dev: 0 });
     this.pose = { ...this.restPose };
     this.version = 0;
   }
 
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
-    if (p.elbow === this.pose.elbow && p.pron === this.pose.pron) return false;
+    if (p.elbow === this.pose.elbow && p.pron === this.pose.pron && p.flex === this.pose.flex && p.dev === this.pose.dev) return false;
     this.pose = p;
     this.elbow.quaternion.setFromAxisAngle(this.elbowAxis, this.sgnE * (p.elbow - this.restElbow) * DEG);
     this.forearm.quaternion.setFromAxisAngle(this.forearmAxis, this.sgnP * p.pron * DEG);
+    this.wristFlex.quaternion.setFromAxisAngle(this.flexAxis, this.sgnF * p.flex * DEG);
+    this.wristDev.quaternion.setFromAxisAngle(this.devAxis, this.sgnD * p.dev * DEG);
     this.version++;
     return true;
   }
 
-  isRest() { return this.pose.elbow === this.restElbow && this.pose.pron === 0; }
+  isRest() { return this.pose.elbow === this.restElbow && this.pose.pron === 0 && this.pose.flex === 0 && this.pose.dev === 0; }
+
+  // Whether a muscle from originBone to insertBone crosses the wrist.
+  crossesWrist(originBone, insertBone) {
+    return isAncestor(this.wristFlex, insertBone) && !isAncestor(this.wristFlex, originBone);
+  }
 
   // The joints between two bones (the origin bone is the nearer the body), each as the world
   // axis it turns about now and the signed angle it has turned through, for following the
@@ -155,6 +207,8 @@ export class ArmRig {
     for (const [node, axis, point, angle] of [
       [this.elbow, this.elbowAxis, this.elbowPoint, this.sgnE * (this.pose.elbow - this.restElbow) * DEG],
       [this.forearm, this.forearmAxis, this.forearmPoint, this.sgnP * this.pose.pron * DEG],
+      [this.wristFlex, this.flexAxis, this.wristPoint, this.sgnF * this.pose.flex * DEG],
+      [this.wristDev, this.devAxis, this.wristPoint, this.sgnD * this.pose.dev * DEG],
     ]) {
       if (!isAncestor(node, insertBone) || isAncestor(node, originBone)) continue;
       const w = axis.clone().transformDirection(node.parent.matrixWorld);
@@ -165,7 +219,7 @@ export class ArmRig {
 
   // The bones' long axes at rest, to tell which side of a muscle faces the bone.
   limbSegments() {
-    return [[this.shoulder, this.elbowPoint], [this.elbowPoint, this.ulnarHead]];
+    return [[this.shoulder, this.elbowPoint], [this.elbowPoint, this.ulnarHead], [this.wristPoint, this.handTip]];
   }
 }
 
@@ -240,6 +294,10 @@ export class MuscleDeformer {
     this.insertBone = bones.get(insertId);
     this.originRestInv = restWorld.get(originId).clone().invert();
     this.insertRestInv = restWorld.get(insertId).clone().invert();
+    // A muscle that crosses the wrist: its curve is found first as if the wrist were straight
+    // (the insertion carried with the radius), then bent round the wrist (see bendAtWrist).
+    this.crossWrist = rig.crossesWrist(this.originBone, this.insertBone);
+    if (this.crossWrist) this.radiusRestInv = restWorld.get(rig.radius.userData.id).clone().invert();
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
     this.rest = new Float32Array(this.pos.array);
@@ -377,11 +435,14 @@ export class MuscleDeformer {
     }
     const DO = this.originBone.matrixWorld.clone().multiply(this.originRestInv);
     const DI = this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
+    // the insertion as if the wrist were straight
+    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv) : DI;
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
     if (this.wrap) { this.updateWrap(DO, toLocal, activity); return; }
     const qO = new THREE.Quaternion().setFromRotationMatrix(DO);
-    const qI = new THREE.Quaternion().setFromRotationMatrix(DI);
-    const path = this.path(DO, DI, qO, qI);
+    const qI = new THREE.Quaternion().setFromRotationMatrix(DS);
+    const path = this.path(DO, DS, qO, qI);
+    if (this.crossWrist) this.bendAtWrist(path, DS, DI);
     const S = path.S, Lc = path.len[S];
 
     // belly length and thickening
@@ -472,7 +533,8 @@ export class MuscleDeformer {
     let psi = 2 * Math.atan2(rel.x * tEnd.x + rel.y * tEnd.y + rel.z * tEnd.z, rel.w);
     let est = 0;
     const chord = I1.clone().sub(O1).normalize();
-    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, this.insertBone)) est += angle * axis.dot(chord);
+    const twistTo = this.crossWrist ? this.rig.radius : this.insertBone;   // the wrist's own turn comes after (bendAtWrist)
+    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo)) est += angle * axis.dot(chord);
     psi += 2 * Math.PI * Math.round((est - psi) / (2 * Math.PI));
     const R = [];
     const m = new THREE.Matrix3(), tw = new THREE.Quaternion();
@@ -487,6 +549,42 @@ export class MuscleDeformer {
       return lo;
     };
     return { S, P, T, R, len, find };
+  }
+
+  // Bend the curve of a muscle that crosses the wrist round the wrist. The curve was found as if
+  // the wrist were straight (DS carries the insertion with the radius); the hand has turned from
+  // there by DI * DS^-1, a turn about the head of the capitate. The stretch of the curve within
+  // WRIST_ZONE of the wrist, measured along the forearm, turns with the hand by degrees (none on
+  // the forearm side, all of it from the end of the stretch on), points and frames alike, so the
+  // tendons keep their distance from the wrist's centre and wrap round it. The stretch ends at
+  // the insertion at the latest, so a muscle that inserts at the wrist (the flexor carpi
+  // ulnaris, on the pisiform) ends exactly on its bone.
+  bendAtWrist(path, DS, DI) {
+    const W = DI.clone().multiply(DS.clone().invert());
+    const qW = new THREE.Quaternion().setFromRotationMatrix(W);
+    if (Math.abs(qW.w) > 1 - 1e-12) return;
+    const qS = new THREE.Quaternion().setFromRotationMatrix(DS);
+    const C = this.rig.wristPoint.clone().applyMatrix4(DS);
+    const a = this.rig.forearmDown.clone().applyQuaternion(qS);
+    const { S, P, T, R, len } = path;
+    const tEnd = (P[3 * S] - C.x) * a.x + (P[3 * S + 1] - C.y) * a.y + (P[3 * S + 2] - C.z) * a.z;
+    const hi = Math.min(WRIST_ZONE, tEnd), lo = hi - 2 * WRIST_ZONE;
+    const q = new THREE.Quaternion(), id = new THREE.Quaternion(), v = new THREE.Vector3();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    for (let j = 0; j <= S; j++) {
+      const j3 = 3 * j;
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
+      const w = smooth(lo, hi, v.dot(a));
+      if (w === 0) continue;
+      q.copy(id).slerp(qW, w);
+      v.applyQuaternion(q);
+      P[j3] = C.x + v.x; P[j3 + 1] = C.y + v.y; P[j3 + 2] = C.z + v.z;
+      v.fromArray(T, j3).applyQuaternion(q).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(q));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+    }
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
   }
 
   // A muscle that only winds round the turning axis: each vertex is carried with the origin

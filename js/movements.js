@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm' };
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist' };
 
 // Movement -> the pose at the start and the end of the sweep.
 //   Elbow: flexion and extension within the listed range, the forearm in the anatomical position.
@@ -16,6 +16,9 @@ const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm' };
 //   the forearm turned the whole way: pronation from full supination (the anatomical position)
 //   through mid-way to full pronation, supination back again. The table gives each half from
 //   mid-way (pronation 0 to 90, supination 0 to 90), so the sweep covers both.
+//   Wrist: from straight to the end of the listed range, the arm otherwise at rest (the elbow as
+//   the skeleton stands, the forearm in the anatomical position, palm forward).
+// A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
   radio_ulnar: (mv, table) => {
@@ -25,6 +28,14 @@ const ANIMATED = {
     return mv.movement === 'pronation'
       ? { start: { elbow: 90, pron: 0 }, end: { elbow: 90, pron: sup + pro } }
       : { start: { elbow: 90, pron: sup + pro }, end: { elbow: 90, pron: 0 } };
+  },
+  wrist: (mv) => {
+    const k = {
+      flexion: ['flex', 1], extension: ['flex', -1], 'radial deviation': ['dev', -1], 'ulnar deviation': ['dev', 1],
+    }[mv.movement];
+    if (!k) return null;
+    const [key, sign] = k;
+    return { start: { [key]: sign * mv.range.from }, end: { [key]: sign * mv.range.to } };
   },
 };
 
@@ -36,7 +47,11 @@ const WINDOWS = {
 };
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const lerpPose = (a, b, t) => ({ elbow: a.elbow + (b.elbow - a.elbow) * t, pron: a.pron + (b.pron - a.pron) * t });
+const lerpPose = (a, b, t) => {
+  const out = {};
+  for (const k of Object.keys(a)) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
+};
 
 export function movementsFrom(table) {
   const out = [];
@@ -44,7 +59,9 @@ export function movementsFrom(table) {
     const pose = ANIMATED[mv.joint];
     if (!pose) continue;
     const id = `${mv.joint}.${mv.movement}`;
-    const { start, end } = pose(mv, table.movements);
+    const poses = pose(mv, table.movements);
+    if (!poses) continue;
+    const { start, end } = poses;
     out.push({
       id, joint: mv.joint, movement: mv.movement, range: mv.range, note: mv.note || '',
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
@@ -84,6 +101,13 @@ export function describePose(pose) {
   // pron is counted from full supination; mid-way is 90
   const fromMid = Math.round(pose.pron - 90);
   parts.push(fromMid === 0 ? 'forearm mid-way' : fromMid < 0 ? `forearm ${-fromMid}° supinated` : `forearm ${fromMid}° pronated`);
+  const flex = Math.round(pose.flex || 0), dev = Math.round(pose.dev || 0);
+  if (flex || dev) {
+    const w = [];
+    if (flex) w.push(flex > 0 ? `${flex}° flexed` : `${-flex}° extended`);
+    if (dev) w.push(dev > 0 ? `${dev}° ulnar deviation` : `${-dev}° radial deviation`);
+    parts.push(`wrist ${w.join(', ')}`);
+  }
   return parts.join(' · ');
 }
 
@@ -132,17 +156,20 @@ export function createPlayer({ rigs, movements, onChange }) {
     for (const s of ['right', 'left']) state.from[s] = poseOf(s);
   }
 
+  // a movement's pose, with the joints it doesn't name at rest
+  const full = (side, pose) => ({ ...rigs[side].restPose, ...pose });
+
   function target(side) {
     const mv = state.movement;
     if (!mv || !state.sides.includes(side)) return { ...rigs[side].restPose };
-    return lerpPose(mv.start, mv.end, state.p);
+    return lerpPose(full(side, mv.start), full(side, mv.end), state.p);
   }
 
   function apply(setupT = null) {
     for (const s of ['right', 'left']) {
       let pose = target(s);
       if (setupT !== null) {
-        const to = state.phase !== 'home' && state.movement && state.sides.includes(s) ? state.movement.start : rigs[s].restPose;
+        const to = state.phase !== 'home' && state.movement && state.sides.includes(s) ? full(s, state.movement.start) : rigs[s].restPose;
         pose = lerpPose(state.from[s], to, ease(setupT));
       }
       rigs[s].setPose(pose);

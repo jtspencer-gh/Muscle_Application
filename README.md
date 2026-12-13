@@ -95,6 +95,10 @@ python3 -m http.server 8000
 # then open http://localhost:8000/
 ```
 
+## Deploying
+
+The site is served by GitHub Pages from `main`: every merge starts the *pages build and deployment* workflow, which publishes the repository as it is. There is no build step. When `js/` or `style.css` changes, bump the `?v=` version in `index.html` and the imports, so browsers fetch the new files. If a deployment hangs (stuck in *syncing files* or queued without a runner), it is GitHub's side. Re-running a stuck run may not help; the next merge to `main` starts a fresh deployment of the latest version.
+
 ## Model conventions
 
 | | |

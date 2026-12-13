@@ -3,10 +3,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=18';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=18';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=18';
-import { createPlayer, movementsFrom } from './movements.js?v=18';
+import { createMusclePanel } from './muscle-panel.js?v=19';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=19';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=19';
+import { createPlayer, movementsFrom } from './movements.js?v=19';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -120,7 +120,7 @@ ready.then(() => loader.load(
     const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
 
     // The joints that move so far, and the movements they play (from the master action table).
-    rigs = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot) };
+    rigs = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot, jointAxes.hand), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot, jointAxes.hand) };
     player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
 
     // The muscles, one data file per region, loaded one after another.
@@ -190,12 +190,15 @@ function shapeMuscles(list, restWorld) {
       if (ends) {
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: rigs[side], bones, restWorld,
-          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap',
+          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
         });
       } else if (inMovement(m.id)) {
         shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });
       }
-      if (shaper) player.register(m.id, side, shaper);
+      if (shaper) {
+        mesh.userData.shaper = shaper;   // for looking into from the console
+        player.register(m.id, side, shaper);
+      }
     }
     m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));
     if (m.movements.length) m.kind = 'animated';

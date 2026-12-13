@@ -10,5 +10,124 @@
     "forearm_point": [-0.232808, 1.106472, -0.033102],
     "forearm_axis": [-0.060445, -0.979303, 0.193161],
     "ulnar_head": [-0.247623, 0.86645, 0.014241]
+  },
+  "hand": {
+    "source": "Fitted to the bones in models/skeleton.glb by tools/fit_hand_axes.py (see its notes).",
+    "fit": {
+      "PIP2": { "rms_mm": 0.26, "points": 45 },
+      "DIP2": { "rms_mm": 0.23, "points": 38 },
+      "MCP2": { "rms_mm": 0.54, "points": 43, "radius_mm": 7.2 },
+      "PIP3": { "rms_mm": 0.31, "points": 32 },
+      "DIP3": { "rms_mm": 0.23, "points": 29 },
+      "MCP3": { "rms_mm": 0.36, "points": 38, "radius_mm": 7.4 },
+      "PIP4": { "rms_mm": 0.28, "points": 48 },
+      "DIP4": { "rms_mm": 0.26, "points": 52 },
+      "MCP4": { "rms_mm": 0.38, "points": 19, "radius_mm": 6.8 },
+      "PIP5": { "rms_mm": 0.21, "points": 51 },
+      "DIP5": { "rms_mm": 0.28, "points": 23 },
+      "MCP5": { "rms_mm": 0.39, "points": 42, "radius_mm": 6.2 },
+      "IP1": { "rms_mm": 0.28, "points": 39 },
+      "CMC1": { "rms_mm": 0.64, "points": 29, "radius_mm": 5.1 }
+    },
+    "joints": {
+      "PIP2": {
+        "near": "Proximal phalanx of second finger of hand",
+        "far": "Middle phalanx of second finger of hand",
+        "point": [-0.308337, 0.737036, 0.053031],
+        "axis": [0.930347, -0.341143, 0.134447],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "DIP2": {
+        "near": "Middle phalanx of second finger of hand",
+        "far": "Distal phalanx of second finger of hand",
+        "point": [-0.316373, 0.720477, 0.070475],
+        "axis": [0.928201, -0.366291, -0.065374],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "MCP2": {
+        "near": "Second metacarpal bone",
+        "far": "Proximal phalanx of second finger of hand",
+        "point": [-0.294407, 0.773811, 0.03663],
+        "axis": [0.964438, -0.241077, 0.108354],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "PIP3": {
+        "near": "Proximal phalanx of third finger of hand",
+        "far": "Middle phalanx of third finger of hand",
+        "point": [-0.280763, 0.734781, 0.060285],
+        "axis": [0.992588, -0.032449, 0.117112],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "DIP3": {
+        "near": "Middle phalanx of third finger of hand",
+        "far": "Distal phalanx of third finger of hand",
+        "point": [-0.285024, 0.711346, 0.079109],
+        "axis": [0.99475, -0.102259, 0.003949],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "MCP3": {
+        "near": "Third metacarpal bone",
+        "far": "Proximal phalanx of third finger of hand",
+        "point": [-0.274013, 0.7758, 0.036449],
+        "axis": [0.991611, -0.044112, 0.121499],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "PIP4": {
+        "near": "Proximal phalanx of fourth finger of hand",
+        "far": "Middle phalanx of fourth finger of hand",
+        "point": [-0.257253, 0.740068, 0.058195],
+        "axis": [0.982866, -2.7e-05, 0.184321],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "DIP4": {
+        "near": "Middle phalanx of fourth finger of hand",
+        "far": "Distal phalanx of fourth finger of hand",
+        "point": [-0.257191, 0.718667, 0.07913],
+        "axis": [0.988983, 0.122307, 0.083392],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "MCP4": {
+        "near": "Fourth metacarpal bone",
+        "far": "Proximal phalanx of fourth finger of hand",
+        "point": [-0.254883, 0.779365, 0.035726],
+        "axis": [0.983649, 0.119336, 0.134881],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "PIP5": {
+        "near": "Proximal phalanx of fifth finger of hand",
+        "far": "Middle phalanx of fifth finger of hand",
+        "point": [-0.233898, 0.753895, 0.056389],
+        "axis": [0.972876, 0.185073, -0.13878],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "DIP5": {
+        "near": "Middle phalanx of fifth finger of hand",
+        "far": "Distal phalanx of fifth finger of hand",
+        "point": [-0.23018, 0.736556, 0.070527],
+        "axis": [0.999151, 0.015961, 0.037993],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "MCP5": {
+        "near": "Fifth metacarpal bone",
+        "far": "Proximal phalanx of fifth finger of hand",
+        "point": [-0.238168, 0.786263, 0.038838],
+        "axis": [0.976724, 0.168608, -0.132599],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      },
+      "IP1": {
+        "near": "Proximal phalanx of first finger of hand",
+        "far": "Distal phalanx of first finger of hand",
+        "point": [-0.324953, 0.790053, 0.059241],
+        "axis": [0.455213, -0.717531, -0.52719],
+        "toward": [0.777254, 0.08336, 0.62364]
+      },
+      "CMC1": {
+        "near": "Trapezium bone",
+        "far": "First metacarpal bone",
+        "point": [-0.288421, 0.839913, 0.028323],
+        "axis": [-0.789226, 0.555673, -0.261438],
+        "toward": [-0.110019, 0.290896, 0.950408]
+      }
+    }
   }
 }

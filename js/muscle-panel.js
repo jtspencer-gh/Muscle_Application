@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose } from './movements.js?v=18';
+import { roleOf, describePose } from './movements.js?v=19';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
 // crosses, and the controls. The Action list holds the movements of the joints that move so
@@ -196,7 +196,13 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
       ? 'Elbow bent to 90°; the forearm turns the whole way, from full supination to full pronation or back (90° each side of mid-way).'
       : mv.joint === 'wrist'
         ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, from a straight wrist, the forearm in the anatomical position (palm forward).`
-        : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
+        : mv.joint === 'fingers'
+          ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the knuckles (MCP), all four fingers together, ${fingerJoints(mv)}; the wrist straight.`
+          : mv.joint === 'thumb' && mv.movement === 'abduction'
+            ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the thumb's carpometacarpal joint, from where it rests: the thumb moves forward, away from the palm (palmar abduction).`
+            : mv.joint === 'thumb'
+              ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the thumb's IP joint (its end joint), 0° being straight.`
+              : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
     const lines = [
       `${mv.label}: ${span}`,
       `Prime movers: ${mv.prime.map(name).join(', ')}.`,
@@ -204,6 +210,13 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
     if (mv.assist.length) lines.push(`Assisting: ${mv.assist.map(name).join(', ')}.`);
     if (mv.note) lines.push(mv.note);
     el.note.textContent = lines.join(' ');
+  }
+
+  // "the middle joints (PIP) through 100° and the end joints (DIP) through 90°", from the table
+  function fingerJoints(mv) {
+    const J = mv.joints || {};
+    const name = { PIP: 'the middle joints (PIP)', DIP: 'the end joints (DIP)' };
+    return Object.keys(name).filter((j) => J[j] !== undefined).map((j) => `${name[j]} through ${J[j]}°`).join(' and ');
   }
 
   el.action.addEventListener('change', describe);
@@ -221,7 +234,7 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
   // called by the player whenever the pose changes
   function showProgress(info) {
     if (document.activeElement !== el.scrub) el.scrub.value = Math.round(info.p * 1000);
-    el.readout.textContent = info.phase === 'idle' ? '' : describePose(info.pose);
+    el.readout.textContent = info.phase === 'idle' ? '' : describePose(info.pose, info.rest);
   }
 
   function select(m) {

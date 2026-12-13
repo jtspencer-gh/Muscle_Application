@@ -61,10 +61,11 @@ const DEG = Math.PI / 180;
 const WRIST_ZONE = 0.02;   // half the length of the stretch of a tendon that bends round the wrist
 
 // The bones each muscle that crosses the elbow or the forearm joints pulls between. Only
-// these change shape; every other muscle rides rigidly on its bone. Tendons that reach the
-// fingers use one hand bone, as the fingers don't move yet (they ride on it past the end of the
-// line). 'wrap' marks the two muscles that only wind round the forearm's turning axis between
-// the ulna and the radius.
+// these change shape; every other muscle rides rigidly on its bone. 'wrap' marks the two
+// muscles that only wind round the forearm's turning axis between the ulna and the radius.
+// 'digits' marks the muscles whose tendons run on into the fingers or the thumb: their line of
+// action ends at one bone of the hand, and their slips in the digits bend with the digits'
+// joints (DigitSlips).
 export const ATTACHMENTS = {
   biceps_brachii: ['Scapula', 'Radius'],
   brachialis: ['Humerus', 'Ulna'],
@@ -72,23 +73,23 @@ export const ATTACHMENTS = {
   pronator_teres: ['Humerus', 'Radius'],
   flexor_carpi_radialis: ['Humerus', 'Second metacarpal bone'],
   palmaris_longus: ['Humerus', 'Third metacarpal bone'],
-  flexor_digitorum_superficialis: ['Humerus', 'Third metacarpal bone'],
+  flexor_digitorum_superficialis: ['Humerus', 'Third metacarpal bone', 'digits'],
   flexor_carpi_ulnaris: ['Humerus', 'Pisiform bone'],
-  flexor_digitorum_profundus: ['Ulna', 'Third metacarpal bone'],
-  flexor_pollicis_longus: ['Radius', 'First metacarpal bone'],
+  flexor_digitorum_profundus: ['Ulna', 'Third metacarpal bone', 'digits'],
+  flexor_pollicis_longus: ['Radius', 'First metacarpal bone', 'digits'],
   pronator_quadratus: ['Ulna', 'Radius', 'wrap'],
   brachioradialis: ['Humerus', 'Radius'],
   extensor_carpi_radialis_longus: ['Humerus', 'Second metacarpal bone'],
   extensor_carpi_radialis_brevis: ['Humerus', 'Third metacarpal bone'],
   anconeus: ['Humerus', 'Ulna'],
-  extensor_digitorum: ['Humerus', 'Third metacarpal bone'],
-  extensor_digiti_minimi: ['Humerus', 'Fifth metacarpal bone'],
+  extensor_digitorum: ['Humerus', 'Third metacarpal bone', 'digits'],
+  extensor_digiti_minimi: ['Humerus', 'Fifth metacarpal bone', 'digits'],
   extensor_carpi_ulnaris: ['Humerus', 'Fifth metacarpal bone'],
   supinator: ['Ulna', 'Radius', 'wrap'],
-  abductor_pollicis_longus: ['Ulna', 'First metacarpal bone'],
-  extensor_pollicis_brevis: ['Radius', 'First metacarpal bone'],
-  extensor_pollicis_longus: ['Ulna', 'First metacarpal bone'],
-  extensor_indicis: ['Ulna', 'Second metacarpal bone'],
+  abductor_pollicis_longus: ['Ulna', 'First metacarpal bone', 'digits'],
+  extensor_pollicis_brevis: ['Radius', 'First metacarpal bone', 'digits'],
+  extensor_pollicis_longus: ['Ulna', 'First metacarpal bone', 'digits'],
+  extensor_indicis: ['Ulna', 'Second metacarpal bone', 'digits'],
 };
 
 
@@ -105,7 +106,7 @@ function rotAbout(point, axis, angle) {
 
 // ------------------------------------------------------------------ the rig of one arm
 export class ArmRig {
-  constructor(side, axes, bones, root) {
+  constructor(side, axes, bones, root, hand) {
     this.side = side;
     const mx = side === 'right' ? 1 : -1;   // the axes are stored for the right arm
     const v = (a) => new THREE.Vector3(a[0] * mx, a[1], a[2]);
@@ -175,24 +176,119 @@ export class ArmRig {
     h.addScaledVector(this.elbowAxis, -h.dot(this.elbowAxis));
     f.addScaledVector(this.elbowAxis, -f.dot(this.elbowAxis));
     this.restElbow = Math.round(10 * this.sgnE * Math.atan2(h.clone().cross(f).dot(this.elbowAxis), h.dot(f)) / DEG) / 10;
-    this.restPose = Object.freeze({ elbow: this.restElbow, pron: 0, flex: 0, dev: 0 });
+    root.updateMatrixWorld(true);
+    this.handRestInv = this.wristDev.matrixWorld.clone().invert();
+    const rest = { elbow: this.restElbow, pron: 0, flex: 0, dev: 0 };
+    this.setUpHand(hand, bones, root, v, s, rest);
+    this.restPose = Object.freeze(rest);
     this.pose = { ...this.restPose };
     this.version = 0;
   }
 
+  // The fingers and the thumb: a joint node on each fitted axis (models/joint_axes.json, "hand"),
+  // between the bone nearer the wrist and the one beyond it, which hangs on the node. Each
+  // finger turns at its MCP, PIP and DIP joints; the thumb at its CMC joint (abduction) and its
+  // IP joint. A positive turn brings the farther bone the way the joint's `toward` points (the
+  // palm for the fingers and for thumb abduction, the thumb's own palmar side at its IP joint).
+  // Like the elbow, the source skeleton's fingers are a little bent: each joint's rest angle is
+  // measured between the long axes of its two bones, so the pose gives true angles.
+  setUpHand(hand, bones, root, v, s, rest) {
+    this.handJoints = [];
+    this.digits = [];
+    if (!hand) return;
+    const at = (bone) => bone.getWorldPosition(new THREE.Vector3());
+    const farthest = (bone, from) => {
+      const pos = bone.geometry.attributes.position, p = new THREE.Vector3(), best = new THREE.Vector3();
+      let bd = -1;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(bone.matrixWorld);
+        const d = p.distanceToSquared(from);
+        if (d > bd) { bd = d; best.copy(p); }
+      }
+      return best;
+    };
+    const byKey = {};
+    for (const [key, j] of Object.entries(hand.joints)) {
+      const near = bones.get(`${j.near}.${s}`), far = bones.get(`${j.far}.${s}`);
+      if (!near || !far) continue;
+      root.updateMatrixWorld(true);
+      const point = v(j.point), axis = v(j.axis).normalize(), toward = v(j.toward).normalize();
+      const node = new THREE.Object3D();
+      node.name = `${key} joint.${s}`;
+      node.position.copy(near.worldToLocal(point.clone()));
+      near.add(node);
+      root.updateMatrixWorld(true);
+      node.attach(far);
+      const c = new THREE.Box3().setFromObject(far).getCenter(new THREE.Vector3());
+      const moved = c.clone().applyMatrix4(rotAbout(point, axis, 0.3)).sub(c);
+      const sgn = moved.dot(toward) > 0 ? 1 : -1;
+      byKey[key] = { key: key.toLowerCase(), node, point, axis, toward, sgn, near, far };
+      this.handJoints.push(byKey[key]);
+    }
+    root.updateMatrixWorld(true);
+    // the digits, each a chain of joints along a line from the wrist to the fingertip; the line
+    // also carries the tendons that bend round those joints (see DigitSlips)
+    const chain = (id, keys, start) => {
+      const joints = keys.map((k) => byKey[k]);
+      if (joints.some((j) => !j)) return;
+      const last = joints[joints.length - 1];
+      const tip = farthest(last.far, last.point);
+      this.digits.push({ id, joints, line: [start, ...joints.map((j) => j.point), tip] });
+    };
+    for (const f of [2, 3, 4, 5]) chain(`finger${f}`, [`MCP${f}`, `PIP${f}`, `DIP${f}`], at(byKey[`MCP${f}`].near));
+    // the thumb's line starts 2.5 cm back from its CMC joint along the first metacarpal, over the
+    // carpus where its tendons run
+    if (byKey.CMC1 && byKey.IP1) {
+      const cmc = byKey.CMC1, ip = byKey.IP1;
+      const back = cmc.point.clone().sub(at(ip.near)).normalize();
+      const start = cmc.point.clone().addScaledVector(back, 0.025);
+      const joints = [cmc, ip];
+      const tip = farthest(ip.far, ip.point);
+      this.digits.push({ id: 'thumb', joints, line: [start, cmc.point, at(ip.near), ip.point, tip] });
+    }
+    // rest angles: between the long axes of the two bones, about the joint's axis; for thumb
+    // abduction, the first metacarpal's angle out of the plane of the palm
+    for (const d of this.digits) {
+      const pts = d.line;
+      d.joints.forEach((j) => {
+        const i = pts.indexOf(j.point);
+        const a = pts[i].clone().sub(pts[i - 1]), b = pts[i + 1].clone().sub(pts[i]);
+        a.addScaledVector(j.axis, -a.dot(j.axis));
+        b.addScaledVector(j.axis, -b.dot(j.axis));
+        // thumb abduction: how far the first metacarpal stands out of the plane of the palm
+        j.rest = j.key === 'cmc1'
+          ? Math.round(10 * Math.asin(b.normalize().dot(j.toward)) / DEG) / 10
+          : Math.round(10 * j.sgn * Math.atan2(a.clone().cross(b).dot(j.axis), a.dot(b)) / DEG) / 10;
+        rest[j.key] = j.rest;
+      });
+    }
+  }
+
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
-    if (p.elbow === this.pose.elbow && p.pron === this.pose.pron && p.flex === this.pose.flex && p.dev === this.pose.dev) return false;
+    let same = true;
+    for (const k of Object.keys(p)) if (p[k] !== this.pose[k]) { same = false; break; }
+    if (same) return false;
     this.pose = p;
     this.elbow.quaternion.setFromAxisAngle(this.elbowAxis, this.sgnE * (p.elbow - this.restElbow) * DEG);
     this.forearm.quaternion.setFromAxisAngle(this.forearmAxis, this.sgnP * p.pron * DEG);
     this.wristFlex.quaternion.setFromAxisAngle(this.flexAxis, this.sgnF * p.flex * DEG);
     this.wristDev.quaternion.setFromAxisAngle(this.devAxis, this.sgnD * p.dev * DEG);
+    for (const j of this.handJoints) j.node.quaternion.setFromAxisAngle(j.axis, this.turn(j));
     this.version++;
     return true;
   }
 
-  isRest() { return this.pose.elbow === this.restElbow && this.pose.pron === 0 && this.pose.flex === 0 && this.pose.dev === 0; }
+  // a hand joint's turn from rest, in radians, about its axis
+  turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
+
+  isRest() {
+    for (const k of Object.keys(this.restPose)) if (this.pose[k] !== this.restPose[k]) return false;
+    return true;
+  }
+
+  // How the hand (everything beyond the wrist) has moved from rest, as a world matrix.
+  handDelta() { return this.wristDev.matrixWorld.clone().multiply(this.handRestInv); }
 
   // Whether a muscle from originBone to insertBone crosses the wrist.
   crossesWrist(originBone, insertBone) {
@@ -226,6 +322,291 @@ export class ArmRig {
 function isAncestor(node, obj) {
   for (let o = obj; o; o = o.parent) if (o === node) return true;
   return false;
+}
+
+// ------------------------------------------------------------------ tendons in the fingers
+// A muscle whose tendons run on into the fingers or the thumb (the long flexors and extensors of
+// the digits) has, beyond the wrist, one slip per digit it reaches. Each slip has a centreline
+// (the middle of the tendon, every 2 mm along the digit's line from the wrist to its tip) and
+// each of its vertices is stored as an arc length along that centreline and an offset across it.
+// When the digit's joints turn:
+//   * The centreline is carried with the bones. Where it runs on the outside of a bend (the
+//     extensors over the knuckles as the fingers flex) it wraps round the joint, keeping its
+//     distance from the joint's axis, over 5 mm each side of the joint or 0.8 times that
+//     distance if more (as far as the next joint allows). Where it runs on the
+//     inside (the flexors), it takes a smooth short cut across the bend instead of folding, over
+//     up to 1.6 times its distance from the axis each side, as the pulleys of the tendon sheath
+//     hold it.
+//   * The tendon keeps its length and slides: its end stays on the bone it inserts on, and the
+//     slip's length change, the tendon's excursion, is taken up proximally, mostly in the palm
+//     (where the tendon is a plain cord) and by the belly in the forearm, which shortens (and,
+//     working, thickens) for the flexors and is drawn out for the extensors (MuscleDeformer).
+//   * Each cross-section turns with the bones it lies on.
+// A vertex near more than one slip (where the slips of one muscle part in the palm) follows each
+// in proportion to how near it is, so they part without a seam.
+const BIN = 0.002;   // spacing of the centreline samples
+const DZ = 0.005;    // half the stretch a tendon wraps over, on the outside of a bend (at least)
+const NEAR = 0.025;  // vertices further than this from every digit's line are not in a slip
+
+function lineProjector(line) {
+  const A = [0];
+  for (let k = 1; k < line.length; k++) A.push(A[k - 1] + line[k].distanceTo(line[k - 1]));
+  const seg = new THREE.Vector3(), q = new THREE.Vector3();
+  const project = (p) => {
+    let bd = Infinity, bt = 0;
+    for (let k = 0; k + 1 < line.length; k++) {
+      seg.subVectors(line[k + 1], line[k]);
+      const len = seg.length();
+      let u = q.subVectors(p, line[k]).dot(seg) / (len * len);
+      if (k > 0 || u > 0) u = Math.min(1, Math.max(0, u));   // before the start: negative
+      const d = q.copy(line[k]).addScaledVector(seg, u).distanceTo(p);
+      if (d < bd) { bd = d; bt = A[k] + u * len; }
+    }
+    return { t: bt, dist: bd };
+  };
+  return { A, project };
+}
+
+// index and fraction of t within ascending samples x (extrapolating past the ends)
+function locate(x, t) {
+  const n = x.length;
+  if (t <= x[0]) return [0, (t - x[0]) / Math.max(1e-9, x[1] - x[0])];
+  if (t >= x[n - 1]) return [n - 2, 1 + (t - x[n - 1]) / Math.max(1e-9, x[n - 1] - x[n - 2])];
+  let lo = 0, hi = n - 2;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (x[mid] <= t) lo = mid; else hi = mid - 1; }
+  return [lo, (t - x[lo]) / Math.max(1e-9, x[lo + 1] - x[lo])];
+}
+
+const lerp3 = (A, j, f, out) => out.set(
+  A[3 * j] + f * (A[3 * j + 3] - A[3 * j]), A[3 * j + 1] + f * (A[3 * j + 4] - A[3 * j + 1]), A[3 * j + 2] + f * (A[3 * j + 5] - A[3 * j + 2]));
+
+export class DigitSlips {
+  constructor(P, rig) {
+    this.rig = rig;
+    this.slips = [];
+    const n = P.length / 3;
+    const digits = rig.digits || [];
+    if (!digits.length) return;
+    const proj = digits.map((d) => lineProjector(d.line));
+    const p = new THREE.Vector3();
+    const T = digits.map(() => new Float32Array(n));
+    const D = digits.map(() => new Float32Array(n));
+    const best = new Int8Array(n).fill(-1);
+    for (let i = 0; i < n; i++) {
+      p.fromArray(P, 3 * i);
+      let bd = NEAR;
+      digits.forEach((d, c) => {
+        const r = proj[c].project(p);
+        T[c][i] = r.t; D[c][i] = r.dist;
+        if (r.t > 0 && r.dist < bd) { bd = r.dist; best[i] = c; }
+      });
+    }
+    digits.forEach((d, c) => {
+      const own = [];
+      let tEnd = 0;
+      for (let i = 0; i < n; i++) if (best[i] === c) { own.push(i); tEnd = Math.max(tEnd, T[c][i]); }
+      if (own.length < 8) return;
+      const A = proj[c].A;
+      // the joints it crosses (or reaches into, like the abductor pollicis longus at the base of
+      // the thumb's metacarpal)
+      const joints = d.joints.map((j) => ({ j, t: A[d.line.indexOf(j.point)] })).filter((x) => tEnd > x.t - 0.002);
+      if (!joints.length) return;
+      // centreline: the middle of each 2 mm of the slip
+      const K = Math.max(2, Math.ceil(tEnd / BIN));
+      const cen = Array.from({ length: K }, () => new THREE.Vector3());
+      const cnt = new Float64Array(K);
+      for (const i of own) {
+        const k = Math.min(K - 1, Math.floor(T[c][i] / BIN));
+        cen[k].x += P[3 * i]; cen[k].y += P[3 * i + 1]; cen[k].z += P[3 * i + 2]; cnt[k]++;
+      }
+      for (let k = 0; k < K; k++) if (cnt[k]) cen[k].divideScalar(cnt[k]);
+      fillGaps(new Float64Array(K), cnt, cen);
+      for (let r = 0; r < 2; r++) smoothVecs(cen);
+      const tk = Float64Array.from({ length: K }, (_, k) => (k + 0.5) * BIN);
+      const C = new Float64Array(3 * K), Tg = new Float64Array(3 * K), len = new Float64Array(K);
+      cen.forEach((v, k) => v.toArray(C, 3 * k));
+      for (let k = 1; k < K; k++) len[k] = len[k - 1] + cen[k].distanceTo(cen[k - 1]);
+      const tg = new THREE.Vector3();
+      for (let k = 0; k < K; k++) {
+        tg.subVectors(cen[Math.min(K - 1, k + 1)], cen[Math.max(0, k - 1)]).normalize().toArray(Tg, 3 * k);
+      }
+      // frames carried along the rest centreline, starting square to the world
+      const Q = [];
+      let q = new THREE.Quaternion();
+      const ta = new THREE.Vector3(), tb = new THREE.Vector3();
+      for (let k = 0; k < K; k++) {
+        if (k) q = new THREE.Quaternion().setFromUnitVectors(ta.fromArray(Tg, 3 * k - 3), tb.fromArray(Tg, 3 * k)).multiply(q);
+        Q.push(q.clone());
+      }
+      const Qm = Q.map((x) => new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(x)).elements.slice());
+      // each joint: which side of it the slip runs on, how far from its axis, and the stretch it bends over
+      const at = (t, out) => { const [j, f] = locate(tk, t); return lerp3(C, j, f, out); };
+      const js = joints.map(({ j, t }, m) => {
+        const off = at(t, new THREE.Vector3()).sub(j.point);
+        off.addScaledVector(j.axis, -off.dot(j.axis));
+        const prev = m ? joints[m - 1].t : 0, next = m + 1 < joints.length ? joints[m + 1].t : Infinity;
+        const room = 0.45 * Math.min(t - prev, next - t);
+        const z = Math.min(Math.max(DZ, 0.8 * off.length()), room);
+        return { joint: j, t, side: off.dot(j.toward) > 0 ? 1 : -1, z, W: Math.max(z, Math.min(1.6 * off.length(), room)) };
+      });
+      // where the slide is taken up: mostly before the first joint's stretch (the palm)
+      const sB = js[0].t - js[0].W;
+      const G = new Float64Array(K);
+      for (let k = 1; k < K; k++) G[k] = G[k - 1] + (tk[k] < sB ? 1 : 0.1) * (len[k] - len[k - 1]);
+      for (let k = 1; k < K; k++) G[k] /= G[K - 1];
+      // the vertices near this slip
+      const verts = [];
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        if (T[c][i] <= 0 || D[c][i] > NEAR) continue;
+        const [j, f] = locate(tk, T[c][i]);
+        const s0 = len[j] + f * (len[j + 1] - len[j]);
+        lerp3(C, j, f, v);
+        verts.push({ i, s0, d: v.distanceTo(p.fromArray(P, 3 * i)) });
+      }
+      this.slips.push({ digit: d.id, joints: js, K, tk, C, Tg, len, Qm, G, tEnd, own: own.length, verts });
+    });
+    if (!this.slips.length) return;
+    // per vertex: the slips it follows, with weights, its arc length and its offset in the slip's frame
+    const near = new Map();
+    for (const [c, sl] of this.slips.entries()) for (const x of sl.verts) {
+      if (!near.has(x.i)) near.set(x.i, []);
+      near.get(x.i).push([c, x.s0, x.d]);
+    }
+    this.vi = []; this.vw = [];
+    const off = new THREE.Vector3(), cen = new THREE.Vector3(), tg = new THREE.Vector3();
+    for (const [i, list] of near) {
+      const dmin = Math.min(...list.map((x) => x[2]));
+      const fade = 1 - smooth(0.008, 0.02, dmin);
+      if (fade <= 0) continue;
+      const keep = list.filter((x) => x[2] < dmin + 0.004).map((x) => [...x, Math.exp(-(((x[2] - dmin) / 0.0015) ** 2))]);
+      const tot = keep.reduce((a, x) => a + x[3], 0);
+      const ws = [];
+      for (const [c, s0, , w] of keep) {
+        const sl = this.slips[c];
+        const [j, f] = locate(sl.len, s0);
+        const jj = Math.min(sl.K - 2, j), ff = Math.min(1, Math.max(0, f));
+        lerp3(sl.C, jj, ff, cen);
+        if (s0 < 0) cen.addScaledVector(tg.fromArray(sl.Tg, 0), s0);
+        else if (s0 > sl.len[sl.K - 1]) cen.addScaledVector(tg.fromArray(sl.Tg, 3 * (sl.K - 1)), s0 - sl.len[sl.K - 1]);
+        off.fromArray(P, 3 * i).sub(cen);
+        // into the frame at s0 (transpose of the rest frame)
+        const A = sl.Qm[jj], B = sl.Qm[jj + 1], m = 1 - ff;
+        const R = A.map((a, e) => m * a + ff * B[e]);
+        ws.push({ c, w: (fade * w) / tot, s0, ox: R[0] * off.x + R[1] * off.y + R[2] * off.z, oy: R[3] * off.x + R[4] * off.y + R[5] * off.z, oz: R[6] * off.x + R[7] * off.y + R[8] * off.z });
+      }
+      this.vi.push(i); this.vw.push(ws);
+    }
+    for (const sl of this.slips) delete sl.verts;
+  }
+
+  get active() { return this.slips.length > 0; }
+
+  // Shape the slips for the hand's pose. Returns the mean change in the slips' length (the
+  // tendon's excursion; negative when the fingers' joints have shortened it).
+  pose() {
+    const rig = this.rig;
+    let sum = 0, wsum = 0;
+    const m4 = new THREE.Matrix4(), M = new THREE.Matrix4(), v = new THREE.Vector3(), t3 = new THREE.Vector3();
+    for (const sl of this.slips) {
+      const th = sl.joints.map((x) => rig.turn(x.joint));
+      sl.still = th.every((a) => Math.abs(a) < 1e-9);
+      sl.delta = 0;
+      if (sl.still) { wsum += sl.own; continue; }
+      const { K, tk, C, Tg, Qm, joints, tEnd } = sl;
+      // the inside of a bend: the side the far bone turns toward (flexion turns toward `toward`)
+      const inside = joints.map((x, m) => x.side * Math.sign(th[m] * x.joint.sgn) > 0);
+      const lohi = joints.map((x, m) => {
+        const h = inside[m] ? x.W : x.z;
+        const hi = Math.min(x.t + h, tEnd);
+        return [hi - 2 * h, hi];
+      });
+      const Mt = (t, out) => {
+        out.identity();
+        joints.forEach((x, m) => {
+          const w = smooth(lohi[m][0], lohi[m][1], t);
+          if (w > 0) out.multiply(m4.copy(rotAbout(x.joint.point, x.joint.axis, th[m] * w)));
+        });
+        return out;
+      };
+      const Cd = new Float64Array(3 * K), Rd = [], Rk = [];
+      const rot = new THREE.Matrix3();
+      for (let k = 0; k < K; k++) {
+        Mt(tk[k], M);
+        v.fromArray(C, 3 * k).applyMatrix4(M).toArray(Cd, 3 * k);
+        rot.setFromMatrix4(M);
+        Rk.push(rot.clone());
+      }
+      // on the inside of a bend: a smooth short cut between the ends of the stretch
+      joints.forEach((x, m) => {
+        if (!inside[m] || lohi[m][1] >= tEnd - 1e-6) return;
+        const [ta, tb] = lohi[m];
+        const ends = [ta, tb].map((t) => {
+          const [j, f] = locate(tk, t);
+          const r = lerp3(C, j, f, new THREE.Vector3());
+          const tr = lerp3(Tg, j, f, new THREE.Vector3()).normalize();
+          const Mx = Mt(t, new THREE.Matrix4());
+          return { r, tr, d: r.clone().applyMatrix4(Mx), td: tr.clone().transformDirection(Mx) };
+        });
+        const herm = (a, b, ta_, tb_, u, out) => {
+          const mlen = a.distanceTo(b), u2 = u * u, u3 = u2 * u;
+          return out.set(0, 0, 0).addScaledVector(a, 2 * u3 - 3 * u2 + 1).addScaledVector(ta_, (u3 - 2 * u2 + u) * mlen)
+            .addScaledVector(b, -2 * u3 + 3 * u2).addScaledVector(tb_, (u3 - u2) * mlen);
+        };
+        const hr = new THREE.Vector3(), hd = new THREE.Vector3();
+        for (let k = 0; k < K; k++) {
+          if (tk[k] <= ta || tk[k] >= tb) continue;
+          const u = (tk[k] - ta) / (tb - ta);
+          herm(ends[0].r, ends[1].r, ends[0].tr, ends[1].tr, u, hr);
+          herm(ends[0].d, ends[1].d, ends[0].td, ends[1].td, u, hd);
+          v.fromArray(C, 3 * k).sub(hr).applyMatrix3(Rk[k]).add(hd).toArray(Cd, 3 * k);
+        }
+      });
+      const lend = new Float64Array(K);
+      for (let k = 1; k < K; k++) lend[k] = lend[k - 1] + Math.hypot(Cd[3 * k] - Cd[3 * k - 3], Cd[3 * k + 1] - Cd[3 * k - 2], Cd[3 * k + 2] - Cd[3 * k - 1]);
+      for (let k = 0; k < K; k++) Rd.push(Rk[k].clone().multiply(new THREE.Matrix3().fromArray(Qm[k])).elements.slice());
+      const Td = new Float64Array(3 * K);
+      for (let k = 0; k < K; k++) {
+        const a = Math.max(0, k - 1), b = Math.min(K - 1, k + 1);
+        t3.set(Cd[3 * b] - Cd[3 * a], Cd[3 * b + 1] - Cd[3 * a + 1], Cd[3 * b + 2] - Cd[3 * a + 2]).normalize().toArray(Td, 3 * k);
+      }
+      sl.delta = lend[K - 1] - sl.len[K - 1];
+      sl.def = { Cd, Rd, Td, lend };
+      sum += sl.delta * sl.own; wsum += sl.own;
+    }
+    return wsum ? sum / wsum : 0;
+  }
+
+  // Each slip vertex's move, in the hand's rest frame, written into out[3i..] (added to what is there).
+  displace(P, out) {
+    const v = new THREE.Vector3(), cen = new THREE.Vector3(), tg = new THREE.Vector3();
+    for (let n = 0; n < this.vi.length; n++) {
+      const i = this.vi[n];
+      let dx = 0, dy = 0, dz = 0;
+      for (const x of this.vw[n]) {
+        const sl = this.slips[x.c];
+        if (sl.still) continue;
+        const { Cd, Rd, Td, lend } = sl.def;
+        const K = sl.K;
+        // the slide: s0 moves by the slip's length change, taken up by G
+        const [gj, gf] = locate(sl.len, x.s0);
+        const g = x.s0 <= 0 ? 0 : x.s0 >= sl.len[K - 1] ? 1 : sl.G[gj] + gf * (sl.G[gj + 1] - sl.G[gj]);
+        const s = x.s0 + sl.delta * g;
+        const [j0, f0] = locate(lend, s);
+        const j = Math.min(K - 2, j0), f = Math.min(1, Math.max(0, f0));
+        lerp3(Cd, j, f, cen);
+        if (s < 0) cen.addScaledVector(tg.fromArray(Td, 0), s);
+        else if (s > lend[K - 1]) cen.addScaledVector(tg.fromArray(Td, 3 * (K - 1)), s - lend[K - 1]);
+        const A = Rd[j], B = Rd[j + 1], m = 1 - f;
+        v.set(
+          m * (A[0] * x.ox + A[3] * x.oy + A[6] * x.oz) + f * (B[0] * x.ox + B[3] * x.oy + B[6] * x.oz),
+          m * (A[1] * x.ox + A[4] * x.oy + A[7] * x.oz) + f * (B[1] * x.ox + B[4] * x.oy + B[7] * x.oz),
+          m * (A[2] * x.ox + A[5] * x.oy + A[8] * x.oz) + f * (B[2] * x.ox + B[5] * x.oy + B[8] * x.oz)).add(cen);
+        dx += x.w * (v.x - P[3 * i]); dy += x.w * (v.y - P[3 * i + 1]); dz += x.w * (v.z - P[3 * i + 2]);
+      }
+      out[3 * i] += dx; out[3 * i + 1] += dy; out[3 * i + 2] += dz;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ one side of one muscle
@@ -284,7 +665,7 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false }) {
     this.mesh = mesh;
     this.rig = rig;
     this.tendon = tendon;
@@ -414,6 +795,26 @@ export class MuscleDeformer {
     let h1 = Math.min(0.6 * L, Math.max(0.05 * L, L - ue));
     if (h0 + h1 > 0.9 * L) { const k = (0.9 * L) / (h0 + h1); h0 *= k; h1 *= k; }
     this.h0 = h0; this.h1 = h1;
+    // tendons that run on into the fingers or the thumb
+    this.slips = null;
+    this.dt = null;
+    if (this.crossWrist && digits) {
+      const slips = new DigitSlips(P, rig);
+      if (slips.active) {
+        this.slips = slips;
+        // where the tendon slides: from the end of the belly to the wrist, by the share of that
+        // stretch of tendon passed
+        let bB = 0;
+        while (bB < NB && cb[bB] < 0.98 * cb[NB]) bB++;
+        const ctB = ct[bB];
+        const uW = Math.min(L, Math.max(0, rig.wristPoint.clone().sub(O).dot(d0) - WRIST_ZONE));
+        const xw = (uW / L) * NB, bw = Math.min(NB - 1, Math.floor(xw));
+        let ctW = ct[bw] + (xw - bw) * (ct[bw + 1] - ct[bw]);
+        if (ctW - ctB < 0.01) ctW = ct[NB];
+        this.dt = new Float32Array(n);
+        for (let i = 0; i < n; i++) this.dt[i] = this.u[i] >= L ? 1 : Math.min(1, Math.max(0, (this.ct[i] - ctB) / Math.max(1e-3, ctW - ctB)));
+      }
+    }
     this.activity = 0;
     this.seen = { version: -1, activity: -1 };
     this.lengthRatio = 1;
@@ -434,7 +835,8 @@ export class MuscleDeformer {
       return;
     }
     const DO = this.originBone.matrixWorld.clone().multiply(this.originRestInv);
-    const DI = this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
+    // a muscle that crosses the wrist is carried to the hand; its slips in the digits are shaped after
+    const DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
     // the insertion as if the wrist were straight
     const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv) : DI;
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
@@ -444,10 +846,15 @@ export class MuscleDeformer {
     const path = this.path(DO, DS, qO, qI);
     if (this.crossWrist) this.bendAtWrist(path, DS, DI);
     const S = path.S, Lc = path.len[S];
+    // the tendons' excursion in the digits (negative when the joints there shorten their path)
+    const E = this.slips ? this.slips.pose() : 0;
 
-    // belly length and thickening
-    const k = Math.max(0.3, (Lc - this.LT) / Math.max(1e-6, this.LB));
-    const kScale = this.LT + k * this.LB > 1e-6 ? Lc / (this.LT + k * this.LB) : 1;
+    // belly length and thickening: the tendons keep their length, so the belly spans the path,
+    // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
+    // by the excursion (dt)
+    const k = Math.max(0.3, (Lc + E - this.LT) / Math.max(1e-6, this.LB));
+    const kScale = this.LT + k * this.LB - E > 1e-6 ? Lc / (this.LT + k * this.LB - E) : 1;
+    const dt = this.dt;
     this.lengthRatio = k;
     const passive = k < 1 ? 1 : Math.pow(k, -0.25);
     // a muscle belly can't keep all of its volume in its cross-section when it is very short
@@ -463,7 +870,7 @@ export class MuscleDeformer {
       // arc length along the new path, and the sample it falls in
       let s, j, f, ext = 0;
       if (ui <= 0) { j = 0; f = 0; ext = ui; } else if (ui >= L) { j = S - 1; f = 1; ext = ui - L; } else {
-        s = (this.ct[i] + k * this.cb[i]) * kScale;
+        s = (this.ct[i] + k * this.cb[i] - (dt ? E * dt[i] : 0)) * kScale;
         j = path.find(s);
         f = (s - len[j]) / Math.max(1e-9, len[j + 1] - len[j]);
       }
@@ -482,6 +889,20 @@ export class MuscleDeformer {
         px += T[t3] * ext; py += T[t3 + 1] * ext; pz += T[t3 + 2] * ext;
       }
       arr[i3] = px; arr[i3 + 1] = py; arr[i3 + 2] = pz;
+    }
+    if (this.slips && this.slips.slips.some((sl) => !sl.still)) {
+      // the slips' moves, made in the hand's rest frame, turned with the hand
+      const d = this.slipMove || (this.slipMove = new Float32Array(arr.length));
+      d.fill(0);
+      this.slips.displace(this.rest, d);
+      const e = DI.elements;
+      for (let i = 0; i < arr.length; i += 3) {
+        const x = d[i], y = d[i + 1], z = d[i + 2];
+        if (x === 0 && y === 0 && z === 0) continue;
+        arr[i] += e[0] * x + e[4] * y + e[8] * z;
+        arr[i + 1] += e[1] * x + e[5] * y + e[9] * z;
+        arr[i + 2] += e[2] * x + e[6] * y + e[10] * z;
+      }
     }
     // into the mesh's own frame (it hangs on its bone)
     const l = toLocal.elements;

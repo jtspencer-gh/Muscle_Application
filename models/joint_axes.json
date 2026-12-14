@@ -180,6 +180,18 @@
         [135, -0.00489, -9.4e-05, -0.080004],
         [140, -0.004542, 0.003972, -0.081886]
       ]
+    },
+    "ankle": {
+      "source": "Fitted to the talar dome in models/skeleton.glb by tools/fit_ankle_axes.py (see its notes).",
+      "fit": {
+        "talar_dome": { "rms_mm": 0.54, "points": 3181, "radius_mm": 17.5 },
+        "to_malleolar_line_deg": 21.4,
+        "to_tibial_axis_deg": 86.9,
+        "axis_from_malleoli_middle_mm": 2.1
+      },
+      "point": [-0.078156, 0.067069, -0.041092],
+      "axis": [0.950613, 0.00548, 0.310331],
+      "rest_dorsiflexion": 1.8
     }
   }
 }

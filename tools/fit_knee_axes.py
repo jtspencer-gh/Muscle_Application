@@ -4,7 +4,8 @@
     python tools/fit_knee_axes.py
 
 Reads the right leg's bones from models/skeleton.glb (the viewer mirrors them for the left) and
-writes the "leg" entry of models/joint_axes.json, leaving the arm's and the hand's axes as they are.
+writes the "leg" entry of models/joint_axes.json, leaving the arm's and the hand's axes (and the
+ankle's, from tools/fit_ankle_axes.py) as they are.
 
   Flexion and extension (a hinge): the axis through the centres of spheres fitted to the
       articular surfaces of the medial and of the lateral femoral condyle, on their distal and
@@ -199,6 +200,7 @@ def main():
 
     rnd = lambda x: [round(float(t), 6) for t in x]
     data = json.load(open(OUT))
+    ankle = data.get('leg', {}).get('ankle')   # tools/fit_ankle_axes.py's, kept
     data['leg'] = {
         'source': 'Fitted to the bones in models/skeleton.glb by tools/fit_knee_axes.py (see its notes).',
         'fit': {
@@ -221,6 +223,8 @@ def main():
             'shift': [[d, *rnd(s)] for d, *s in table],
         },
     }
+    if ankle:
+        data['leg']['ankle'] = ankle
     text = json.dumps(data, indent=2)
     text = re.sub(r'\[\s+([-\d.e,\s]+?)\s+\]', lambda m: '[' + ', '.join(m.group(1).split()).replace(',,', ',') + ']', text)
     text = re.sub(r'\{\s+((?:"\w+": [-\d.e]+,?\s*)+?)\s*\}', lambda m: '{ ' + ' '.join(m.group(1).split()) + ' }', text)

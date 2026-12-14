@@ -1,20 +1,26 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=20';
+import { rotAbout, isAncestor } from './joint-rig.js?v=21';
 
-// Joint rig of the leg: the knee, and the patella gliding on the femur.
+// Joint rig of the leg: the knee, the patella gliding on the femur, and the ankle.
 //
 // Coordinates are those of skeleton.glb: metres, +Y up, the body faces +Z, the person's left is +X.
-// The axes are fitted to the bones by tools/fit_knee_axes.py (models/joint_axes.json, "leg"):
+// The axes are fitted to the bones by tools/fit_knee_axes.py and tools/fit_ankle_axes.py
+// (models/joint_axes.json, "leg"):
 //   Femur ─ Knee hinge (on the flexion axis, through the centres of the two femoral condyles)
-//              └─ Knee rotation (on the tibia's long axis) ─ Tibia ─ fibula, foot
+//              └─ Knee rotation (on the tibia's long axis) ─ Tibia ─ fibula
+//                                                                └─ Ankle (on the axis of the talar dome) ─ Talus ─ the rest of the foot
 //         └─ Patella glide ─ Patella
 // The bones keep their world position when they are hung there, so the rest pose is unchanged.
+// The foot turns at the ankle as one piece (the subtalar joint and the toes don't move yet).
 //
 // The pose of one leg, in degrees:
 //   knee   knee flexion (0 = straight; the source skeleton's knee is a little off straight,
 //          which is the rest pose, rig.restPose)
 //   krot   rotation of the leg below the knee about the tibia's long axis; positive is medial
 //          (the front of the tibia turns toward the midline), negative lateral
+//   ankle  dorsiflexion (the top of the foot toward the shin); negative is plantarflexion.
+//          0 is neutral, the sole at right angles to the tibia; the source skeleton stands a
+//          little dorsiflexed, which is the rest pose
 //
 // The patella tilts through 0.7 of the knee's flexion and shifts, from a table fitted so that the
 // patellar ligament keeps its length and the patella keeps its gap from the femur.
@@ -25,15 +31,80 @@ const DEG = Math.PI / 180;
 // the room to turn)
 const KNEE_ABOVE = 0.06, KNEE_BELOW = 0.1;
 const PATELLA_ZONE = 0.035;  // half the stretch of the quadriceps tendon that bends with the patella
+// Which stretch of a muscle's path turns with the foot at the ankle, by where it lies round the
+// ankle's axis, seen along the axis: the angle from straight up the leg, in degrees. In front,
+// the extensors' tendons go over onto the foot from 45 degrees (well above the joint, under the
+// extensor retinaculum) to 100 (just below the level of the axis); behind, the tendons stay
+// with the leg until they have rounded the malleoli and the calcaneal tendon until it nears
+// the calcaneus, from 90 degrees (level with the axis) to 135.
+const ANKLE_FRONT = [45, 100], ANKLE_BACK = [60, 110];
+const ANKLE_EASE = 0.01;   // the share is eased along the path over about this much (m)
+const ANKLE_END = 0.02;    // the path reaches the foot over this much (m), by its insertion
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-// The bones each muscle that crosses the knee pulls between, like ATTACHMENTS in joint-rig.js.
-// The quadriceps pulls on the patella, and its patellar ligament runs on to the tibia: the
-// fourth entry is the bone the stretch beyond its insertion runs on to.
+// Where a path turned by degrees round a joint doubles back on itself, on the inside of a deep bend
+// (where a sample's step no longer goes on along the path), take a smooth short cut across the
+// bend instead, as a tendon bowstrings (LegRig.bendPath and bendAnkle). Leaves len as it was.
+// The cut ends at sample `end` at the latest (the samples beyond it lie on the bone).
+function cutFolds(path, end = path.S) {
+  const { S, P, T, R, len } = path;
+  const v = new THREE.Vector3(), mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+  let first = -1, last = -1;
+  const seg = new THREE.Vector3(), dir = new THREE.Vector3();
+  for (let j = 0; j < end; j++) {
+    seg.set(P[3 * j + 3] - P[3 * j], P[3 * j + 4] - P[3 * j + 1], P[3 * j + 5] - P[3 * j + 2]);
+    dir.set(T[3 * j] + T[3 * j + 3], T[3 * j + 1] + T[3 * j + 4], T[3 * j + 2] + T[3 * j + 5]).normalize();
+    if (seg.dot(dir) < 0.35 * (len[j + 1] - len[j])) { if (first < 0) first = j; last = j + 1; }
+  }
+  if (first >= 0) {
+    // the short cut: a cubic between the ends of that stretch, a few samples beyond it, leaving
+    // and arriving along the turned path
+    const ja = Math.max(0, first - 4), jb = Math.min(end, last + 4);
+    if (jb - ja > 1) {
+      const A = new THREE.Vector3().fromArray(P, 3 * ja), B = new THREE.Vector3().fromArray(P, 3 * jb);
+      const tA = new THREE.Vector3().fromArray(T, 3 * ja), tB = new THREE.Vector3().fromArray(T, 3 * jb);
+      // the sharper the bend, the straighter the cut (a tendon bowstrings across a deep bend
+      // rather than looping round it)
+      const m = A.distanceTo(B) * Math.max(0.25, Math.sqrt(Math.max(0, (1 + tA.dot(tB)) / 2)));
+      const d = new THREE.Vector3();
+      for (let j = ja + 1; j < jb; j++) {
+        const u = (len[j] - len[ja]) / (len[jb] - len[ja]), u2 = u * u, u3 = u2 * u;
+        v.set(0, 0, 0).addScaledVector(A, 2 * u3 - 3 * u2 + 1).addScaledVector(tA, (u3 - 2 * u2 + u) * m)
+          .addScaledVector(B, -2 * u3 + 3 * u2).addScaledVector(tB, (u3 - u2) * m);
+        v.toArray(P, 3 * j);
+        d.set(0, 0, 0).addScaledVector(A, 6 * u2 - 6 * u).addScaledVector(tA, (3 * u2 - 4 * u + 1) * m)
+          .addScaledVector(B, -6 * u2 + 6 * u).addScaledVector(tB, (3 * u2 - 2 * u) * m);
+        if (d.lengthSq() > 1e-14) d.normalize().toArray(T, 3 * j);
+      }
+      // the cross-sections follow the cut: frames carried along it from its start, turned
+      // about it by degrees to meet the frame at its end
+      const qf = (j) => new THREE.Quaternion().setFromRotationMatrix(m4.setFromMatrix3(mr.fromArray(R[j])));
+      const ta = new THREE.Vector3(), tb = new THREE.Vector3();
+      const F = [qf(ja)];
+      for (let j = ja + 1; j <= jb; j++) {
+        ta.fromArray(T, 3 * j - 3); tb.fromArray(T, 3 * j);
+        F.push(new THREE.Quaternion().setFromUnitVectors(ta, tb).multiply(F[F.length - 1]));
+      }
+      const rel = qf(jb).multiply(F[F.length - 1].clone().invert());
+      tb.fromArray(T, 3 * jb);
+      const psi = 2 * Math.atan2(rel.x * tb.x + rel.y * tb.y + rel.z * tb.z, rel.w);
+      const tw = new THREE.Quaternion();
+      for (let j = ja + 1; j < jb; j++) {
+        const u = (len[j] - len[ja]) / (len[jb] - len[ja]);
+        tw.setFromAxisAngle(ta.fromArray(T, 3 * j), psi * u).multiply(F[j - ja]);
+        R[j] = mq.setFromMatrix4(m4.makeRotationFromQuaternion(tw)).elements.slice();
+      }
+    }
+  }
+}
+
+// The bones each muscle that crosses the knee or the ankle pulls between, like ATTACHMENTS in
+// joint-rig.js. The quadriceps pulls on the patella, and its patellar ligament runs on to the
+// tibia: the fourth entry is the bone the stretch beyond its insertion runs on to.
 export const LEG_ATTACHMENTS = {
   quadriceps_femoris: ['Femur', 'Patella', null, 'Tibia'],
   sartorius: ['Hip bone', 'Tibia'],
@@ -45,6 +116,26 @@ export const LEG_ATTACHMENTS = {
   popliteus: ['Femur', 'Tibia'],
   gastrocnemius: ['Femur', 'Calcaneus'],
   plantaris: ['Femur', 'Calcaneus'],
+  // The muscles that cross the ankle. The foot turns as one piece, so a muscle whose tendon
+  // runs on into the foot pulls, here, on the bone where it goes over onto the foot, and the
+  // rest of its tendon rides with the foot: the tendons behind the malleoli on the bone they
+  // turn onto (the long flexors on the talus, in the groove on its back; the fibularis longus
+  // and brevis on the side of the calcaneus), the extensors of the toes on the cuneiforms they
+  // pass over. The tibialis anterior, the fibularis tertius and the tibialis posterior pull on
+  // their own insertions, though the tibialis posterior's line, like its tendon, passes close
+  // behind the axis, on the talus. The soleus's mesh stops short of the calcaneal tendon it
+  // shares with the gastrocnemius ('joins'): its line runs on to the calcaneus, and the stretch
+  // beyond its mesh is tendon.
+  tibialis_anterior: ['Tibia', 'Medial cuneiform bone'],
+  extensor_hallucis_longus: ['Fibula', 'Medial cuneiform bone'],
+  extensor_digitorum_longus: ['Fibula', 'Lateral cuneiform bone'],
+  fibularis_tertius: ['Fibula', 'Fifth metatarsal bone'],
+  fibularis_longus: ['Fibula', 'Calcaneus'],
+  fibularis_brevis: ['Fibula', 'Calcaneus'],
+  soleus: ['Tibia', 'Calcaneus', 'joins'],
+  flexor_hallucis_longus: ['Fibula', 'Talus'],
+  flexor_digitorum_longus: ['Tibia', 'Talus'],
+  tibialis_posterior: ['Tibia', 'Talus'],
 };
 
 export class LegRig {
@@ -102,7 +193,6 @@ export class LegRig {
     f.addScaledVector(this.kneeAxis, -f.dot(this.kneeAxis));
     t.addScaledVector(this.kneeAxis, -t.dot(this.kneeAxis));
     this.restKnee = Math.round(10 * this.sgnK * Math.atan2(f.clone().cross(t).dot(this.kneeAxis), f.dot(t)) / DEG) / 10;
-    this.restPose = Object.freeze({ knee: this.restKnee, krot: 0 });
     // the femur's long axis, pointing down the leg, and the bones' rest matrices, for bending the
     // muscles' paths round the knee (bendPath)
     this.thighDown = this.kneePoint.clone().sub(this.hip).normalize();
@@ -110,16 +200,43 @@ export class LegRig {
     this.femurRestInv = this.femur.matrixWorld.clone().invert();
     this.tibiaRestInv = tibia.matrixWorld.clone().invert();
     this.patellaRestInv = patella.matrixWorld.clone().invert();
+    this.setUpAnkle(leg.ankle, bones, root, v, s);
+    this.restPose = Object.freeze({ knee: this.restKnee, krot: 0, ankle: this.restAnkle });
     this.pose = { ...this.restPose };
     this.version = 0;
+  }
+
+  // The ankle: a node on the axis fitted to the talar dome, between the tibia and the talus,
+  // which carries the rest of the foot.
+  setUpAnkle(ankle, bones, root, v, s) {
+    this.anklePoint = v(ankle.point);
+    this.ankleAxis = v(ankle.axis).normalize();
+    this.restAnkle = ankle.rest_dorsiflexion;
+    this.talus = bones.get(`Talus.${s}`);
+    this.ankleNode = new THREE.Object3D();
+    this.ankleNode.name = `Ankle.${s}`;
+    this.ankleNode.position.copy(this.tibia.worldToLocal(this.anklePoint.clone()));
+    this.tibia.add(this.ankleNode);
+    root.updateMatrixWorld(true);
+    this.ankleNode.attach(this.talus);
+    root.updateMatrixWorld(true);
+    this.talusRestInv = this.talus.matrixWorld.clone().invert();
+    // dorsiflexion brings the toes up
+    const toe = this.anklePoint.clone().add(new THREE.Vector3(0, 0, 0.1));
+    this.sgnA = toe.clone().applyMatrix4(rotAbout(this.anklePoint, this.ankleAxis, 0.3)).y > toe.y ? 1 : -1;
+    // seen along the axis: straight up the leg, and forward
+    this.ankleUp = this.tibAxis.clone().addScaledVector(this.ankleAxis, -this.tibAxis.dot(this.ankleAxis)).normalize();
+    this.ankleFwd = this.ankleAxis.clone().cross(this.ankleUp);
+    if (this.ankleFwd.z < 0) this.ankleFwd.negate();
   }
 
   get hingePoint() { return this.kneePoint; }
 
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
-    if (p.knee === this.pose.knee && p.krot === this.pose.krot) return false;
+    if (p.knee === this.pose.knee && p.krot === this.pose.krot && p.ankle === this.pose.ankle) return false;
     this.pose = p;
+    this.ankleNode.quaternion.setFromAxisAngle(this.ankleAxis, this.sgnA * (p.ankle - this.restAnkle) * DEG);
     const flex = p.knee - this.restKnee;   // the table counts from the rest pose
     this.hinge.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * flex * DEG);
     this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * p.krot * DEG);
@@ -139,7 +256,9 @@ export class LegRig {
     return a.clone().lerp(b, (flex - d0) / (d1 - d0));
   }
 
-  isRest() { return this.pose.knee === this.restPose.knee && this.pose.krot === this.restPose.krot; }
+  isRest() {
+    return this.pose.knee === this.restPose.knee && this.pose.krot === this.restPose.krot && this.pose.ankle === this.restPose.ankle;
+  }
 
   crossesWrist() { return false; }
 
@@ -155,6 +274,15 @@ export class LegRig {
   // The femur's move from rest (a muscle's path is first found as if the knee were straight, with
   // its insertion carried with the femur, and then bent round the knee).
   femurDelta() { return this.femur.matrixWorld.clone().multiply(this.femurRestInv); }
+
+  // The tibia's move from rest (a muscle that crosses the ankle has its path found first as if
+  // the ankle were at rest, its insertion carried with the tibia, and then bent round the ankle).
+  tibiaDelta() { return this.tibia.matrixWorld.clone().multiply(this.tibiaRestInv); }
+
+  // Whether a muscle from originBone to insertBone crosses the ankle.
+  crossesAnkle(originBone, insertBone) {
+    return isAncestor(this.ankleNode, insertBone) && !isAncestor(this.ankleNode, originBone);
+  }
 
   // Bend a muscle's path, found as if the knee were straight (DS carries the insertion with the
   // femur), round the knee, like the wrist's (MuscleDeformer.bendAtWrist):
@@ -216,65 +344,77 @@ export class LegRig {
       mr.fromArray(R[j]);
       R[j] = mq.multiply(mr).elements.slice();
     }
-    // On the inside of a deep bend the turned path doubles back on itself: find where it does
-    // (where a sample's step no longer goes on along the path), and take the short cut there.
-    let first = -1, last = -1;
-    const seg = new THREE.Vector3(), dir = new THREE.Vector3();
-    for (let j = 0; j < S; j++) {
-      seg.set(P[3 * j + 3] - P[3 * j], P[3 * j + 4] - P[3 * j + 1], P[3 * j + 5] - P[3 * j + 2]);
-      dir.set(T[3 * j] + T[3 * j + 3], T[3 * j + 1] + T[3 * j + 4], T[3 * j + 2] + T[3 * j + 5]).normalize();
-      if (seg.dot(dir) < 0.35 * (len[j + 1] - len[j])) { if (first < 0) first = j; last = j + 1; }
-    }
-    if (first >= 0) {
-      // the short cut: a cubic between the ends of that stretch, a few samples beyond it, leaving
-      // and arriving along the turned path
-      const ja = Math.max(0, first - 4), jb = Math.min(S, last + 4);
-      if (jb - ja > 1) {
-        const A = new THREE.Vector3().fromArray(P, 3 * ja), B = new THREE.Vector3().fromArray(P, 3 * jb);
-        const tA = new THREE.Vector3().fromArray(T, 3 * ja), tB = new THREE.Vector3().fromArray(T, 3 * jb);
-        // the sharper the bend, the straighter the cut (a tendon bowstrings across a deep bend
-        // rather than looping round it)
-        const m = A.distanceTo(B) * Math.max(0.25, Math.sqrt(Math.max(0, (1 + tA.dot(tB)) / 2)));
-        const d = new THREE.Vector3();
-        for (let j = ja + 1; j < jb; j++) {
-          const u = (len[j] - len[ja]) / (len[jb] - len[ja]), u2 = u * u, u3 = u2 * u;
-          v.set(0, 0, 0).addScaledVector(A, 2 * u3 - 3 * u2 + 1).addScaledVector(tA, (u3 - 2 * u2 + u) * m)
-            .addScaledVector(B, -2 * u3 + 3 * u2).addScaledVector(tB, (u3 - u2) * m);
-          v.toArray(P, 3 * j);
-          d.set(0, 0, 0).addScaledVector(A, 6 * u2 - 6 * u).addScaledVector(tA, (3 * u2 - 4 * u + 1) * m)
-            .addScaledVector(B, -6 * u2 + 6 * u).addScaledVector(tB, (3 * u2 - 2 * u) * m);
-          if (d.lengthSq() > 1e-14) d.normalize().toArray(T, 3 * j);
-        }
-        // the cross-sections follow the cut: frames carried along it from its start, turned
-        // about it by degrees to meet the frame at its end
-        const qf = (j) => new THREE.Quaternion().setFromRotationMatrix(m4.setFromMatrix3(mr.fromArray(R[j])));
-        const ta = new THREE.Vector3(), tb = new THREE.Vector3();
-        const F = [qf(ja)];
-        for (let j = ja + 1; j <= jb; j++) {
-          ta.fromArray(T, 3 * j - 3); tb.fromArray(T, 3 * j);
-          F.push(new THREE.Quaternion().setFromUnitVectors(ta, tb).multiply(F[F.length - 1]));
-        }
-        const rel = qf(jb).multiply(F[F.length - 1].clone().invert());
-        tb.fromArray(T, 3 * jb);
-        const psi = 2 * Math.atan2(rel.x * tb.x + rel.y * tb.y + rel.z * tb.z, rel.w);
-        const tw = new THREE.Quaternion();
-        for (let j = ja + 1; j < jb; j++) {
-          const u = (len[j] - len[ja]) / (len[jb] - len[ja]);
-          tw.setFromAxisAngle(ta.fromArray(T, 3 * j), psi * u).multiply(F[j - ja]);
-          R[j] = mq.setFromMatrix4(m4.makeRotationFromQuaternion(tw)).elements.slice();
-        }
-      }
-    }
+    cutFolds(path);
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
   }
 
-  // The knee's joints between two bones (the origin bone is the nearer the body): the world axis
+  // Bend a muscle's path, found as if the ankle were at rest (DT carries its insertion with the
+  // tibia), round the ankle. Each sample of the path turns with the foot about the ankle's axis
+  // by its share, from none on the leg to all of it on the foot: the share is from where the
+  // sample lies round the axis at rest (ANKLE_FRONT, ANKLE_BACK), eased along the path, and the
+  // path reaches the foot, over ANKLE_END, by where the muscle lies on its insertion bone
+  // (onInsertion, a share of the path; the last ANKLE_END at the latest), so it ends on its
+  // insertion and the calcaneal tendon stays on the back of the calcaneus. That reach is only
+  // below the level of the axis (a line that runs close by the axis, like the tibialis
+  // posterior's, stays with the leg above it), and the path's last 5 mm reach the foot always. A muscle keeps
+  // its distance from the axis and wraps round the ankle: the extensors' tendons in front of it
+  // as the foot plantarflexes, the calcaneal tendon and the tendons behind the malleoli as it
+  // dorsiflexes. On the inside of the bend (the calcaneal tendon as the foot plantarflexes),
+  // where that would fold the path back on itself, the path takes a short cut instead
+  // (cutFolds).
+  bendAnkle(path, DT, onInsertion = 1) {
+    const { S, P, T, R, len } = path;
+    const W = this.talus.matrixWorld.clone().multiply(this.talusRestInv).multiply(DT.clone().invert());
+    const q = new THREE.Quaternion().setFromRotationMatrix(W);
+    if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    if (q.w > 1 - 1e-12) return;
+    const C = this.anklePoint.clone().applyMatrix4(DT);
+    const DTi = DT.clone().invert();
+    const raw = new Float64Array(S + 1), w = new Float64Array(S + 1), below = new Float64Array(S + 1);
+    const v = new THREE.Vector3();
+    for (let j = 0; j <= S; j++) {
+      v.fromArray(P, 3 * j).applyMatrix4(DTi).sub(this.anklePoint);
+      below[j] = 1 - smooth(-0.005, 0.01, v.dot(this.ankleUp));
+      const phi = Math.atan2(v.dot(this.ankleFwd), v.dot(this.ankleUp)) / DEG;
+      raw[j] = phi >= 0 ? smooth(ANKLE_FRONT[0], ANKLE_FRONT[1], phi) : smooth(ANKLE_BACK[0], ANKLE_BACK[1], -phi);
+    }
+    for (let j = 0; j <= S; j++) {
+      let a = 0, b = 0;
+      for (let k = 0; k <= S; k++) {
+        const g = Math.exp(-0.5 * ((len[k] - len[j]) / ANKLE_EASE) ** 2);
+        a += g * raw[k]; b += g;
+      }
+      const on = Math.min(onInsertion * len[S], len[S] - ANKLE_END);
+      w[j] = Math.max(a / b, below[j] * smooth(on - ANKLE_END, on, len[j]), smooth(len[S] - 0.005, len[S], len[j]));
+    }
+    const id = new THREE.Quaternion(), qq = new THREE.Quaternion();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    for (let j = 0; j <= S; j++) {
+      if (w[j] === 0) continue;
+      const j3 = 3 * j;
+      qq.copy(id).slerp(q, w[j]);
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(qq);
+      P[j3] = C.x + v.x; P[j3 + 1] = C.y + v.y; P[j3 + 2] = C.z + v.z;
+      v.fromArray(T, j3).applyQuaternion(qq).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+    }
+    // the stretch on the insertion bone turns wholly with the foot and isn't cut across
+    let onFoot = S;
+    while (onFoot > 0 && w[onFoot - 1] > 0.999) onFoot--;
+    cutFolds(path, onFoot);
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+  }
+
+  // The leg's joints between two bones (the origin bone is the nearer the body): the world axis
   // each turns about now, the angle it has turned through, and a point on it.
   jointsBetween(originBone, insertBone) {
     const out = [];
     for (const [node, axis, angle] of [
       [this.hinge, this.kneeAxis, this.sgnK * (this.pose.knee - this.restKnee) * DEG],
       [this.rot, this.tibAxis, this.sgnR * this.pose.krot * DEG],
+      [this.ankleNode, this.ankleAxis, this.sgnA * (this.pose.ankle - this.restAnkle) * DEG],
     ]) {
       if (!isAncestor(node, insertBone) || isAncestor(node, originBone)) continue;
       const w = axis.clone().transformDirection(node.parent.matrixWorld);

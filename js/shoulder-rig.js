@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=27';
-import { relax } from './joint-rig.js?v=27';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=28';
+import { relax } from './joint-rig.js?v=28';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

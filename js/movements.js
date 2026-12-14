@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { spine: 'Spine', shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', hip: 'Hip', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const JOINT_LABELS = { spine: 'Spine', neck: 'Neck', shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', hip: 'Hip', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
 const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
 const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
@@ -69,6 +69,11 @@ const FINGERS = [2, 3, 4, 5];
 //   end of the listed range; lateral flexion and rotation to the side chosen under Fire (Both
 //   plays them to the right). The pelvis, the legs, the neck and the head keep their poses, and the
 //   arms keep theirs relative to the trunk.
+//   Neck: the head and neck's pose relative to T1, from the anatomical position (0 degrees), spread
+//   over the joints from C7-T1 up (spine-rig.js): flexion, extension and lateral flexion over C7-T1
+//   to C2-C3, rotation over those and the atlanto-axial joint (C1-C2), which takes half of it. The
+//   head rides on the atlas. Lateral flexion and rotation to the side chosen under Fire (Both plays
+//   them to the right). The trunk and the arms stay at rest.
 // A pose names only the joints it sets; the others stay at rest.
 const SHOULDER_ADDUCTION_FLEXION = 30;
 const HIP_FLEXION_KNEE = 90;
@@ -76,6 +81,12 @@ const HIP_ADDUCTION_FLEXION = 25;
 const ANIMATED = {
   spine: (mv) => {
     const key = { flexion: ['spFlex', 1], extension: ['spFlex', -1], 'lateral flexion': ['spLat', 1], rotation: ['spRot', 1] }[mv.movement];
+    if (!key) return null;
+    const [k, sign] = key;
+    return { start: { [k]: sign * mv.range.from }, end: { [k]: sign * mv.range.to } };
+  },
+  neck: (mv) => {
+    const key = { flexion: ['nkFlex', 1], extension: ['nkFlex', -1], 'lateral flexion': ['nkLat', 1], rotation: ['nkRot', 1] }[mv.movement];
     if (!key) return null;
     const [k, sign] = key;
     return { start: { [k]: sign * mv.range.from }, end: { [k]: sign * mv.range.to } };
@@ -255,12 +266,30 @@ function spineSpan(mv) {
   }
 }
 
+// The span the note under the controls gives a movement of the neck.
+function neckSpan(mv) {
+  const r = mv.range, ap = r.approx ? ' (approximate)' : '';
+  const deg = `${r.from}° to ${r.to}°${ap}`;
+  const spread = 'spread over the joints from C7-T1 to C2-C3 by their typical ranges (mostly C4-C5 and C5-C6); the head goes with the neck and the trunk stays still';
+  switch (mv.movement) {
+    case 'flexion': return `${deg}, the head and neck bending forward from the anatomical position, ${spread}. Both sides' muscles work.`;
+    case 'extension': return `${deg}, the head and neck bending back from the anatomical position, ${spread}. Both sides' muscles work.`;
+    case 'lateral flexion': return `${deg}, the head and neck bending to the side chosen under Fire (to the right for Both), ${spread}.`;
+    default: return `${deg}, the face turning to the side chosen under Fire (to the right for Both): half of it at the atlanto-axial joint (C1-C2), the atlas turning about the dens, and the rest spread over the joints from C2-C3 to C7-T1; the head goes with the atlas and the trunk stays still.`;
+  }
+}
+
 // Which side's muscles work in a movement of the spine, for the side the trunk moves toward
 // (lateral flexion and rotation; flexion and extension are done by both sides together). In
 // rotation the external oblique works on the opposite side, with the internal oblique of the
 // same side (the table's note), as do the multifidus and the levatores costarum (they turn the
 // trunk away from their own side).
-const SPINE_OPPOSITE = { 'spine.rotation': new Set(['external_oblique', 'multifidus', 'levatores_costarum']) };
+// In rotation of the neck, the sternocleidomastoid and the multifidus of the opposite side turn the
+// face (the table's note), with the splenius and the obliquus capitis inferior of the same side.
+const SPINE_OPPOSITE = {
+  'spine.rotation': new Set(['external_oblique', 'multifidus', 'levatores_costarum']),
+  'neck.rotation': new Set(['sternocleidomastoid', 'multifidus']),
+};
 export function spineSideWorks(mv, id, side, toward) {
   if (mv.movement === 'flexion' || mv.movement === 'extension') return true;
   const opp = SPINE_OPPOSITE[mv.id] && SPINE_OPPOSITE[mv.id].has(id.split('.')[0]);
@@ -283,7 +312,7 @@ export function movementsFrom(table, girdle = null) {
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
       prime: part(mv.prime), assist: part(mv.assist),
       start, end,
-      span: mv.joint === 'spine' ? spineSpan(mv) : mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
+      span: mv.joint === 'spine' ? spineSpan(mv) : mv.joint === 'neck' ? neckSpan(mv) : mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
       windows: WINDOWS[id] || {},
     });
   }
@@ -331,6 +360,14 @@ export function roleOf(mv, muscleId) {
 }
 
 export function describePose(pose, rest = {}, joint = null) {
+  if (joint === 'neck') {
+    const f = Math.round(pose.nkFlex || 0), l = Math.round(pose.nkLat || 0), r = Math.round(pose.nkRot || 0);
+    const parts = [];
+    if (f) parts.push(`${Math.abs(f)}° ${f > 0 ? 'flexed' : 'extended'}`);
+    if (l) parts.push(`${Math.abs(l)}° lateral flexion to the ${l > 0 ? 'right' : 'left'}`);
+    if (r) parts.push(`${Math.abs(r)}° rotated to the ${r > 0 ? 'right' : 'left'}`);
+    return parts.length ? `Neck ${parts.join(', ')}` : 'Neck at rest';
+  }
   if (joint === 'spine') {
     const f = Math.round(pose.spFlex || 0), l = Math.round(pose.spLat || 0), r = Math.round(pose.spRot || 0);
     const parts = [];
@@ -466,10 +503,11 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
   // the side a movement of the spine goes toward (lateral flexion, rotation): the one chosen, or the
   // right for both
   const toward = () => (state.sides.length === 1 && state.sides[0] === 'left' ? 'left' : 'right');
-  const isSpine = () => state.movement && state.movement.joint === 'spine';
+  // (the neck is part of the same rig)
+  const isSpine = () => state.movement && (state.movement.joint === 'spine' || state.movement.joint === 'neck');
   function spinePose(pose) {
     const p = { ...spine.restPose, ...pose };
-    if (toward() === 'left') { p.spLat = -p.spLat; p.spRot = -p.spRot; }
+    if (toward() === 'left') { p.spLat = -p.spLat; p.spRot = -p.spRot; p.nkLat = -p.nkLat; p.nkRot = -p.nkRot; }
     return p;
   }
   function spineTarget(setupT) {

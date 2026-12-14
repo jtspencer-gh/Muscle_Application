@@ -1,21 +1,22 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=22';
+import { rotAbout, isAncestor } from './joint-rig.js?v=23';
 
-// Joint rig of the leg: the knee, the patella gliding on the femur, the ankle and the subtalar
-// joint.
+// Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
+// joint and the toes' MTP joints.
 //
 // Coordinates are those of skeleton.glb: metres, +Y up, the body faces +Z, the person's left is +X.
 // The axes are fitted to the bones by tools/fit_knee_axes.py, tools/fit_ankle_axes.py and
-// tools/fit_subtalar_axis.py (models/joint_axes.json, "leg"):
+// tools/fit_subtalar_axis.py and tools/fit_toe_axes.py (models/joint_axes.json, "leg"):
 //   Femur ─ Knee hinge (on the flexion axis, through the centres of the two femoral condyles)
 //              └─ Knee rotation (on the tibia's long axis) ─ Tibia ─ fibula
 //                                                                └─ Ankle (on the axis of the talar dome) ─ Talus
 //                                                                     └─ Subtalar (on its axis) ─ Calcaneus, Navicular ─ the rest of the foot
+//                                                                          … each metatarsal ─ MTP joint (at its head) ─ that toe's phalanges
 //         └─ Patella glide ─ Patella
 // The bones keep their world position when they are hung there, so the rest pose is unchanged.
 // The foot turns at the ankle as one piece, and below the talus at the subtalar joint as one
-// piece (the calcaneus and the navicular together, with the bones beyond them; the toes don't
-// move yet).
+// piece (the calcaneus and the navicular together, with the bones beyond them); each toe turns
+// at its MTP joint as one piece (its IP joints don't move).
 //
 // The pose of one leg, in degrees:
 //   knee   knee flexion (0 = straight; the source skeleton's knee is a little off straight,
@@ -27,6 +28,8 @@ import { rotAbout, isAncestor } from './joint-rig.js?v=22';
 //          little dorsiflexed, which is the rest pose
 //   sub    inversion at the subtalar joint (the sole turns to face the midline), in degrees about
 //          the joint's axis; negative is eversion. 0 is the rest pose, the sole flat on the ground
+//   mtp1 … mtp5  flexion of each toe at its MTP joint (the toe toward the sole), 1 the big toe;
+//          negative is extension. 0 is the rest pose, the toes flat on the ground
 //
 // The patella tilts through 0.7 of the knee's flexion and shifts, from a table fitted so that the
 // patellar ligament keeps its length and the patella keeps its gap from the femur.
@@ -135,16 +138,17 @@ export const LEG_ATTACHMENTS = {
   // their own insertions, though the tibialis posterior's line, like its tendon, passes close
   // behind the axis, on the talus. The soleus's mesh stops short of the calcaneal tendon it
   // shares with the gastrocnemius ('joins'): its line runs on to the calcaneus, and the stretch
-  // beyond its mesh is tendon.
+  // beyond its mesh is tendon. 'digits' marks the long extensors and flexors of the toes: their
+  // tendons in the toes bend with the toes' MTP joints (DigitSlips in joint-rig.js).
   tibialis_anterior: ['Tibia', 'Medial cuneiform bone'],
-  extensor_hallucis_longus: ['Fibula', 'Medial cuneiform bone'],
-  extensor_digitorum_longus: ['Fibula', 'Lateral cuneiform bone'],
+  extensor_hallucis_longus: ['Fibula', 'Medial cuneiform bone', 'digits'],
+  extensor_digitorum_longus: ['Fibula', 'Lateral cuneiform bone', 'digits'],
   fibularis_tertius: ['Fibula', 'Fifth metatarsal bone'],
   fibularis_longus: ['Fibula', 'Calcaneus'],
   fibularis_brevis: ['Fibula', 'Calcaneus'],
   soleus: ['Tibia', 'Calcaneus', 'joins'],
-  flexor_hallucis_longus: ['Fibula', 'Talus'],
-  flexor_digitorum_longus: ['Tibia', 'Talus'],
+  flexor_hallucis_longus: ['Fibula', 'Talus', 'digits'],
+  flexor_digitorum_longus: ['Tibia', 'Talus', 'digits'],
   tibialis_posterior: ['Tibia', 'Talus'],
 };
 
@@ -212,7 +216,9 @@ export class LegRig {
     this.patellaRestInv = patella.matrixWorld.clone().invert();
     this.setUpAnkle(leg.ankle, bones, root, v, s);
     this.setUpSubtalar(leg.subtalar, bones, root, v, s);
-    this.restPose = Object.freeze({ knee: this.restKnee, krot: 0, ankle: this.restAnkle, sub: 0 });
+    const rest = { knee: this.restKnee, krot: 0, ankle: this.restAnkle, sub: 0 };
+    this.setUpToes(leg.toes, bones, root, v, s, rest);
+    this.restPose = Object.freeze(rest);
     this.pose = { ...this.restPose };
     this.version = 0;
   }
@@ -278,11 +284,60 @@ export class LegRig {
     this.belowPts = pts(below);
   }
 
+  // The toes: a joint node at each MTP joint (models/joint_axes.json, "leg"."toes"), on the
+  // metatarsal, which carries that toe's phalanges. A positive turn brings the toe the way the
+  // joint's `toward` points (toward the sole). Each toe is also a digit, a line from the base of
+  // its metatarsal through its joints to its tip, which carries the long tendons of the toes as
+  // they bend round the joint (DigitSlips in joint-rig.js), as the hand's digits do.
+  setUpToes(toes, bones, root, v, s, rest) {
+    this.toeJoints = [];
+    this.digits = [];
+    if (!toes) return;
+    const at = (bone) => bone.getWorldPosition(new THREE.Vector3());
+    for (const [key, j] of Object.entries(toes.joints)) {
+      const near = bones.get(`${j.near}.${s}`), far = bones.get(`${j.far}.${s}`);
+      const chain = j.beyond.map((id) => bones.get(`${id}.${s}`));
+      if (!near || !far || chain.some((b) => !b)) continue;
+      root.updateMatrixWorld(true);
+      const point = v(j.point), axis = v(j.axis).normalize(), toward = v(j.toward).normalize();
+      const node = new THREE.Object3D();
+      node.name = `${key} joint.${s}`;
+      node.position.copy(near.worldToLocal(point.clone()));
+      near.add(node);
+      root.updateMatrixWorld(true);
+      node.attach(far);
+      root.updateMatrixWorld(true);
+      const c = new THREE.Box3().setFromObject(far).getCenter(new THREE.Vector3());
+      const moved = c.clone().applyMatrix4(rotAbout(point, axis, 0.3)).sub(c);
+      const joint = { key: key.toLowerCase(), node, point, axis, toward, sgn: moved.dot(toward) > 0 ? 1 : -1, near, far, rest: 0 };
+      this.toeJoints.push(joint);
+      rest[joint.key] = 0;
+      // the toe's line: the base of the metatarsal, the joint, the bases of the phalanges beyond
+      // the proximal one, and the tip (the point of the last phalanx furthest from the joint)
+      const last = chain[chain.length - 1];
+      const pos = last.geometry.attributes.position, p = new THREE.Vector3(), tip = new THREE.Vector3();
+      let bd = -1;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(last.matrixWorld);
+        const d = p.distanceToSquared(point);
+        if (d > bd) { bd = d; tip.copy(p); }
+      }
+      this.digits.push({ id: `toe${key.slice(3)}`, joints: [joint], line: [at(near), point, ...chain.slice(1).map(at), tip] });
+    }
+  }
+
+  // a toe joint's turn from rest, in radians, about its axis
+  turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
+
+  // How the foot below the talus has moved from rest, as a world matrix (the toes' tendons are
+  // shaped in its rest frame, then carried with it).
+  footDelta() { return this.calcaneus.matrixWorld.clone().multiply(this.calcRestInv); }
+
   get hingePoint() { return this.kneePoint; }
 
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
-    if (p.knee === this.pose.knee && p.krot === this.pose.krot && p.ankle === this.pose.ankle && p.sub === this.pose.sub) return false;
+    if (Object.keys(p).every((k) => p[k] === this.pose[k])) return false;
     this.pose = p;
     this.ankleNode.quaternion.setFromAxisAngle(this.ankleAxis, this.sgnA * (p.ankle - this.restAnkle) * DEG);
     this.subNode.quaternion.setFromAxisAngle(this.subAxis, this.sgnS * p.sub * DEG);
@@ -291,6 +346,7 @@ export class LegRig {
     this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * p.krot * DEG);
     this.glide.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * this.tilt * flex * DEG);
     this.glide.position.copy(this.patellaHome).add(this.patellaShift(flex));
+    for (const j of this.toeJoints) j.node.quaternion.setFromAxisAngle(j.axis, this.turn(j));
     this.version++;
     return true;
   }
@@ -306,7 +362,7 @@ export class LegRig {
   }
 
   isRest() {
-    return this.pose.knee === this.restPose.knee && this.pose.krot === this.restPose.krot && this.pose.ankle === this.restPose.ankle && this.pose.sub === 0;
+    return Object.keys(this.restPose).every((k) => this.pose[k] === this.restPose[k]);
   }
 
   crossesWrist() { return false; }

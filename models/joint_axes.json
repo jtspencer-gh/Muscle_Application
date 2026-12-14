@@ -203,6 +203,77 @@
       },
       "point": [-0.074431, 0.061798, -0.039684],
       "axis": [0.207122, 0.713522, 0.669318]
+    },
+    "toes": {
+      "source": "Fitted to the metatarsal heads in models/skeleton.glb by tools/fit_toe_axes.py (see its notes).",
+      "fit": {
+        "MTP1": { "sphere_radius_mm": 12.5, "sphere_rms_mm": 0.55, "points": 73, "rest_extension_deg": 5.7 },
+        "MTP2": { "sphere_radius_mm": 6.4, "sphere_rms_mm": 0.32, "points": 25, "rest_extension_deg": 17.4 },
+        "MTP3": { "sphere_radius_mm": 6.1, "sphere_rms_mm": 0.52, "points": 47, "rest_extension_deg": 8.6 },
+        "MTP4": { "sphere_radius_mm": 6.1, "sphere_rms_mm": 0.26, "points": 39, "rest_extension_deg": 4.2 },
+        "MTP5": { "sphere_radius_mm": 7.1, "sphere_rms_mm": 0.41, "points": 48, "rest_extension_deg": -5.2 }
+      },
+      "joints": {
+        "MTP1": {
+          "near": "First metatarsal bone",
+          "far": "Proximal phalanx of first finger of foot",
+          "beyond": [
+            "Proximal phalanx of first finger of foot",
+            "Distal phalanx of first finger of foot"
+          ],
+          "point": [-0.06999, 0.025827, 0.072161],
+          "axis": [0.999412, -0.0, -0.034278],
+          "toward": [-0.013684, -0.916865, -0.398962]
+        },
+        "MTP2": {
+          "near": "Second metatarsal bone",
+          "far": "Proximal phalanx of second finger of foot",
+          "beyond": [
+            "Proximal phalanx of second finger of foot",
+            "Middle phalanx of second finger of foot",
+            "Distal phalanx of second finger of foot"
+          ],
+          "point": [-0.092175, 0.021407, 0.07991],
+          "axis": [0.997826, -0.0, 0.065909],
+          "toward": [0.029056, -0.897583, -0.439888]
+        },
+        "MTP3": {
+          "near": "Third metatarsal bone",
+          "far": "Proximal phalanx of third finger of foot",
+          "beyond": [
+            "Proximal phalanx of third finger of foot",
+            "Middle phalanx of third finger of foot",
+            "Distal phalanx of third finger of foot"
+          ],
+          "point": [-0.106207, 0.021, 0.075405],
+          "axis": [0.986958, -0.0, 0.160976],
+          "toward": [0.065518, -0.913426, -0.401697]
+        },
+        "MTP4": {
+          "near": "Fourth metatarsal bone",
+          "far": "Proximal phalanx of fourth finger of foot",
+          "beyond": [
+            "Proximal phalanx of fourth finger of foot",
+            "Middle phalanx of fourth finger of foot",
+            "Distal phalanx of fourth finger of foot"
+          ],
+          "point": [-0.118104, 0.019521, 0.066281],
+          "axis": [0.962536, -0.0, 0.271153],
+          "toward": [0.075296, -0.960671, -0.267285]
+        },
+        "MTP5": {
+          "near": "Fifth metatarsal bone",
+          "far": "Proximal phalanx of fifth finger of foot",
+          "beyond": [
+            "Proximal phalanx of fifth finger of foot",
+            "Middle phalanx of fifth finger of foot",
+            "Distal phalanx of fifth finger of foot"
+          ],
+          "point": [-0.130457, 0.01806, 0.052819],
+          "axis": [0.940199, -0.0, 0.340627],
+          "toward": [0.069536, -0.978942, -0.191932]
+        }
+      }
     }
   }
 }

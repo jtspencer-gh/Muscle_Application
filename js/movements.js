@@ -8,7 +8,8 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb' };
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee' };
+const LEG_JOINTS = new Set(['knee']);
 const FINGERS = [2, 3, 4, 5];
 
 // Movement -> the pose at the start and the end of the sweep.
@@ -24,6 +25,10 @@ const FINGERS = [2, 3, 4, 5];
 //   straight fingers (flexion) or back to them (extension); the wrist straight.
 //   Thumb: flexion and extension at its IP joint, abduction at its CMC joint, from where the thumb
 //   rests in the source skeleton (palmar abduction: the thumb moves forward, away from the palm).
+//   Knee: flexion and extension within the listed range, from or to a straight knee, the hip at
+//   rest (the leg hangs, so the foot swings back and up). Medial and lateral rotation "(bent)":
+//   the knee bent to 90 degrees, the leg below it turning about the tibia's long axis from facing
+//   straight forward to the end of the listed range.
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
@@ -57,6 +62,14 @@ const ANIMATED = {
     const key = { flexion: 'ip1', extension: 'ip1', abduction: 'cmc1' }[mv.movement];
     if (!key) return null;
     return { start: { [key]: mv.range.from }, end: { [key]: mv.range.to } };
+  },
+  knee: (mv) => {
+    if (mv.movement === 'flexion' || mv.movement === 'extension') {
+      return { start: { knee: mv.range.from, krot: 0 }, end: { knee: mv.range.to, krot: 0 } };
+    }
+    const sign = { 'medial rotation (bent)': 1, 'lateral rotation (bent)': -1 }[mv.movement];
+    if (!sign) return null;
+    return { start: { knee: 90, krot: sign * mv.range.from }, end: { knee: 90, krot: sign * mv.range.to } };
   },
 };
 
@@ -117,7 +130,13 @@ export function roleOf(mv, muscleId) {
   return null;
 }
 
-export function describePose(pose, rest = {}) {
+export function describePose(pose, rest = {}, joint = null) {
+  if (LEG_JOINTS.has(joint)) {
+    const krot = Math.round(pose.krot || 0);
+    const parts = [`Knee ${Math.round(pose.knee)}° flexed`];
+    if (krot) parts.push(`leg ${Math.abs(krot)}° ${krot > 0 ? 'medially' : 'laterally'} rotated`);
+    return parts.join(' · ');
+  }
   const parts = [`Elbow ${Math.round(pose.elbow)}° flexed`];
   // pron is counted from full supination; mid-way is 90
   const fromMid = Math.round(pose.pron - 90);
@@ -201,7 +220,7 @@ export function createPlayer({ rigs, movements, onChange }) {
         pose = lerpPose(state.from[s], to, ease(setupT));
       }
       rigs[s].setPose(pose);
-      rigs[s].humerus.updateMatrixWorld(true);
+      rigs[s].updateMatrixWorld();
     }
     const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
     for (const [id, bySide] of muscles) {

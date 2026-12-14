@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose } from './movements.js?v=19';
+import { roleOf, describePose } from './movements.js?v=20';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
 // crosses, and the controls. The Action list holds the movements of the joints that move so
@@ -202,7 +202,11 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
             ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the thumb's carpometacarpal joint, from where it rests: the thumb moves forward, away from the palm (palmar abduction).`
             : mv.joint === 'thumb'
               ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the thumb's IP joint (its end joint), 0° being straight.`
-              : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
+              : mv.joint === 'knee' && mv.movement.includes('rotation')
+                ? `Knee bent to 90°; the leg below it turns about the tibia's long axis, ${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} from facing straight forward.`
+                : mv.joint === 'knee'
+                  ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, 0° being a straight knee, the hip at rest (the leg hangs, so the foot swings back).`
+                  : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
     const lines = [
       `${mv.label}: ${span}`,
       `Prime movers: ${mv.prime.map(name).join(', ')}.`,
@@ -234,7 +238,7 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
   // called by the player whenever the pose changes
   function showProgress(info) {
     if (document.activeElement !== el.scrub) el.scrub.value = Math.round(info.p * 1000);
-    el.readout.textContent = info.phase === 'idle' ? '' : describePose(info.pose, info.rest);
+    el.readout.textContent = info.phase === 'idle' ? '' : describePose(info.pose, info.rest, info.movement && info.movement.joint);
   }
 
   function select(m) {

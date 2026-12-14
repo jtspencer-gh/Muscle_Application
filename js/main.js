@@ -3,13 +3,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=25';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=25';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=25';
-import { createPlayer, movementsFrom } from './movements.js?v=25';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=25';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=25';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=25';
+import { createMusclePanel } from './muscle-panel.js?v=26';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=26';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=26';
+import { createPlayer, movementsFrom } from './movements.js?v=26';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=26';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=26';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=26';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=26';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -127,10 +128,12 @@ ready.then(() => loader.load(
     const legs = { right: new LegRig('right', jointAxes.leg, bones, skeletonRoot), left: new LegRig('left', jointAxes.leg, bones, skeletonRoot) };
     const girdles = { right: new GirdleRig('right', jointAxes.girdle, bones), left: new GirdleRig('left', jointAxes.girdle, bones) };
     const shoulders = { right: new ShoulderRig('right', jointAxes.arm, bones, girdles.right), left: new ShoulderRig('left', jointAxes.arm, bones, girdles.left) };
-    rigs = { right: new SideRig([girdles.right, shoulders.right, arms.right, legs.right]), left: new SideRig([girdles.left, shoulders.left, arms.left, legs.left]) };
+    const hips = { right: new HipRig('right', jointAxes.leg, bones), left: new HipRig('left', jointAxes.leg, bones) };
+    rigs = { right: new SideRig([girdles.right, shoulders.right, arms.right, hips.right, legs.right]), left: new SideRig([girdles.left, shoulders.left, arms.left, hips.left, legs.left]) };
     rigs.right.girdle = girdles.right; rigs.left.girdle = girdles.left;
     rigs.right.shoulder = shoulders.right; rigs.left.shoulder = shoulders.left;
     rigs.right.arm = arms.right; rigs.right.leg = legs.right;
+    rigs.right.hip = hips.right; rigs.left.hip = hips.left;
     rigs.left.arm = arms.left; rigs.left.leg = legs.left;
     player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
 
@@ -222,13 +225,24 @@ function shapeMuscles(list, restWorld) {
           mesh, tendon: mesh.userData.tendon, hangId: mesh.parent.parent.userData.id, spec: { ...GIRDLE_ATTACHMENTS[m.id], key: m.id }, side,
           bones, restWorld, rig: rigs[side].girdle, shoulder: rigs[side].shoulder, spinousHeights: spinousHeights(),
         });
+      } else if (HIP_ATTACHMENTS[m.id]) {
+        // the muscles that cross only the hip, shaped like those of the shoulder girdle
+        shaper = new GirdleDeformer({
+          mesh, tendon: mesh.userData.tendon, hangId: mesh.parent.parent.userData.id, spec: { ...HIP_ATTACHMENTS[m.id], key: m.id }, side,
+          bones, restWorld, rig: rigs[side].hip, shoulder: rigs[side].hip,
+        });
       } else if (ends) {
+        // the thigh's muscles whose heads work apart at the hip (the rectus femoris of the
+        // quadriceps, the long head of the biceps femoris)
+        const heads = leg && (m.id === 'quadriceps_femoris' || m.id === 'biceps_femoris')
+          ? thighHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : null;
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
           hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
           beyondId: ends[3] ? `${ends[3]}.${s}` : null, joins: ends[2] === 'joins',
-          shoulder: leg ? null : rigs[side].shoulder,
-          partW: ends[0] === 'Scapula' ? armHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : null,
+          shoulder: leg ? rigs[side].hip : rigs[side].shoulder,
+          partW: ends[0] === 'Scapula' ? armHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : heads ? heads.partW : null,
+          hipBlend: heads && heads.origin ? new HipBlend(rigs[side].hip, heads, mesh.geometry.attributes.position.array, bones, restWorld) : null,
         });
       } else if (inMovement(m.id)) {
         shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });

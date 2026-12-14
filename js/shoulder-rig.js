@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=25';
-import { relax } from './joint-rig.js?v=25';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=26';
+import { relax } from './joint-rig.js?v=26';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -68,6 +68,12 @@ export class ShoulderRig {
     this.girdleVersion = -1;
     this.version = 0;
   }
+
+  // the bone that turns at the joint, and whether a muscle from this bone crosses the joint on its
+  // way to the arm (MuscleDeformer)
+  get limb() { return this.humerus; }
+
+  crossedBy(id) { return id.startsWith('Scapula'); }
 
   // the arm's turn from hanging straight down, for a pose (right arm)
   turn(p) {

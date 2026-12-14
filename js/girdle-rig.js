@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=25';
+import { relax } from './joint-rig.js?v=26';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -444,11 +444,16 @@ const COLORS = {
   tendonActive: new THREE.Color(0xfff3dc),
 };
 
-// the bodies a bone moves with: the trunk (still), the clavicle, the scapula, the humerus (with
-// the arm: it turns at the shoulder joint, ShoulderRig)
-const bodyOf = (id) => (id.startsWith('Clavicle') ? 1 : id.startsWith('Scapula') ? 2 : id.startsWith('Humerus') ? 3 : 0);
+// the bodies a bone moves with: the trunk (still), the clavicle, the scapula, the limb bone (the
+// humerus with the arm, which turns at the shoulder joint, ShoulderRig; or, for a muscle that
+// crosses the hip, the femur with the leg, HipRig)
+const bodyOf = (id) => (id.startsWith('Clavicle') ? 1 : id.startsWith('Scapula') ? 2 : id.startsWith('Humerus') || id.startsWith('Femur') ? 3 : 0);
 const BODIES = [1, 2, 3];
 
+// The muscles that cross the hip are shaped the same way (hip-rig.js, HIP_ATTACHMENTS): there `rig`
+// and `shoulder` are both the hip's rig (HipRig), whose wall is the femur's long axis (a belly
+// thickens away from it and isn't pushed off it), whose joint centre, the centre of the femoral
+// head, stays still, and whose spec names the femur as the moving body (`limb`).
 export class GirdleDeformer {
   constructor({ mesh, tendon, hangId, spec, side, bones, restWorld, rig, shoulder = null, spinousHeights }) {
     this.mesh = mesh;
@@ -459,7 +464,7 @@ export class GirdleDeformer {
     this.hangRestInv = restWorld.get(hangId).clone().invert();
     const s = side === 'right' ? 'r' : 'l';
     const mxSide = side === 'right' ? 1 : -1;
-    this.bodies = [null, `Clavicle.${s}`, `Scapula.${s}`, `Humerus.${s}`].map((id) => id && { bone: bones.get(id), restInv: restWorld.get(id).clone().invert() });
+    this.bodies = [null, `Clavicle.${s}`, `Scapula.${s}`, `${spec.limb || 'Humerus'}.${s}`].map((id) => id && { bone: bones.get(id), restInv: restWorld.get(id).clone().invert() });
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
     this.colors = geo.attributes.color;
@@ -615,6 +620,17 @@ export class GirdleDeformer {
       }
       this.partW = partsBySource(P, adj, tendon, index, groups);
     }
+    // Parts by what their fibres do (the hip's muscles, HIP_ATTACHMENTS): each origin vertex's
+    // fibre, to the middle of the insertion, is in the first part if it shortens as the joint turns
+    // by spec.parts.pose (shoulder.shortening), otherwise in the second.
+    if (spec.parts && spec.parts.pose && shoulder && shoulder.shortening) {
+      const I = new THREE.Vector3();
+      for (const i of srcs[1]) I.x += P[3 * i], I.y += P[3 * i + 1], I.z += P[3 * i + 2];
+      I.divideScalar(srcs[1].length);
+      const [yes, no] = spec.parts.names, groups = { [yes]: [], [no]: [] }, o = new THREE.Vector3();
+      for (const i of srcs[0]) groups[shoulder.shortening(o.fromArray(P, 3 * i), I, spec.parts.pose) < 0 ? yes : no].push(i);
+      if (groups[yes].length && groups[no].length) this.partW = partsBySource(P, adj, tendon, index, groups);
+    }
 
     // how much each vertex thickens and along what: from the muscle's deep side (the lowest of its
     // vertices within 1.5 cm, measured from the chest wall), outward from the wall
@@ -638,7 +654,7 @@ export class GirdleDeformer {
       const si = this.s[i];
       this.grow[i] = (1 - tendon[i] / 255) * smooth(0, 0.15, si) * smooth(0, 0.15, 1 - si) * (fixed[i] >= 0 ? 0 : 1);
       // kept off the chest wall: muscle lying on it, away from where it rides on the moving bone
-      this.push[i] = (1 - smooth(0.01, 0.035, this.h[i])) * (1 - smooth(0.75, 1, si));
+      this.push[i] = rig.noPush ? 0 : (1 - smooth(0.01, 0.035, this.h[i])) * (1 - smooth(0.75, 1, si));
     }
     this.mx = mx;
     // Kept off the head of the humerus: a vertex near the shoulder joint keeps at least its rest
@@ -678,7 +694,16 @@ export class GirdleDeformer {
           const tot = W.reduce((a, b) => a + b, 0);
           return tot > 1e-3 ? { list, W, tot } : { list, W: list.map(() => 1), tot: list.length };
         };
-        const L = { name: k, O: pick(srcs[0]), I: pick(srcs[1]) };
+        // A muscle that turns over a pulley on its way (the iliacus and the psoas over the
+        // pelvic brim, 'pulley'): its line runs from the fifth of its origin nearest the
+        // insertion over the surface, where it leaves the bone, not from the middle of the origin.
+        let oList = srcs[0];
+        if (spec.pulley) {
+          const ds = srcs[0].map((i) => gB.d[i]).filter(Number.isFinite).sort((x, y) => x - y);
+          const cut = ds[Math.floor(0.2 * (ds.length - 1))];
+          oList = srcs[0].filter((i) => gB.d[i] <= cut);
+        }
+        const L = { name: k, O: pick(oList), I: pick(srcs[1]) };
         L.d0 = this.lineLength(L, P);
         lines.push(L);
       }
@@ -730,7 +755,8 @@ export class GirdleDeformer {
     });
     const out = this.work || (this.work = new Float32Array(3 * n));
     const hd = this.head;
-    const hC = hd ? hd.C.clone().applyMatrix4(this.bodies[2].bone.matrixWorld.clone().multiply(this.bodies[2].restInv)) : null;
+    const hC = !hd ? null : this.shoulder.centreMoves === false ? hd.C.clone()
+      : hd.C.clone().applyMatrix4(this.bodies[2].bone.matrixWorld.clone().multiply(this.bodies[2].restInv));
     for (let i = 0; i < n; i++) {
       let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
       for (const { b, e } of bodies) {
@@ -756,6 +782,7 @@ export class GirdleDeformer {
     const fb = this.fibre;
     if (fb && !this.shoulder.isRest()) {
       const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out) - L.d0) / fb.belly));
+      this.partRatio = Object.fromEntries(fb.lines.map((L, j) => [L.name, kl[j]]));
       for (let i = 0; i < n; i++) {
         if (!this.partW) { k[i] = kl[0]; continue; }
         let a = 0, b = 0;

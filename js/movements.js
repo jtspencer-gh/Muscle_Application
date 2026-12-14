@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', hip: 'Hip', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
 const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
 const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
@@ -56,9 +56,32 @@ const FINGERS = [2, 3, 4, 5];
 //   pointing forward, mid-way between pronation and supination), as they are measured, so the
 //   forearm turns down or up. Horizontal adduction and abduction from the arm out to the side at
 //   90 degrees, swinging forward across the chest or back.
+//   Hip: the thigh's direction relative to the pelvis, from the anatomical position (0 degrees).
+//   Flexion from there to the end of the listed range, the knee bending to HIP_FLEXION_KNEE on the
+//   way (hip flexion is measured with the knee bent: with it straight, the hamstrings stop it near
+//   90 degrees). Extension, abduction from there, the knee as the skeleton stands. Adduction
+//   carries the thigh across in front of the other one, from HIP_ADDUCTION_FLEXION of flexion,
+//   as the other leg is in the way. Medial and lateral rotation about the femur's long axis with
+//   the knee bent to 90 degrees and the hip otherwise at rest (as measured lying face down), so the
+//   leg below the knee swings out (medial rotation) or in (lateral rotation).
 // A pose names only the joints it sets; the others stay at rest.
 const SHOULDER_ADDUCTION_FLEXION = 30;
+const HIP_FLEXION_KNEE = 90;
+const HIP_ADDUCTION_FLEXION = 25;
 const ANIMATED = {
+  hip: (mv) => {
+    const r = mv.range;
+    const sw = (base, key, sign, more = {}) => ({ start: { ...base, [key]: sign * r.from }, end: { ...base, ...more, [key]: sign * r.to } });
+    switch (mv.movement) {
+      case 'flexion': return sw({}, 'hipFlex', 1, { knee: HIP_FLEXION_KNEE });
+      case 'extension': return sw({}, 'hipFlex', -1);
+      case 'abduction': return sw({}, 'hipAbd', 1);
+      case 'adduction': return sw({ hipFlex: HIP_ADDUCTION_FLEXION }, 'hipAbd', -1);
+      case 'medial rotation': return sw({ knee: 90 }, 'hipRot', -1);
+      case 'lateral rotation': return sw({ knee: 90 }, 'hipRot', 1);
+      default: return null;
+    }
+  },
   shoulder: (mv) => {
     const r = mv.range;
     const sw = (base, key, sign) => ({ start: { ...base, [key]: sign * r.from }, end: { ...base, [key]: sign * r.to } });
@@ -145,6 +168,13 @@ const ANIMATED = {
   },
 };
 
+// The fibres of a muscle that the table's note names for a movement, as its part (the muscle's
+// own parts, as the deformer tells them apart: hip-rig.js, HIP_ATTACHMENTS).
+const NOTE_PARTS = {
+  'hip.abduction': { gluteus_maximus: 'upper' },   // "Only the upper fibres of gluteus maximus."
+  'hip.adduction': { gluteus_maximus: 'lower' },   // "Only the lower fibres of gluteus maximus."
+};
+
 // Muscles that work over only part of a sweep, from the table's notes, as the share of the
 // sweep they work over. Brachioradialis brings the forearm to mid-way from either side.
 const WINDOWS = {
@@ -188,6 +218,19 @@ function shoulderSpan(mv) {
   }
 }
 
+// The span the note under the controls gives a hip movement.
+function hipSpan(mv) {
+  const r = mv.range, ap = r.approx ? ' (approximate)' : '';
+  const deg = `${r.from}° to ${r.to}°${ap}`;
+  switch (mv.movement) {
+    case 'flexion': return `${deg}, the thigh raised forward from the anatomical position; the knee bends to ${HIP_FLEXION_KNEE}° on the way, as hip flexion is measured with the knee bent.`;
+    case 'extension': return `${deg}, the thigh taken back from the anatomical position, the knee straight.`;
+    case 'abduction': return `${deg}, the thigh out to the side from the anatomical position.`;
+    case 'adduction': return `${deg}, the thigh brought in across the front of the other one, ${HIP_ADDUCTION_FLEXION}° forward (the other leg is in the way).`;
+    default: return `${deg} about the femur's long axis, the knee bent to 90° and the hip otherwise at rest, so the leg below the knee swings ${mv.movement === 'medial rotation' ? 'out' : 'in'}.`;
+  }
+}
+
 export function movementsFrom(table, girdle = null) {
   const out = [];
   for (const mv of table.movements) {
@@ -197,12 +240,14 @@ export function movementsFrom(table, girdle = null) {
     const poses = pose(mv, table.movements, girdle);
     if (!poses) continue;
     const { start, end } = poses;
+    const np = NOTE_PARTS[id] || {};
+    const part = (list) => list.map((m) => (np[m] ? `${m}.${np[m]}` : m));
     out.push({
       id, joint: mv.joint, movement: mv.movement, range: mv.range, note: mv.note || '',
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
-      prime: mv.prime, assist: mv.assist,
+      prime: part(mv.prime), assist: part(mv.assist),
       start, end,
-      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : null,
+      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
       windows: WINDOWS[id] || {},
     });
   }
@@ -260,6 +305,17 @@ export function describePose(pose, rest = {}, joint = null) {
     const u = Math.round(pose.urotShare || 0);
     let out = parts.length ? `Shoulder ${parts.join(', ')}` : 'Arm straight down';
     if (u) out += ` · scapula rotated ${u}° upward`;
+    return out;
+  }
+  if (joint === 'hip') {
+    const f = Math.round(pose.hipFlex), a = Math.round(pose.hipAbd), r = Math.round(pose.hipRot);
+    const parts = [];
+    if (f) parts.push(`${Math.abs(f)}° ${f > 0 ? 'flexed' : 'extended'}`);
+    if (a) parts.push(`${Math.abs(a)}° ${a > 0 ? 'abducted' : 'adducted'}`);
+    if (r) parts.push(`${Math.abs(r)}° ${r > 0 ? 'laterally' : 'medially'} rotated`);
+    let out = parts.length ? `Hip ${parts.join(', ')}` : 'Hip at rest';
+    const k = Math.round(pose.knee);
+    if (k > 0) out += ` · knee ${k}° flexed`;
     return out;
   }
   if (joint === 'shoulder_girdle') {

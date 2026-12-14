@@ -725,18 +725,24 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null, hipBlend = null }) {
     this.mesh = mesh;
     this.rig = rig;
     // A muscle from the scapula (the biceps, the triceps' long head) crosses the shoulder joint
     // too: its path is found as if the shoulder were at rest (the origin carried with the
-    // humerus), then bent round the head of the humerus (bendAtShoulder).
-    this.shoulder = shoulder && originId.startsWith('Scapula') ? shoulder : null;
+    // humerus), then bent round the head of the humerus (bendAtShoulder). One from the hip bone
+    // to the leg (the hamstrings, sartorius, gracilis, tensor fasciae latae) crosses the hip the
+    // same way: `shoulder` is then the hip's rig, and the femur is carried and bent round.
+    this.shoulder = shoulder && shoulder.crossedBy(originId) ? shoulder : null;
     if (this.shoulder) {
-      const hid = shoulder.humerus.userData.id;
+      const hid = shoulder.limb.userData.id;
       this.humerus = bones.get(hid);
       this.humerusRestInv = restWorld.get(hid).clone().invert();
+      this.zone = shoulder.zone ?? SHOULDER_ZONE;
+      this.clear = shoulder.clear ?? HEAD_CLEAR;
     }
+    // The rectus femoris, the one head of the quadriceps that crosses the hip (hip-rig.js, HipBlend)
+    this.hipBlend = hipBlend;
     // the parts of a muscle whose heads do different jobs (the biceps' long and short heads, the
     // triceps' long head): part -> weight per vertex
     this.partW = partW;
@@ -1038,7 +1044,7 @@ export class MuscleDeformer {
     if (Math.abs(qG.w) > 1 - 1e-12) return;
     const C = this.shC.clone().applyMatrix4(DH);
     const a = this.shA.clone().applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(DH));
-    const lo = this.shT0, hi = lo + SHOULDER_ZONE;
+    const lo = this.shT0, hi = lo + this.zone;
     const { S, P, T, R, len } = path;
     let jE = 0;
     const q = new THREE.Quaternion(), id = new THREE.Quaternion(), v = new THREE.Vector3();
@@ -1068,13 +1074,21 @@ export class MuscleDeformer {
         const j3 = 3 * j;
         const r = Math.hypot(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
         v.copy(O).lerp(E, j / jE);
-        const d = v.distanceTo(C), rmin = Math.min(r, HEAD_CLEAR);
+        const d = v.distanceTo(C), rmin = Math.min(r, this.clear);
         if (d < rmin) v.sub(C).multiplyScalar(rmin / Math.max(1e-6, d)).add(C);
         P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
       }
+      const t0 = new THREE.Vector3(), rq = new THREE.Quaternion();
       for (let j = 0; j < jE; j++) {
         const a = Math.max(0, j - 1), b = j + 1;
+        t0.fromArray(T, 3 * j);
         v.set(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]).normalize().toArray(T, 3 * j);
+        // the hip's (realign): the cross-sections turn with the straight line too, so a broad
+        // tendon of origin (the hamstrings' on the ischial tuberosity) isn't sheared into blades
+        if (this.shoulder.realign) {
+          mq.setFromMatrix4(m4.makeRotationFromQuaternion(rq.setFromUnitVectors(t0, v)));
+          R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
+        }
       }
     }
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
@@ -1083,8 +1097,15 @@ export class MuscleDeformer {
   // Reshape for the current pose of the bones and how hard the muscle works (0 to 1).
   update(activity, parts = null) {
     if (!this.partW) parts = null;
+    // every head named, at the same effort (the knee's flexion names both heads of the biceps
+    // femoris): the whole muscle works
+    if (parts) {
+      const ks = Object.keys(this.partW);
+      if (ks.length > 1 && ks.every((k) => parts[k] === parts[ks[0]])) parts = null;
+    }
     const key = `${activity}|${parts ? JSON.stringify(parts) : ''}`;
-    const version = this.rig.version + (this.shoulder ? 1e6 * this.shoulder.version : 0);
+    const prox = this.shoulder || (this.hipBlend && this.hipBlend.rig);
+    const version = this.rig.version + (prox ? 1e6 * prox.version : 0);
     if (this.seen.version === version && this.seen.key === key) return;
     const recolor = this.seen.key !== key;
     this.seen.version = version;
@@ -1092,7 +1113,8 @@ export class MuscleDeformer {
     if (recolor) this.paint(activity, parts);
     const arr = this.pos.array;
     const shoulderMoved = this.shoulder && !this.shoulder.isRest();
-    if (this.rig.isRest() && !shoulderMoved && activity === 0) {
+    const hipMoved = this.hipBlend && !this.hipBlend.rig.isRest();
+    if (this.rig.isRest() && !shoulderMoved && !hipMoved && activity === 0) {
       arr.set(this.rest);
       this.lengthRatio = 1;
       this.finish();
@@ -1145,6 +1167,14 @@ export class MuscleDeformer {
     const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * activity);
     const thickOf = (a) => passive + (working - passive) * a;
     const thick0 = thickOf(activity);
+    // the rectus femoris' belly also takes up its change in length at the hip (HipBlend)
+    const dRF = hipMoved ? this.hipBlend.stretch(this.LB) : 0;
+    const thickAt = (kk, a) => {
+      kk = Math.max(0.3, kk);
+      const pa = kk < 1 ? 1 : Math.pow(kk, -0.25);
+      return pa + ((kk < 1 ? Math.min(1.3, 1 / Math.sqrt(kk)) : pa) * (1 + 0.05 * a) - pa) * a;
+    };
+    if (this.hipBlend) this.partRatio = { rectus_femoris: k + dRF };
 
     const L = this.L, u = this.u, perp = this.perp, g = this.g, grow = this.grow;
     const P = path.P, T = path.T, R = path.R, len = path.len;
@@ -1158,7 +1188,8 @@ export class MuscleDeformer {
         j = path.find(s);
         f = (s - len[j]) / Math.max(1e-9, len[j + 1] - len[j]);
       }
-      const gr = ((this.partW && parts ? thickOf(this.vertexActivity(i, activity, parts)) : thick0) - 1) * grow[i];
+      const ai = this.partW && parts ? this.vertexActivity(i, activity, parts) : activity;
+      const gr = ((dRF ? thickAt(k + dRF * this.hipBlend.w[i], ai) : this.partW && parts ? thickOf(ai) : thick0) - 1) * grow[i];
       const x = perp[i3] + gr * g[i3], y = perp[i3 + 1] + gr * g[i3 + 1], z = perp[i3 + 2] + gr * g[i3 + 2];
       const A = R[j], B = R[j + 1], m = 1 - f;
       const j3 = 3 * j, k3 = 3 * (j + 1);
@@ -1211,6 +1242,8 @@ export class MuscleDeformer {
         arr[i + 2] += e[2] * x + e[6] * y + e[10] * z;
       }
     }
+    // the rectus femoris bends round the hip
+    if (hipMoved) this.hipBlend.apply(arr);
     // into the mesh's own frame (it hangs on its bone)
     const l = toLocal.elements;
     for (let i = 0; i < arr.length; i += 3) {

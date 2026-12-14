@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=24';
+import { relax } from './joint-rig.js?v=25';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -10,8 +10,8 @@ import { relax } from './joint-rig.js?v=24';
 // The skeleton already hangs the girdle as a chain: Manubrium ─ Clavicle ─ Scapula ─ Humerus ─ …
 // The clavicle's pivot is the centre of the sternoclavicular joint's disc and the scapula's the
 // centre of the acromioclavicular joint's capsule, so turning those two bones turns them about
-// their joints; the arm hangs on the scapula and goes with it (the shoulder joint itself stays
-// as it is). tools/fit_girdle.py fits the rest (models/joint_axes.json, "girdle"):
+// their joints; the arm hangs on the scapula and goes with it (the shoulder joint turns it on the
+// scapula: shoulder-rig.js). tools/fit_girdle.py fits the rest (models/joint_axes.json, "girdle"):
 //   * The clavicle turns at the sternoclavicular joint: elevation about the level line at right
 //     angles to it, protraction about the vertical.
 //   * The scapula turns at the acromioclavicular joint so that it glides on the chest wall, an
@@ -70,7 +70,7 @@ function interp(rows, x, xi = 0, yi = 1) {
 }
 
 // reflect a rotation through the midline (X -> -X): the left side's turn from the right's
-const mirrorQ = (q) => new THREE.Quaternion(q.x, -q.y, -q.z, q.w);
+export const mirrorQ = (q) => new THREE.Quaternion(q.x, -q.y, -q.z, q.w);
 
 // ------------------------------------------------------------------ the rig of one side
 export class GirdleRig {
@@ -107,6 +107,9 @@ export class GirdleRig {
     this.version = 0;
     this.qc = new THREE.Quaternion();
     this.qa = new THREE.Quaternion();
+    this.extra = 0;
+    this.qBase = new THREE.Quaternion();
+    this.wBase = new THREE.Vector3();
   }
 
   // distance outside the fitted chest wall (right side's coordinates; the ellipsoid is symmetric).
@@ -197,14 +200,30 @@ export class GirdleRig {
     return { qc, qa: qaOut };
   }
 
-  setPose(pose) {
+  // extra: upward rotation the shoulder joint adds (the scapulohumeral rhythm, ShoulderRig.urotFor),
+  // in degrees. It turns the scapula like pose.urot, but isn't part of the girdle's own pose.
+  setPose(pose, extra = 0) {
     const p = { ...this.restPose, ...pose };
     p.prot = Math.min(this.limits.protraction, Math.max(-this.limits.retraction, p.prot));
-    if (p.elev === this.pose.elev && p.prot === this.pose.prot && p.urot === this.pose.urot) return false;
+    if (p.elev === this.pose.elev && p.prot === this.pose.prot && p.urot === this.pose.urot && extra === this.extra) return false;
     this.pose = p;
-    if (this.isRest()) { this.qc.identity(); this.qa.identity(); this.w.set(0, 0, 0); } else {
-      const { qc, qa } = this.solve(p);
+    this.extra = extra;
+    const own = this.pose.elev === 0 && this.pose.prot === 0 && this.pose.urot === 0;
+    if (own && extra === 0) { this.qc.identity(); this.qa.identity(); this.w.set(0, 0, 0); } else {
+      const { qc, qa } = this.solve({ ...p, urot: p.urot + extra });
       this.qc.copy(qc); this.qa.copy(qa);
+    }
+    // the scapula's turn (world, right side's frame) for the girdle's own pose, without the
+    // shoulder's share: the shoulder joint's pose is taken relative to it (ShoulderRig)
+    if (extra === 0) this.qBase.copy(this.qc).multiply(this.qa);
+    else if (own) this.qBase.identity();
+    else {
+      const w = this.w.clone();
+      this.w.copy(this.wBase);
+      const { qc, qa } = this.solve(p);
+      this.wBase.copy(this.w);
+      this.w.copy(w);
+      this.qBase.copy(qc).multiply(qa);
     }
     const left = this.side === 'left';
     this.clavicle.quaternion.copy(left ? mirrorQ(this.qc) : this.qc);
@@ -213,8 +232,16 @@ export class GirdleRig {
     return true;
   }
 
+  // the scapula's world turn now, and for the girdle's own pose (both for this side)
+  scapulaTurn() {
+    const q = this.qc.clone().multiply(this.qa);
+    return this.side === 'left' ? mirrorQ(q) : q;
+  }
+
+  scapulaBaseTurn() { return this.side === 'left' ? mirrorQ(this.qBase) : this.qBase.clone(); }
+
   isRest() {
-    return this.pose.elev === 0 && this.pose.prot === 0 && this.pose.urot === 0;
+    return this.pose.elev === 0 && this.pose.prot === 0 && this.pose.urot === 0 && !this.extra;
   }
 }
 
@@ -238,13 +265,20 @@ export const GIRDLE_ATTACHMENTS = {
   subclavius: { A: ['First rib.s', 'Costal cartilage of first rib.s'], B: ['Clavicle.s'], far: [0.7, 0.3] },
   pectoralis_major: {
     A: ['Clavicle.s', 'Manubrium of sternum', 'Body of sternum', ...RIBS(7).map((r) => `Costal cartilage of ${r.toLowerCase()} rib.s`), 'Fifth rib.s', 'Sixth rib.s'],
-    B: ['Humerus.s'], midline: true,
+    B: ['Humerus.s'], midline: true, parts: 'pectoralis_major',
   },
   latissimus_dorsi: {
     A: [...VERT(['T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'L1', 'L2', 'L3', 'L4', 'L5']), 'Sacrum', 'Hip bone.s', 'Ninth rib.s', 'Tenth rib.s', 'Eleventh rib.s', 'Twelfth rib.s'],
     B: ['Humerus.s'], midline: true,
   },
-  deltoid: { A: ['Clavicle.s', 'Scapula.s'], B: ['Humerus.s'] },
+  deltoid: { A: ['Clavicle.s', 'Scapula.s'], B: ['Humerus.s'], parts: 'deltoid', far: [0, 0.6] },
+  // the muscles from the scapula to the humerus, which only cross the shoulder joint
+  supraspinatus: { A: ['Scapula.s'], B: ['Humerus.s'] },
+  infraspinatus: { A: ['Scapula.s'], B: ['Humerus.s'] },
+  teres_minor: { A: ['Scapula.s'], B: ['Humerus.s'] },
+  subscapularis: { A: ['Scapula.s'], B: ['Humerus.s'] },
+  teres_major: { A: ['Scapula.s'], B: ['Humerus.s'] },
+  coracobrachialis: { A: ['Scapula.s'], B: ['Humerus.s'] },
   sternocleidomastoid: { A: ['Manubrium of sternum', 'Clavicle.s'], B: ['Temporal bone.s', 'Occipital bone'] },
   omohyoid: { A: ['Scapula.s'], B: ['Hyoid bone'] },
   sternohyoid: { A: ['Manubrium of sternum', 'Clavicle.s'], B: ['Hyoid bone'] },
@@ -286,7 +320,7 @@ function nearestBones(P, boneSets) {
 
 // Shortest paths over the mesh's edges from a set of sources: distance, the source reached, and
 // how much of the path is tendon (by the vertices' tendon weights).
-function geodesic(P, adj, tendon, sources) {
+export function geodesic(P, adj, tendon, sources) {
   const n = P.length / 3;
   const d = new Float64Array(n).fill(Infinity), src = new Int32Array(n).fill(-1), td = new Float64Array(n);
   const heap = [];
@@ -328,11 +362,33 @@ function geodesic(P, adj, tendon, sources) {
 }
 
 const TENDON_STIFF = 15;
+// where the deltoid's origin is split into its parts: in front of and behind the shoulder
+// joint's centre, metres
+const DELTOID_SPLIT = [0.01, -0.012];
+
+
+// The parts of a muscle told apart by where their fibres arise: each vertex belongs to the
+// group of origins nearest it over the surface, eased over the surface so the parts blend.
+export function partsBySource(P, adj, tendon, index, groups) {
+  const n = P.length / 3, keys = Object.keys(groups);
+  const d = keys.map((k) => geodesic(P, adj, tendon, groups[k]).d);
+  const out = {};
+  keys.forEach((k, g) => {
+    const w = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let best = 0;
+      for (let h = 1; h < keys.length; h++) if (d[h][i] < d[best][i]) best = h;
+      w[i] = best === g ? 1 : 0;
+    }
+    out[k] = relax(w, index, 12);
+  });
+  return out;
+}
 const FIELD_CACHE = new Map();   // muscle -> its harmonic fields (shared by both sides)
 
 // Solve the graph Laplacian over the free vertices (fixed[i] < 0) with the fixed ones at their
 // values (conjugate gradients, Jacobi-preconditioned).
-function harmonic(rows, fixed, val) {
+export function harmonic(rows, fixed, val) {
   const n = rows.length;
   const x = Float64Array.from(val);
   const diag = new Float64Array(n);
@@ -388,19 +444,22 @@ const COLORS = {
   tendonActive: new THREE.Color(0xfff3dc),
 };
 
-// the bodies a bone moves with: the trunk (still), the clavicle, the scapula (with the arm)
-const bodyOf = (id) => (id.startsWith('Clavicle') ? 1 : id.startsWith('Scapula') || id.startsWith('Humerus') ? 2 : 0);
+// the bodies a bone moves with: the trunk (still), the clavicle, the scapula, the humerus (with
+// the arm: it turns at the shoulder joint, ShoulderRig)
+const bodyOf = (id) => (id.startsWith('Clavicle') ? 1 : id.startsWith('Scapula') ? 2 : id.startsWith('Humerus') ? 3 : 0);
+const BODIES = [1, 2, 3];
 
 export class GirdleDeformer {
-  constructor({ mesh, tendon, hangId, spec, side, bones, restWorld, rig, spinousHeights }) {
+  constructor({ mesh, tendon, hangId, spec, side, bones, restWorld, rig, shoulder = null, spinousHeights }) {
     this.mesh = mesh;
     this.rig = rig;
+    this.shoulder = shoulder;
     this.tendon = tendon;
     this.hang = bones.get(hangId);
     this.hangRestInv = restWorld.get(hangId).clone().invert();
     const s = side === 'right' ? 'r' : 'l';
     const mxSide = side === 'right' ? 1 : -1;
-    this.bodies = [null, `Clavicle.${s}`, `Scapula.${s}`].map((id) => id && { bone: bones.get(id), restInv: restWorld.get(id).clone().invert() });
+    this.bodies = [null, `Clavicle.${s}`, `Scapula.${s}`, `Humerus.${s}`].map((id) => id && { bone: bones.get(id), restInv: restWorld.get(id).clone().invert() });
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
     this.colors = geo.attributes.color;
@@ -489,17 +548,30 @@ export class GirdleDeformer {
       // P in the right side's frame, so the left side shares the fields (mirrored)
       const Px = (i) => P[3 * i] * mxSide;
       fields = { w: [], M: [] };
-      for (const body of [1, 2]) {
+      for (const body of BODIES) {
+        let any = false;
+        for (let i = 0; i < n; i++) if (fixed[i] === body) { any = true; break; }
+        if (!any) { fields.w[body] = null; continue; }
         const bc = (val) => { const v = new Float64Array(n); for (let i = 0; i < n; i++) if (fixed[i] === body) v[i] = val(i); return v; };
         fields.w[body] = harmonic(rows, fixed, bc(() => 1));
         fields.M[body] = [harmonic(rows, fixed, bc(Px)), harmonic(rows, fixed, bc((i) => P[3 * i + 1])), harmonic(rows, fixed, bc((i) => P[3 * i + 2]))];
       }
       FIELD_CACHE.set(cacheKey, fields);
     }
-    this.fw = [null, fields.w[1], fields.w[2]];
-    this.fM = [null, fields.M[1], fields.M[2]];
+    const zero = new Float32Array(n);
+    this.fw = [null, ...BODIES.map((b) => fields.w[b] || zero)];
+    this.fM = [null, ...BODIES.map((b) => fields.M[b] || [zero, zero, zero])];
+    this.moving = BODIES.filter((b) => fields.w[b]);
+    // s: how far along its fibre each vertex lies, from the origin (0) to the insertion (1). For
+    // a muscle that arises from the trunk, its share of the moving bodies; for one whose origins
+    // all move too (the deltoid, the rotator cuff), its share of the bodies it inserts on.
     this.s = new Float32Array(n);
-    for (let i = 0; i < n; i++) this.s[i] = Math.min(1, this.fw[1][i] + this.fw[2][i]);
+    const fromTrunk = srcs[0].some((i) => ends[0][i] === 0);
+    const insB = new Set(srcs[1].map((i) => ends[1][i]));
+    for (let i = 0; i < n; i++) {
+      this.s[i] = fromTrunk ? Math.min(1, this.fw[1][i] + this.fw[2][i] + this.fw[3][i])
+        : Math.min(1, BODIES.reduce((a, b) => a + (insB.has(b) ? this.fw[b][i] : 0), 0));
+    }
     // the direction the fibres run at each vertex (toward the insertion), as the rest gradient of
     // s: the local stretch along the fibres is how much that vector has grown
     this.nbr = adj.map((l) => Int32Array.from(l.map((x) => x[0])));
@@ -529,6 +601,20 @@ export class GirdleDeformer {
       }
       this.partW = { upper: up, middle: mid, lower: low };
     }
+    // The deltoid's and the pectoralis major's parts, by where their fibres arise: the deltoid's
+    // anterior fibres from the clavicle, its middle ones from the acromion, its posterior ones
+    // from the spine of the scapula (behind the shoulder joint's centre); the pectoralis major's
+    // clavicular part from the clavicle, its sternocostal part from the sternum and the ribs.
+    if ((spec.parts === 'deltoid' || spec.parts === 'pectoralis_major') && shoulder) {
+      const groups = {};
+      const add = (k, i) => (groups[k] || (groups[k] = [])).push(i);
+      const cz = shoulder.C.z;
+      for (const i of srcs[0]) {
+        if (spec.parts === 'deltoid') add(ends[0][i] === 1 || P[3 * i + 2] > cz + DELTOID_SPLIT[0] ? 'anterior' : P[3 * i + 2] < cz + DELTOID_SPLIT[1] ? 'posterior' : 'middle', i);
+        else add(ends[0][i] === 1 ? 'clavicular' : 'sternocostal', i);
+      }
+      this.partW = partsBySource(P, adj, tendon, index, groups);
+    }
 
     // how much each vertex thickens and along what: from the muscle's deep side (the lowest of its
     // vertices within 1.5 cm, measured from the chest wall), outward from the wall
@@ -555,8 +641,62 @@ export class GirdleDeformer {
       this.push[i] = (1 - smooth(0.01, 0.035, this.h[i])) * (1 - smooth(0.75, 1, si));
     }
     this.mx = mx;
+    // Kept off the head of the humerus: a vertex near the shoulder joint keeps at least its rest
+    // distance from the centre of the humeral head (which moves with the scapula), so as the
+    // arm turns, muscle that lies over the head (the deltoid, the rotator cuff) wraps round it
+    // instead of being drawn in through it, as blending two turns about that centre would.
+    this.head = null;
+    if (shoulder && this.moving.includes(3)) {
+      const C = shoulder.C, r0 = new Float32Array(n), hw = new Float32Array(n);
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        r0[i] = Math.hypot(P[3 * i] * mx - C.x, P[3 * i + 1] - C.y, P[3 * i + 2] - C.z);
+        hw[i] = 1 - smooth(0.045, 0.08, r0[i]);
+        if (hw[i] > 0) any = true;
+      }
+      if (any) this.head = { r0, hw, C: new THREE.Vector3(C.x * mx, C.y, C.z) };
+      // The stretch of a muscle that crosses the shoulder joint goes by its line of action, as
+      // at the elbow: from the middle of its origin to the middle of its insertion (for each part
+      // of the deltoid and the pectoralis major, its own). Its belly (the mean length of its
+      // fibres over the surface, less their tendon) takes up the change in that line's length.
+      // The turn at the shoulder joint is large, and sharing it out over the surface shears the
+      // muscle more than it stretches it, so the stretch over the surface would mislead.
+      const gB = geodesic(P, adj, tendon, srcs[1]);
+      let sB = 0, sN = 0;
+      for (let i = 0; i < n; i++) {
+        const L = gA.d[i] + gB.d[i];
+        if (!Number.isFinite(L)) continue;
+        sB += Math.max(0.1 * L, L - gA.td[i] - gB.td[i]); sN++;
+      }
+      const belly = Math.max(0.01, sB / Math.max(1, sN));
+      const lines = [];
+      const names = this.partW ? Object.keys(this.partW) : ['whole'];
+      for (const k of names) {
+        const w = this.partW ? this.partW[k] : null;
+        const pick = (list) => {
+          const W = list.map((i) => (w ? w[i] : 1));
+          const tot = W.reduce((a, b) => a + b, 0);
+          return tot > 1e-3 ? { list, W, tot } : { list, W: list.map(() => 1), tot: list.length };
+        };
+        const L = { name: k, O: pick(srcs[0]), I: pick(srcs[1]) };
+        L.d0 = this.lineLength(L, P);
+        lines.push(L);
+      }
+      this.fibre = { lines, belly };
+    }
     this.k = new Float32Array(n);
     this.seen = { version: -1, key: '' };
+  }
+
+  // the length of a line of action: between the weighted middles of its origin and insertion
+  lineLength(L, X) {
+    const mid = ({ list, W, tot }) => {
+      let x = 0, y = 0, z = 0;
+      list.forEach((i, j) => { x += W[j] * X[3 * i]; y += W[j] * X[3 * i + 1]; z += W[j] * X[3 * i + 2]; });
+      return [x / tot, y / tot, z / tot];
+    };
+    const a = mid(L.O), b = mid(L.I);
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   }
 
   // per-vertex effort: the parts named in the movement at their effort, the rest at the whole's
@@ -570,24 +710,27 @@ export class GirdleDeformer {
   update(activity, parts = null) {
     if (!this.ok) return;
     const key = `${activity}|${parts ? JSON.stringify(parts) : ''}`;
-    if (this.seen.version === this.rig.version && this.seen.key === key) return;
+    const version = this.rig.version + (this.shoulder ? 1e6 * this.shoulder.version : 0);
+    if (this.seen.version === version && this.seen.key === key) return;
     const recolor = this.seen.key !== key;
-    this.seen.version = this.rig.version;
+    this.seen.version = version;
     this.seen.key = key;
     if (recolor) this.paint(activity, parts);
     const arr = this.pos.array;
-    if (this.rig.isRest() && activity === 0) {
+    if (this.rig.isRest() && (!this.shoulder || this.shoulder.isRest()) && activity === 0) {
       arr.set(this.rest);
       return this.finish();
     }
     const n = this.s.length, P = this.rest, mx = this.mx;
     // each moving body's turn and shift from rest (world)
-    const bodies = [1, 2].map((b) => {
+    const bodies = this.moving.map((b) => {
       const D = this.bodies[b].bone.matrixWorld.clone().multiply(this.bodies[b].restInv);
       const e = D.elements;
       return { b, e, q: new THREE.Quaternion().setFromRotationMatrix(D) };
     });
     const out = this.work || (this.work = new Float32Array(3 * n));
+    const hd = this.head;
+    const hC = hd ? hd.C.clone().applyMatrix4(this.bodies[2].bone.matrixWorld.clone().multiply(this.bodies[2].restInv)) : null;
     for (let i = 0; i < n; i++) {
       let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
       for (const { b, e } of bodies) {
@@ -610,6 +753,16 @@ export class GirdleDeformer {
       }
       k[i] = this.G0[i] > 1e-9 ? Math.hypot(gx, gy, gz) / this.G0[i] : 1;
     }
+    const fb = this.fibre;
+    if (fb && !this.shoulder.isRest()) {
+      const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out) - L.d0) / fb.belly));
+      for (let i = 0; i < n; i++) {
+        if (!this.partW) { k[i] = kl[0]; continue; }
+        let a = 0, b = 0;
+        fb.lines.forEach((L, j) => { const w = this.partW[L.name][i]; a += w * kl[j]; b += w; });
+        k[i] = b > 1e-6 ? a / b : 1;
+      }
+    }
     const ks = relax(k, this.index, 6);
     // thickening, turned with the bodies the vertex goes with; then kept off the chest wall
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), c0 = new THREE.Vector3();
@@ -625,10 +778,9 @@ export class GirdleDeformer {
         const thick = passive + (working - passive) * a;
         if (gr > 0.5) { kSum += ki; kW++; }
         if (thick !== 1) {
-          const w1 = this.fw[1][i], w2 = this.fw[2][i];
-          q.set(0, 0, 0, 1 - w1 - w2);
+          q.set(0, 0, 0, 1 - this.fw[1][i] - this.fw[2][i] - this.fw[3][i]);
           for (const { b, q: qb } of bodies) {
-            const w = b === 1 ? w1 : w2, sg = q.w * qb.w + q.x * qb.x + q.y * qb.y + q.z * qb.z < 0 ? -1 : 1;
+            const w = this.fw[b][i], sg = q.w * qb.w + q.x * qb.x + q.y * qb.y + q.z * qb.z < 0 ? -1 : 1;
             q.x += sg * w * qb.x; q.y += sg * w * qb.y; q.z += sg * w * qb.z; q.w += sg * w * qb.w;
           }
           q.normalize();
@@ -643,6 +795,14 @@ export class GirdleDeformer {
           c0.x *= mx;
           const m = lack * this.push[i];
           px += c0.x * m; py += c0.y * m; pz += c0.z * m;
+        }
+      }
+      if (hd && hd.hw[i] > 0) {
+        const vx = px - hC.x, vy = py - hC.y, vz = pz - hC.z, d = Math.hypot(vx, vy, vz);
+        const lack = hd.r0[i] - d;
+        if (lack > 0 && d > 1e-6) {
+          const m = (lack * hd.hw[i]) / d;
+          px += vx * m; py += vy * m; pz += vz * m;
         }
       }
       out[3 * i] = px; out[3 * i + 1] = py; out[3 * i + 2] = pz;

@@ -58,7 +58,9 @@ import * as THREE from 'three';
 // With the bones at rest and the muscle at rest, the shape is exactly the source mesh.
 
 const DEG = Math.PI / 180;
-const WRIST_ZONE = 0.02;   // half the length of the stretch of a tendon that bends round the wrist
+const WRIST_ZONE = 0.02;      // half the length of the stretch of a tendon that bends round the wrist
+const SHOULDER_ZONE = 0.05;   // how far down the humerus a muscle from the scapula bends round its head
+const HEAD_CLEAR = 0.03;      // how far from the centre of the humeral head such a muscle's line keeps
 
 // The bones each muscle that crosses the elbow or the forearm joints pulls between. Only
 // these change shape; every other muscle rides rigidly on its bone. 'wrap' marks the two
@@ -723,9 +725,21 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null }) {
     this.mesh = mesh;
     this.rig = rig;
+    // A muscle from the scapula (the biceps, the triceps' long head) crosses the shoulder joint
+    // too: its path is found as if the shoulder were at rest (the origin carried with the
+    // humerus), then bent round the head of the humerus (bendAtShoulder).
+    this.shoulder = shoulder && originId.startsWith('Scapula') ? shoulder : null;
+    if (this.shoulder) {
+      const hid = shoulder.humerus.userData.id;
+      this.humerus = bones.get(hid);
+      this.humerusRestInv = restWorld.get(hid).clone().invert();
+    }
+    // the parts of a muscle whose heads do different jobs (the biceps' long and short heads, the
+    // triceps' long head): part -> weight per vertex
+    this.partW = partW;
     this.tendon = tendon;
     this.hang = bones.get(hangId);
     this.hangRestInv = restWorld.get(hangId).clone().invert();
@@ -991,26 +1005,104 @@ export class MuscleDeformer {
       const slips = new DigitSlips(P, rig, TOE_SMOOTHING, geo.index.array);
       if (slips.active) this.slips = slips;
     }
+    // the shoulder joint's bend: the stretch of the path from the origin to ZONE further down the
+    // humerus' long axis turns back with the scapula by degrees (see bendAtShoulder)
+    if (this.shoulder) {
+      const C = this.shoulder.C.clone(), a = this.shoulder.shaft.clone();
+      if (this.rig.side === 'left') { C.x = -C.x; a.x = -a.x; }
+      this.shC = C; this.shA = a;
+      this.shT0 = O.clone().sub(C).dot(a) + 0.005;
+    }
     this.activity = 0;
-    this.seen = { version: -1, activity: -1 };
+    this.seen = { version: -1, key: '' };
     this.lengthRatio = 1;
   }
 
+  // per-vertex effort: the parts named in the movement at their effort, the rest at the whole's
+  vertexActivity(i, a, parts) {
+    if (!this.partW || !parts) return a;
+    let v = parts.whole || 0;
+    for (const [k, w] of Object.entries(this.partW)) if (parts[k]) v = Math.max(v, w[i] * parts[k]);
+    return v;
+  }
+
+  // Bend the path round the head of the humerus. It was found with the origin carried with the
+  // humerus (DH); the scapula has turned from there by DO * DH^-1, a turn about the centre of
+  // the humeral head. Each sample of the path turns back with the scapula by a share that falls
+  // from all of it at the origin to none SHOULDER_ZONE further down the humerus' long axis (its
+  // frame turns so, too), and the stretch then takes the straight line from the origin (below);
+  // the belly takes the change in length.
+  bendAtShoulder(path, DO, DH) {
+    const G = DO.clone().multiply(DH.clone().invert());
+    const qG = new THREE.Quaternion().setFromRotationMatrix(G);
+    if (Math.abs(qG.w) > 1 - 1e-12) return;
+    const C = this.shC.clone().applyMatrix4(DH);
+    const a = this.shA.clone().applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(DH));
+    const lo = this.shT0, hi = lo + SHOULDER_ZONE;
+    const { S, P, T, R, len } = path;
+    let jE = 0;
+    const q = new THREE.Quaternion(), id = new THREE.Quaternion(), v = new THREE.Vector3();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    for (let j = 0; j <= S; j++) {
+      const j3 = 3 * j;
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
+      const w = 1 - smooth(lo, hi, v.dot(a));
+      if (w === 0) continue;
+      q.copy(id).slerp(qG, w);
+      v.applyQuaternion(q);
+      P[j3] = C.x + v.x; P[j3 + 1] = C.y + v.y; P[j3 + 2] = C.z + v.z;
+      v.fromArray(T, j3).applyQuaternion(q).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(q));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+      if (w > 0) jE = j + 1;
+    }
+    // Turned by degrees, the stretch sweeps round the joint at its own distance from the centre,
+    // which on the inside of a large turn (the triceps' long head with the arm overhead) carries
+    // it far off the bone. So it takes the straight line from the origin to the end of the
+    // stretch instead, as a tendon pulled taut does, kept outside the head of the humerus (at
+    // HEAD_CLEAR from its centre, or its own distance at rest if that is less).
+    if (jE > 1 && jE < S) {
+      const O = new THREE.Vector3(P[0], P[1], P[2]), E = new THREE.Vector3(P[3 * jE], P[3 * jE + 1], P[3 * jE + 2]);
+      for (let j = 1; j < jE; j++) {
+        const j3 = 3 * j;
+        const r = Math.hypot(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
+        v.copy(O).lerp(E, j / jE);
+        const d = v.distanceTo(C), rmin = Math.min(r, HEAD_CLEAR);
+        if (d < rmin) v.sub(C).multiplyScalar(rmin / Math.max(1e-6, d)).add(C);
+        P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
+      }
+      for (let j = 0; j < jE; j++) {
+        const a = Math.max(0, j - 1), b = j + 1;
+        v.set(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]).normalize().toArray(T, 3 * j);
+      }
+    }
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+  }
+
   // Reshape for the current pose of the bones and how hard the muscle works (0 to 1).
-  update(activity) {
-    if (this.seen.version === this.rig.version && this.seen.activity === activity) return;
-    const recolor = this.seen.activity !== activity;
-    this.seen.version = this.rig.version;
-    this.seen.activity = activity;
-    if (recolor) this.paint(activity);
+  update(activity, parts = null) {
+    if (!this.partW) parts = null;
+    const key = `${activity}|${parts ? JSON.stringify(parts) : ''}`;
+    const version = this.rig.version + (this.shoulder ? 1e6 * this.shoulder.version : 0);
+    if (this.seen.version === version && this.seen.key === key) return;
+    const recolor = this.seen.key !== key;
+    this.seen.version = version;
+    this.seen.key = key;
+    if (recolor) this.paint(activity, parts);
     const arr = this.pos.array;
-    if (this.rig.isRest() && activity === 0) {
+    const shoulderMoved = this.shoulder && !this.shoulder.isRest();
+    if (this.rig.isRest() && !shoulderMoved && activity === 0) {
       arr.set(this.rest);
       this.lengthRatio = 1;
       this.finish();
       return;
     }
-    const DO = this.originBone.matrixWorld.clone().multiply(this.originRestInv);
+    let DO = this.originBone.matrixWorld.clone().multiply(this.originRestInv);
+    // a muscle that crosses the shoulder: its path as if the shoulder were at rest, bent after
+    const DOs = DO;
+    const DH = shoulderMoved ? this.humerus.matrixWorld.clone().multiply(this.humerusRestInv) : null;
+    if (DH) DO = DH;
     // a muscle that crosses the wrist is carried to the hand; its slips in the digits are shaped after
     const DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
     // the insertion as if the wrist were straight
@@ -1024,6 +1116,7 @@ export class MuscleDeformer {
     const path = this.path(DO, DS, qO, qI);
     const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
     if (this.crossWrist) this.bendAtWrist(path, DS, DI);
+    if (DH) this.bendAtShoulder(path, DOs, DH);
     if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
     // the subtalar joint's turn: the path follows it, and the belly takes up the change in the
@@ -1050,7 +1143,8 @@ export class MuscleDeformer {
     // a muscle belly can't keep all of its volume in its cross-section when it is very short
     // (it spreads along the bone too), so the thickening is capped at a third
     const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * activity);
-    const thick = passive + (working - passive) * activity;
+    const thickOf = (a) => passive + (working - passive) * a;
+    const thick0 = thickOf(activity);
 
     const L = this.L, u = this.u, perp = this.perp, g = this.g, grow = this.grow;
     const P = path.P, T = path.T, R = path.R, len = path.len;
@@ -1064,7 +1158,7 @@ export class MuscleDeformer {
         j = path.find(s);
         f = (s - len[j]) / Math.max(1e-9, len[j + 1] - len[j]);
       }
-      const gr = (thick - 1) * grow[i];
+      const gr = ((this.partW && parts ? thickOf(this.vertexActivity(i, activity, parts)) : thick0) - 1) * grow[i];
       const x = perp[i3] + gr * g[i3], y = perp[i3 + 1] + gr * g[i3 + 1], z = perp[i3 + 2] + gr * g[i3 + 2];
       const A = R[j], B = R[j + 1], m = 1 - f;
       const j3 = 3 * j, k3 = 3 * (j + 1);
@@ -1253,11 +1347,16 @@ export class MuscleDeformer {
     geo.computeBoundingSphere();
   }
 
-  paint(a) {
+  paint(a, parts = null) {
     const col = this.colors.array, td = this.tendon;
     const b = COLORS.belly.clone().lerp(COLORS.bellyActive, a);
     const t = COLORS.tendon.clone().lerp(COLORS.tendonActive, a);
     for (let i = 0; i < td.length; i++) {
+      if (parts) {
+        const ai = this.vertexActivity(i, a, parts);
+        b.copy(COLORS.belly).lerp(COLORS.bellyActive, ai);
+        t.copy(COLORS.tendon).lerp(COLORS.tendonActive, ai);
+      }
       const k = td[i] / 255;
       col[3 * i] = b.r + (t.r - b.r) * k;
       col[3 * i + 1] = b.g + (t.g - b.g) * k;

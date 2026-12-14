@@ -653,6 +653,21 @@ function contactCentre(P, bonePts) {
   return { centre: c.divideScalar(w || 1), gap: dmin, d };
 }
 
+const EVERYWHERE = new THREE.Box3(new THREE.Vector3(-1e3, -1e3, -1e3), new THREE.Vector3(1e3, 1e3, 1e3));
+
+// The point of the bone nearest the muscle, as contactCentre gives it.
+function nearestOnBone(P, bonePts) {
+  let best = Infinity, at = 0;
+  for (let i = 0; i < P.length; i += 3) {
+    for (let j = 0; j < bonePts.length; j += 3) {
+      const dx = P[i] - bonePts[j], dy = P[i + 1] - bonePts[j + 1], dz = P[i + 2] - bonePts[j + 2];
+      const q = dx * dx + dy * dy + dz * dz;
+      if (q < best) { best = q; at = j; }
+    }
+  }
+  return { centre: new THREE.Vector3(bonePts[at], bonePts[at + 1], bonePts[at + 2]), gap: Math.sqrt(best) };
+}
+
 function closestOnSegment(p, a, b) {
   const ab = b.clone().sub(a);
   const t = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / ab.lengthSq()));
@@ -668,7 +683,7 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false }) {
     this.mesh = mesh;
     this.rig = rig;
     this.tendon = tendon;
@@ -684,6 +699,9 @@ export class MuscleDeformer {
     if (this.crossWrist) this.radiusRestInv = restWorld.get(rig.radius.userData.id).clone().invert();
     // A muscle that crosses the knee is bent round it the same way, by the leg's rig (LegRig.bendPath).
     this.kneeBend = rig.bendKind ? rig.bendKind(this.originBone, this.insertBone) : null;
+    // And one that crosses the ankle, round the ankle (LegRig.bendAnkle), after the knee if it
+    // crosses both.
+    this.ankleBend = rig.crossesAnkle ? rig.crossesAnkle(this.originBone, this.insertBone) : false;
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
     this.rest = new Float32Array(this.pos.array);
@@ -693,7 +711,10 @@ export class MuscleDeformer {
     // line of action
     const box = new THREE.Box3().setFromBufferAttribute(this.pos).expandByScalar(0.03);
     const oc = contactCentre(P, boneWorldPoints(this.originBone, restWorld.get(originId), box));
-    const ic = contactCentre(P, boneWorldPoints(this.insertBone, restWorld.get(insertId), box));
+    // A muscle whose mesh stops short of its insertion, on a tendon it shares with another
+    // ('joins': the soleus, on the calcaneal tendon): its line ends on the point of the insertion
+    // bone nearest the muscle.
+    const ic = joins ? nearestOnBone(P, boneWorldPoints(this.insertBone, restWorld.get(insertId), EVERYWHERE)) : contactCentre(P, boneWorldPoints(this.insertBone, restWorld.get(insertId), box));
     this.gaps = [oc.gap, ic.gap];
     this.wrap = wrap;
     if (wrap) {
@@ -733,6 +754,15 @@ export class MuscleDeformer {
       p.addScaledVector(d0, -u);
       this.perp[3 * i] = p.x; this.perp[3 * i + 1] = p.y; this.perp[3 * i + 2] = p.z;
     }
+    // A muscle that crosses the ankle: from where along its line it lies on its insertion bone
+    // (within 12 mm of its closest approach: the calcaneal tendon over the back of the
+    // calcaneus), as a share of the line, so that stretch turns wholly with the foot.
+    this.onInsertion = 1;
+    if (this.ankleBend && ic.d) {
+      for (let i = 0; i < n; i++) {
+        if (ic.d[i] < ic.gap + 0.012 && this.u[i] > 0.5 * L) this.onInsertion = Math.min(this.onInsertion, this.u[i] / L);
+      }
+    }
 
     // cross-sections: how much of each is tendon, where its centre is, and its deep side
     const bin = (u) => Math.min(NB - 1, Math.max(0, Math.floor((u / L) * NB)));
@@ -748,6 +778,12 @@ export class MuscleDeformer {
       if (cnt[b]) { tf[b] /= cnt[b]; cen[b].divideScalar(cnt[b]); } else tf[b] = -1;
     }
     fillGaps(tf, cnt, cen);
+    if (joins) {
+      // beyond the end of the mesh, the shared tendon
+      let last = NB - 1;
+      while (last > 0 && !cnt[last]) last--;
+      for (let b = last + 1; b < NB; b++) tf[b] = 1;
+    }
     const deep = cen.map((c, b) => {
       const at = O.clone().addScaledVector(d0, ((b + 0.5) / NB) * L).add(c);
       let best = null, bd = Infinity;
@@ -856,7 +892,9 @@ export class MuscleDeformer {
     // a muscle that crosses the wrist is carried to the hand; its slips in the digits are shaped after
     const DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
     // the insertion as if the wrist were straight
-    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv) : this.kneeBend ? this.rig.femurDelta() : DI;
+    // (or the knee straight, or the ankle at rest)
+    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv)
+      : this.kneeBend ? this.rig.femurDelta() : this.ankleBend ? this.rig.tibiaDelta() : DI;
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
     if (this.wrap) { this.updateWrap(DO, toLocal, activity); return; }
     const qO = new THREE.Quaternion().setFromRotationMatrix(DO);
@@ -865,6 +903,7 @@ export class MuscleDeformer {
     const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
     if (this.crossWrist) this.bendAtWrist(path, DS, DI);
     if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
+    if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path)
     const E = this.slips ? this.slips.pose() : 0;
@@ -982,8 +1021,9 @@ export class MuscleDeformer {
     let psi = 2 * Math.atan2(rel.x * tEnd.x + rel.y * tEnd.y + rel.z * tEnd.z, rel.w);
     let est = 0;
     const chord = I1.clone().sub(O1).normalize();
-    // the wrist's and the knee's own turns come after (bendAtWrist, LegRig.bendPath)
-    const twistTo = this.crossWrist ? this.rig.radius : this.kneeBend ? this.rig.femur : this.insertBone;
+    // the wrist's, the knee's and the ankle's own turns come after (bendAtWrist, LegRig.bendPath,
+    // LegRig.bendAnkle)
+    const twistTo = this.crossWrist ? this.rig.radius : this.kneeBend ? this.rig.femur : this.ankleBend ? this.rig.tibia : this.insertBone;
     for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo)) est += angle * axis.dot(chord);
     psi += 2 * Math.PI * Math.round((est - psi) / (2 * Math.PI));
     const R = [];

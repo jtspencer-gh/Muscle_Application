@@ -3,11 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=20';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=20';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=20';
-import { createPlayer, movementsFrom } from './movements.js?v=20';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=20';
+import { createMusclePanel } from './muscle-panel.js?v=21';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=21';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=21';
+import { createPlayer, movementsFrom } from './movements.js?v=21';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=21';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -197,7 +197,7 @@ function shapeMuscles(list, restWorld) {
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
           hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
-          beyondId: ends[3] ? `${ends[3]}.${s}` : null,
+          beyondId: ends[3] ? `${ends[3]}.${s}` : null, joins: ends[2] === 'joins',
         });
       } else if (inMovement(m.id)) {
         shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });

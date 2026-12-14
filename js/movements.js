@@ -8,8 +8,8 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee' };
-const LEG_JOINTS = new Set(['knee']);
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle' };
+const LEG_JOINTS = new Set(['knee', 'ankle']);
 const FINGERS = [2, 3, 4, 5];
 
 // Movement -> the pose at the start and the end of the sweep.
@@ -29,6 +29,9 @@ const FINGERS = [2, 3, 4, 5];
 //   rest (the leg hangs, so the foot swings back and up). Medial and lateral rotation "(bent)":
 //   the knee bent to 90 degrees, the leg below it turning about the tibia's long axis from facing
 //   straight forward to the end of the listed range.
+//   Ankle: dorsiflexion and plantarflexion from neutral (the sole at right angles to the tibia) to
+//   the end of the listed range, the knee as the skeleton stands (nearly straight, so the
+//   gastrocnemius works at its full length).
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
@@ -70,6 +73,11 @@ const ANIMATED = {
     const sign = { 'medial rotation (bent)': 1, 'lateral rotation (bent)': -1 }[mv.movement];
     if (!sign) return null;
     return { start: { knee: 90, krot: sign * mv.range.from }, end: { knee: 90, krot: sign * mv.range.to } };
+  },
+  ankle: (mv) => {
+    const sign = { dorsiflexion: 1, plantarflexion: -1 }[mv.movement];
+    if (!sign) return null;
+    return { start: { ankle: sign * mv.range.from }, end: { ankle: sign * mv.range.to } };
   },
 };
 
@@ -131,6 +139,10 @@ export function roleOf(mv, muscleId) {
 }
 
 export function describePose(pose, rest = {}, joint = null) {
+  if (joint === 'ankle') {
+    const a = Math.round(pose.ankle);
+    return a === 0 ? 'Ankle neutral' : `Ankle ${Math.abs(a)}° ${a > 0 ? 'dorsiflexed' : 'plantarflexed'}`;
+  }
   if (LEG_JOINTS.has(joint)) {
     const krot = Math.round(pose.krot || 0);
     const parts = [`Knee ${Math.round(pose.knee)}° flexed`];

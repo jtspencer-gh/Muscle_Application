@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose } from './movements.js?v=20';
+import { roleOf, describePose } from './movements.js?v=21';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
 // crosses, and the controls. The Action list holds the movements of the joints that move so
@@ -206,7 +206,9 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
                 ? `Knee bent to 90°; the leg below it turns about the tibia's long axis, ${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} from facing straight forward.`
                 : mv.joint === 'knee'
                   ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, 0° being a straight knee, the hip at rest (the leg hangs, so the foot swings back).`
-                  : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
+                  : mv.joint === 'ankle'
+                    ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} from neutral (the sole at right angles to the leg); the foot turns as one piece at the ankle joint, the knee nearly straight.`
+                    : `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}.`;
     const lines = [
       `${mv.label}: ${span}`,
       `Prime movers: ${mv.prime.map(name).join(', ')}.`,

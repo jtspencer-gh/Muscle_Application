@@ -3,11 +3,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=23';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=23';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=23';
-import { createPlayer, movementsFrom } from './movements.js?v=23';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=23';
+import { createMusclePanel } from './muscle-panel.js?v=24';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=24';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=24';
+import { createPlayer, movementsFrom } from './movements.js?v=24';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=24';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=24';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -84,7 +85,7 @@ let player = null;
 const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
-]).then(([axes, table]) => { jointAxes = axes; movements = movementsFrom(table); });
+]).then(([axes, table]) => { jointAxes = axes; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -123,7 +124,9 @@ ready.then(() => loader.load(
     // The joints that move so far, and the movements they play (from the master action table).
     const arms = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot, jointAxes.hand), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot, jointAxes.hand) };
     const legs = { right: new LegRig('right', jointAxes.leg, bones, skeletonRoot), left: new LegRig('left', jointAxes.leg, bones, skeletonRoot) };
-    rigs = { right: new SideRig([arms.right, legs.right]), left: new SideRig([arms.left, legs.left]) };
+    const girdles = { right: new GirdleRig('right', jointAxes.girdle, bones), left: new GirdleRig('left', jointAxes.girdle, bones) };
+    rigs = { right: new SideRig([girdles.right, arms.right, legs.right]), left: new SideRig([girdles.left, arms.left, legs.left]) };
+    rigs.right.girdle = girdles.right; rigs.left.girdle = girdles.left;
     rigs.right.arm = arms.right; rigs.right.leg = legs.right;
     rigs.left.arm = arms.left; rigs.left.leg = legs.left;
     player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
@@ -182,6 +185,24 @@ async function loadStaticMuscles(restWorld) {
   window.skeleton.staticRegions = staticRegions;
 }
 
+// the heights of the tips of the spinous processes of C7 and of T3 and T4 (where the trapezius'
+// upper fibres end and its lower ones begin)
+let spinous = null;
+function spinousHeights() {
+  if (spinous) return spinous;
+  const tip = (id) => {
+    const bone = bones.get(id), pa = bone.geometry.attributes.position, p = new THREE.Vector3();
+    let best = null;
+    for (let i = 0; i < pa.count; i++) {
+      p.fromBufferAttribute(pa, i).applyMatrix4(bone.matrixWorld);
+      if (!best || p.z < best.z) best = p.clone();
+    }
+    return best.y;
+  };
+  spinous = { c7: tip('Vertebra C7'), t3: (tip('Vertebra T3') + tip('Vertebra T4')) / 2 };
+  return spinous;
+}
+
 // Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
 // in a movement lights up when it works.
 const inMovement = (id) => movements.some((mv) => [...mv.prime, ...mv.assist].some((m) => m.split('.')[0] === id));
@@ -193,7 +214,12 @@ function shapeMuscles(list, restWorld) {
       const s = side === 'right' ? 'r' : 'l';
       const mesh = ms.meshes[0];
       let shaper = null;
-      if (ends) {
+      if (GIRDLE_ATTACHMENTS[m.id]) {
+        shaper = new GirdleDeformer({
+          mesh, tendon: mesh.userData.tendon, hangId: mesh.parent.parent.userData.id, spec: GIRDLE_ATTACHMENTS[m.id], side,
+          bones, restWorld, rig: rigs[side].girdle, spinousHeights: spinousHeights(),
+        });
+      } else if (ends) {
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
           hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',

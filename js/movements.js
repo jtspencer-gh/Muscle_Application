@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
 const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
 const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
@@ -39,8 +39,27 @@ const FINGERS = [2, 3, 4, 5];
 //   Toes: flexion and extension of all five toes together at their MTP joints, from the rest pose
 //   (the toes flat on the ground) to the end of the listed range (the table gives the big toe's;
 //   the other toes go through the same angle), the foot otherwise at rest.
+//   Shoulder girdle: from the anatomical position. Elevation and depression move the acromioclavicular
+//   joint up or down by the listed distance; upward rotation turns the scapula from rest to the
+//   end of the listed range, downward rotation back from there. Protraction and retraction move
+//   the root of the scapula's spine round the chest wall; the listed 15 cm is more than the
+//   skeleton allows, so they stop at the joints' limits (models/joint_axes.json, "girdle"):
+//   protraction where the sternoclavicular joint stops (30 degrees), retraction where the root
+//   of the spine comes within 3 cm of the midline. The arm hangs on the scapula and goes with it.
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
+  shoulder_girdle: (mv, table, girdle) => {
+    const r = mv.range, lim = girdle ? girdle.limits_cm : { protraction: Infinity, retraction: Infinity };
+    switch (mv.movement) {
+      case 'elevation': return { start: { elev: r.from }, end: { elev: r.to } };
+      case 'depression': return { start: { elev: -r.from }, end: { elev: -r.to } };
+      case 'protraction': return { start: { prot: r.from }, end: { prot: Math.min(r.to, lim.protraction) }, limited: r.to > lim.protraction };
+      case 'retraction': return { start: { prot: -r.from }, end: { prot: -Math.min(r.to, lim.retraction) }, limited: r.to > lim.retraction };
+      case 'upward rotation':
+      case 'downward rotation': return { start: { urot: r.from }, end: { urot: r.to } };
+      default: return null;
+    }
+  },
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
   radio_ulnar: (mv, table) => {
     const sup = table.find((m) => m.joint === 'radio_ulnar' && m.movement === 'supination').range.to;
@@ -113,13 +132,26 @@ const lerpPose = (a, b, t) => {
   return out;
 };
 
-export function movementsFrom(table) {
+// The span the note under the controls gives a shoulder girdle movement.
+function girdleSpan(mv, poses) {
+  const r = mv.range, ap = r.approx ? ' (approximate)' : '';
+  if (mv.movement === 'elevation' || mv.movement === 'depression') {
+    return `${r.from} to ${r.to} cm${ap}, measured at the acromioclavicular joint (the tip of the shoulder), from the anatomical position; the clavicle turns at the sternoclavicular joint and the scapula glides on the chest wall, carrying the arm.`;
+  }
+  if (mv.movement === 'protraction' || mv.movement === 'retraction') {
+    const played = Math.abs(poses.end.prot).toFixed(1);
+    return `${r.from} to ${r.to} cm${ap} in the table, measured at the root of the scapula's spine round the chest wall; played to ${played} cm, where the ${mv.movement === 'protraction' ? 'sternoclavicular joint stops (30°)' : 'medial border comes within 3 cm of the spine'}. The arm goes with the scapula.`;
+  }
+  return `${r.from}° to ${r.to}°${ap} of the scapula's rotation about the axis at right angles to its blade (the glenoid turns ${mv.movement === 'upward rotation' ? 'up and the inferior angle out' : 'back down'}); the clavicle rises and draws back a little with it, and the arm goes with the scapula.`;
+}
+
+export function movementsFrom(table, girdle = null) {
   const out = [];
   for (const mv of table.movements) {
     const pose = ANIMATED[mv.joint];
     if (!pose) continue;
     const id = `${mv.joint}.${mv.movement}`;
-    const poses = pose(mv, table.movements);
+    const poses = pose(mv, table.movements, girdle);
     if (!poses) continue;
     const { start, end } = poses;
     out.push({
@@ -127,10 +159,28 @@ export function movementsFrom(table) {
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
       prime: mv.prime, assist: mv.assist,
       start, end,
+      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : null,
       windows: WINDOWS[id] || {},
     });
   }
   return out;
+}
+
+// The parts of a muscle the movement names (trapezius.upper), with their effort; 'whole' when it
+// names the muscle itself. Null when it names no part.
+function partsOf(mv, id) {
+  const base = id.split('.')[0];
+  let parts = null;
+  for (const [list, a] of [[mv.prime, 1], [mv.assist, ASSIST]]) {
+    for (const m of list) {
+      const [b, part] = m.split('.');
+      if (b !== base) continue;
+      parts = parts || {};
+      const k = part || 'whole';
+      parts[k] = Math.max(parts[k] || 0, a);
+    }
+  }
+  return parts && Object.keys(parts).some((k) => k !== 'whole') ? parts : null;
 }
 
 // muscle id (or id.part) -> how hard it works, at share p of the sweep
@@ -157,6 +207,16 @@ export function roleOf(mv, muscleId) {
 }
 
 export function describePose(pose, rest = {}, joint = null) {
+  if (joint === 'shoulder_girdle') {
+    const parts = [];
+    const e = Math.round(10 * (pose.elev || 0)) / 10, pr = Math.round(10 * (pose.prot || 0)) / 10, u = Math.round(pose.urot || 0);
+    if (e) parts.push(`Shoulder girdle ${Math.abs(e)} cm ${e > 0 ? 'elevated' : 'depressed'}`);
+    if (pr) parts.push(`scapula ${Math.abs(pr)} cm ${pr > 0 ? 'protracted' : 'retracted'}`);
+    if (u) parts.push(`scapula rotated ${u}° upward`);
+    if (!parts.length) return 'Shoulder girdle at rest';
+    const out = parts.join(' · ');
+    return out[0].toUpperCase() + out.slice(1);
+  }
   if (joint === 'ankle') {
     const a = Math.round(pose.ankle);
     return a === 0 ? 'Ankle neutral' : `Ankle ${Math.abs(a)}° ${a > 0 ? 'dorsiflexed' : 'plantarflexed'}`;
@@ -263,8 +323,9 @@ export function createPlayer({ rigs, movements, onChange }) {
     const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
-        const a = lit && state.sides.includes(s) ? effort(state.movement, id, state.p) : 0;
-        shaper.update(a);
+        const on = lit && state.sides.includes(s);
+        const a = on ? effort(state.movement, id, state.p) : 0;
+        shaper.update(a, on && a ? partsOf(state.movement, id) : null);
       }
     }
     if (onChange) onChange(info());

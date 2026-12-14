@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=24';
+import { rotAbout, isAncestor } from './joint-rig.js?v=25';
 
 // Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
 // joint and the toes' MTP joints.
@@ -628,14 +628,23 @@ export class SideRig {
     this.restPose = Object.freeze(Object.assign({}, ...parts.map((r) => r.restPose)));
   }
 
-  get pose() { return Object.assign({}, ...this.parts.map((r) => r.pose)); }
+  get pose() {
+    const p = Object.assign({}, ...this.parts.map((r) => r.pose));
+    // the scapula's share of a shoulder movement, for the readout (not a pose key)
+    const g = this.parts.find((r) => r.extra !== undefined);
+    if (g && g.extra) Object.defineProperty(p, 'urotShare', { value: g.extra, enumerable: false });
+    return p;
+  }
 
+  // The shoulder joint's rig (when there is one) tells the girdle's how far the scapula turns with
+  // the arm (the scapulohumeral rhythm), and is posed after it, on the scapula.
   setPose(pose) {
     let changed = false;
+    const sh = this.parts.find((r) => r.urotFor);
     for (const r of this.parts) {
       const own = {};
       for (const k of Object.keys(r.restPose)) if (pose[k] !== undefined) own[k] = pose[k];
-      if (r.setPose(own)) changed = true;
+      if (r.setPose(own, sh && r === sh.girdle ? sh.urotFor(pose) : undefined)) changed = true;
     }
     return changed;
   }

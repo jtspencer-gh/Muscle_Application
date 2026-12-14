@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
 const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
 const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
@@ -46,8 +46,35 @@ const FINGERS = [2, 3, 4, 5];
 //   skeleton allows, so they stop at the joints' limits (models/joint_axes.json, "girdle"):
 //   protraction where the sternoclavicular joint stops (30 degrees), retraction where the root
 //   of the spine comes within 3 cm of the midline. The arm hangs on the scapula and goes with it.
+//   Shoulder: the arm's direction relative to the trunk, from true angles (0 is the arm hanging
+//   straight down beside the trunk; the source skeleton's arm stands 14 degrees out). Flexion,
+//   extension and abduction from there to the end of the listed range; as the arm rises the
+//   scapula turns upward by a third of the rise (the scapulohumeral rhythm, shoulder-rig.js).
+//   Adduction carries the arm across the front of the trunk, from SHOULDER_ADDUCTION_FLEXION
+//   of flexion, as the trunk is in the way of the arm hanging at the side. Medial and lateral
+//   rotation with the arm out to the side at 90 degrees and the elbow bent to 90 (the forearm
+//   pointing forward, mid-way between pronation and supination), as they are measured, so the
+//   forearm turns down or up. Horizontal adduction and abduction from the arm out to the side at
+//   90 degrees, swinging forward across the chest or back.
 // A pose names only the joints it sets; the others stay at rest.
+const SHOULDER_ADDUCTION_FLEXION = 30;
 const ANIMATED = {
+  shoulder: (mv) => {
+    const r = mv.range;
+    const sw = (base, key, sign) => ({ start: { ...base, [key]: sign * r.from }, end: { ...base, [key]: sign * r.to } });
+    const side = { shFlex: 0, shAbd: 90, shHz: 0, shRot: 0 };
+    switch (mv.movement) {
+      case 'flexion': return sw({ shAbd: 0 }, 'shFlex', 1);
+      case 'extension': return sw({ shAbd: 0 }, 'shFlex', -1);
+      case 'abduction': return sw({ shFlex: 0 }, 'shAbd', 1);
+      case 'adduction': return sw({ shFlex: SHOULDER_ADDUCTION_FLEXION }, 'shAbd', -1);
+      case 'medial rotation': return sw({ ...side, elbow: 90, pron: 90 }, 'shRot', -1);
+      case 'lateral rotation': return sw({ ...side, elbow: 90, pron: 90 }, 'shRot', 1);
+      case 'horizontal adduction': return sw(side, 'shHz', 1);
+      case 'horizontal abduction': return sw(side, 'shHz', -1);
+      default: return null;
+    }
+  },
   shoulder_girdle: (mv, table, girdle) => {
     const r = mv.range, lim = girdle ? girdle.limits_cm : { protraction: Infinity, retraction: Infinity };
     switch (mv.movement) {
@@ -145,6 +172,22 @@ function girdleSpan(mv, poses) {
   return `${r.from}° to ${r.to}°${ap} of the scapula's rotation about the axis at right angles to its blade (the glenoid turns ${mv.movement === 'upward rotation' ? 'up and the inferior angle out' : 'back down'}); the clavicle rises and draws back a little with it, and the arm goes with the scapula.`;
 }
 
+// The span the note under the controls gives a shoulder movement.
+function shoulderSpan(mv) {
+  const r = mv.range, ap = r.approx ? ' (approximate)' : '';
+  const deg = `${r.from}° to ${r.to}°${ap}`;
+  const rhythm = 'the scapula turns upward by a third of the rise (about 2° at the shoulder joint for each 1° of the scapula)';
+  switch (mv.movement) {
+    case 'flexion': return `${deg}, the arm raised forward from hanging straight down beside the trunk; ${rhythm}.`;
+    case 'abduction': return `${deg}, the arm raised out to the side from hanging straight down beside the trunk; ${rhythm}.`;
+    case 'extension': return `${deg}, the arm taken back from hanging straight down beside the trunk; the scapula stays as it is.`;
+    case 'adduction': return `${deg}, the arm brought in across the front of the trunk, ${SHOULDER_ADDUCTION_FLEXION}° forward of it (the trunk is in the way at the side).`;
+    case 'medial rotation':
+    case 'lateral rotation': return `${deg} about the humerus' long axis, the arm out to the side at 90° and the elbow bent to 90°, so the forearm turns ${mv.movement === 'medial rotation' ? 'down' : 'up'} from pointing forward.`;
+    default: return `${deg}, the arm out to the side at 90° swinging ${mv.movement === 'horizontal adduction' ? 'forward across the chest' : 'back'}.`;
+  }
+}
+
 export function movementsFrom(table, girdle = null) {
   const out = [];
   for (const mv of table.movements) {
@@ -159,7 +202,7 @@ export function movementsFrom(table, girdle = null) {
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
       prime: mv.prime, assist: mv.assist,
       start, end,
-      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : null,
+      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : null,
       windows: WINDOWS[id] || {},
     });
   }
@@ -207,6 +250,18 @@ export function roleOf(mv, muscleId) {
 }
 
 export function describePose(pose, rest = {}, joint = null) {
+  if (joint === 'shoulder') {
+    const f = Math.round(pose.shFlex), a = Math.round(pose.shAbd), h = Math.round(pose.shHz), r = Math.round(pose.shRot);
+    const parts = [];
+    if (f) parts.push(`${Math.abs(f)}° ${f > 0 ? 'flexed' : 'extended'}`);
+    if (a) parts.push(`${Math.abs(a)}° ${a > 0 ? 'abducted' : 'adducted'}`);
+    if (h) parts.push(`${Math.abs(h)}° horizontal ${h > 0 ? 'adduction' : 'abduction'}`);
+    if (r) parts.push(`${Math.abs(r)}° ${r > 0 ? 'laterally' : 'medially'} rotated`);
+    const u = Math.round(pose.urotShare || 0);
+    let out = parts.length ? `Shoulder ${parts.join(', ')}` : 'Arm straight down';
+    if (u) out += ` · scapula rotated ${u}° upward`;
+    return out;
+  }
   if (joint === 'shoulder_girdle') {
     const parts = [];
     const e = Math.round(10 * (pose.elev || 0)) / 10, pr = Math.round(10 * (pose.prot || 0)) / 10, u = Math.round(pose.urot || 0);

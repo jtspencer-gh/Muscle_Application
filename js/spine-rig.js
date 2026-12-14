@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=28';
+import { relax } from './joint-rig.js?v=29';
 
 // The spine: how the thoracic and lumbar vertebrae and the neck turn, how the ribs and the sternum
 // go with them, and how the muscles of the trunk and the neck change shape.
@@ -18,6 +18,10 @@ import { relax } from './joint-rig.js?v=28';
 //   spLat   lateral flexion to the right (negative is to the left)
 //   spRot   rotation to the right: the front of the chest turns to the right (negative is left)
 //   nkFlex, nkLat, nkRot   the same for the neck, relative to T1 (the face turns in rotation)
+//   hdFlex, hdLat          the head's nodding (flexion, negative is extension) and lateral flexion
+//                          at the atlanto-occipital joint, relative to the atlas
+//   hdRot                  the head's rotation at the atlanto-axial joint: the atlas, and the head
+//                          on it, turning about the dens, relative to the axis
 //
 // Each movement is spread over the 17 joints from L5-S1 to T1-T2 in proportion to each joint's
 // typical range (White and Panjabi, 1990, Clinical Biomechanics of the Spine, representative
@@ -31,7 +35,13 @@ import { relax } from './joint-rig.js?v=28';
 // and Panjabi): flexion, extension and lateral flexion over the six from C7-T1 to C2-C3, mostly
 // at C4-C5 and C5-C6; rotation over those and the atlanto-axial joint (C1-C2), which takes half
 // of it, as in the body (the joints below it allow only about 35 degrees). The atlas turns about
-// the dens. The head rides on the atlas (its own joints come later).
+// the dens. The head rides on the atlas.
+//
+// The head: nodding (flexion and extension) and lateral flexion at the atlanto-occipital joint, the
+// cranium turning about its pivot (the contact of the occipital condyles on the atlas), about the
+// line across the body for nodding and the line from front to back at right angles to the top of
+// the neck for lateral flexion. Its rotation is the atlanto-axial joint's: hdRot adds to the turn
+// the atlas takes there about the dens in rotation of the neck, and the head goes with the atlas.
 //
 // The ribcage: each rib hangs on its own thoracic vertebra, but the first seven reach the sternum
 // through their costal cartilages, so the sternum can't follow any one vertebra. It takes the
@@ -135,9 +145,14 @@ export class SpineRig {
       c1.latAxis = new THREE.Vector3().crossVectors(c1.flexAxis, c1.tangent).normalize();
     }
     for (const lv of this.neck) lv.offset = lv.pivot.clone().sub(pos(NECK[this.neck.indexOf(lv)].id));
+    // the head, at the atlanto-occipital joint (the cranium's pivot), across the top of the neck
+    {
+      const t = this.neck[NECK.length - 1].tangent.clone(), x = new THREE.Vector3(1, 0, 0);
+      this.head = { bone: bones.get('Cranium'), pivot: pos('Cranium'), tangent: t, flexAxis: x, latAxis: new THREE.Vector3().crossVectors(x, t).normalize() };
+    }
     // the line of the spine up through the neck, for the muscles of the neck (see spineFrame)
     this.frameLevels = [...this.levels, ...this.neck];
-    this.restPose = Object.freeze({ spFlex: 0, spLat: 0, spRot: 0, nkFlex: 0, nkLat: 0, nkRot: 0 });
+    this.restPose = Object.freeze({ spFlex: 0, spLat: 0, spRot: 0, nkFlex: 0, nkLat: 0, nkRot: 0, hdFlex: 0, hdLat: 0, hdRot: 0 });
     this.pose = { ...this.restPose };
     this.version = 0;
     this.posed = false;   // whether the bones stand in the pose (true) or at rest (false) now
@@ -185,7 +200,7 @@ export class SpineRig {
     this.sternumTips = centroid(this.sternumRibs.map((r) => r.tip.clone()));
     // the rest local transforms of the nodes the rig sets
     this.restLocal = new Map();
-    for (const b of [this.manubrium, ...this.ribs.map((r) => r.bone), ...this.levels.map((l) => l.bone), ...this.neck.map((l) => l.bone)]) {
+    for (const b of [this.manubrium, ...this.ribs.map((r) => r.bone), ...this.levels.map((l) => l.bone), ...this.neck.map((l) => l.bone), this.head.bone]) {
       this.restLocal.set(b, { p: b.position.clone(), q: b.quaternion.clone() });
     }
     this.deltas = { pelvis: new THREE.Matrix4() };
@@ -194,7 +209,11 @@ export class SpineRig {
 
   isRest() { return this.pose.spFlex === 0 && this.pose.spLat === 0 && this.pose.spRot === 0 && this.neckRest(); }
 
-  neckRest() { return this.pose.nkFlex === 0 && this.pose.nkLat === 0 && this.pose.nkRot === 0; }
+  // (the neck and the head: the head's joints are at the top of the neck)
+  neckRest() {
+    const p = this.pose;
+    return p.nkFlex === 0 && p.nkLat === 0 && p.nkRot === 0 && p.hdFlex === 0 && p.hdLat === 0 && p.hdRot === 0;
+  }
 
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
@@ -215,9 +234,18 @@ export class SpineRig {
 
   neckTurn(lv) {
     const p = this.pose, l = lv.name, F = NECK_FRACTION;
-    return new THREE.Quaternion().setFromAxisAngle(lv.tangent, -p.nkRot * F.rot[l] * DEG)
+    // (the atlas also takes the head's rotation, at the atlanto-axial joint)
+    const rot = p.nkRot * F.rot[l] + (l === 'C1' ? p.hdRot : 0);
+    return new THREE.Quaternion().setFromAxisAngle(lv.tangent, -rot * DEG)
       .multiply(new THREE.Quaternion().setFromAxisAngle(lv.latAxis, p.nkLat * F.lat[l] * DEG))
       .multiply(new THREE.Quaternion().setFromAxisAngle(lv.flexAxis, p.nkFlex * F.flex[l] * DEG));
+  }
+
+  // the head's turn at the atlanto-occipital joint
+  headTurn() {
+    const p = this.pose, h = this.head;
+    return new THREE.Quaternion().setFromAxisAngle(h.latAxis, p.hdLat * DEG)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(h.flexAxis, p.hdFlex * DEG));
   }
 
   // Every body's move from rest in the world (a matrix), for the pose: each vertebra (with what
@@ -241,7 +269,8 @@ export class SpineRig {
       acc = acc.clone().multiply(turnAbout(lv.pivot, q));
       D[lv.name] = acc;
     }
-    D.head = acc;
+    this.headQ = this.headTurn();
+    D.head = acc.clone().multiply(turnAbout(this.head.pivot, this.headQ));
     // the sternum: the mean turn of T1 to T7, shifted so the middle of the cartilages' sternal ends
     // goes where those vertebrae carry it
     const qs = new THREE.Quaternion(0, 0, 0, 0), c = new THREE.Vector3(), tmp = new THREE.Quaternion();
@@ -292,6 +321,8 @@ export class SpineRig {
       lv.bone.quaternion.copy(q);
       lv.bone.position.copy(r.p).add(o).sub(o.clone().applyQuaternion(q));
     });
+    // the head (about the cranium's own origin, its pivot)
+    this.head.bone.quaternion.copy(this.restLocal.get(this.head.bone).q).multiply(this.headQ);
     // the ribs and the sternum: local = (parent's world)^-1 * (own world)
     const set = (bone, parentDelta, parentId, ownDelta, id) => {
       const local = parentDelta.clone().multiply(this.restWorld.get(parentId)).invert().multiply(ownDelta).multiply(this.restWorld.get(id));

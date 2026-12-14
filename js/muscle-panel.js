@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose } from './movements.js?v=28';
+import { roleOf, describePose } from './movements.js?v=29';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
 // crosses, and the controls. The Action list holds the movements of the joints that move so

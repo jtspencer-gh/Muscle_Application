@@ -350,6 +350,7 @@ export function isAncestor(node, obj) {
 const BIN = 0.002;   // spacing of the centreline samples
 const DZ = 0.005;    // half the stretch a tendon wraps over, on the outside of a bend (at least)
 const NEAR = 0.025;  // vertices further than this from every digit's line are not in a slip
+const TOE_SMOOTHING = 16;   // the toes' centrelines: about 6 mm either way
 
 function lineProjector(line) {
   const A = [0];
@@ -384,7 +385,11 @@ const lerp3 = (A, j, f, out) => out.set(
   A[3 * j] + f * (A[3 * j + 3] - A[3 * j]), A[3 * j + 1] + f * (A[3 * j + 4] - A[3 * j + 1]), A[3 * j + 2] + f * (A[3 * j + 5] - A[3 * j + 2]));
 
 export class DigitSlips {
-  constructor(P, rig) {
+  // smoothing: how many times the centreline is smoothed. The toes' tendons have fewer vertices
+  // to each 2 mm than the fingers', so their centrelines are smoothed more (TOE_SMOOTHING).
+  // index: the mesh's triangles, to tell which digit each vertex's tendon goes to by following
+  // the tendon along the surface (the toes': see below); without it, by the nearest digit's line.
+  constructor(P, rig, smoothing = 2, index = null) {
     this.rig = rig;
     this.slips = [];
     const n = P.length / 3;
@@ -403,6 +408,41 @@ export class DigitSlips {
         T[c][i] = r.t; D[c][i] = r.dist;
         if (r.t > 0 && r.dist < bd) { bd = r.dist; best[i] = c; }
       });
+    }
+    // The toes' tendons fan out across the top and the sole of the foot from where they part, so
+    // near their bases a tendon can lie nearer another toe's line than its own. With the mesh,
+    // each vertex goes instead with the digit whose tendon it reaches first along the surface,
+    // from the stretch of each slip over and beyond its first joint, where the tendons lie along
+    // their own toes.
+    if (index) {
+      const adj = Array.from({ length: n }, () => []);
+      for (let k = 0; k < index.length; k += 3) {
+        for (const [a, b] of [[index[k], index[k + 1]], [index[k + 1], index[k + 2]], [index[k + 2], index[k]]]) {
+          if (best[a] < 0 || best[b] < 0) continue;
+          const w = Math.hypot(P[3 * a] - P[3 * b], P[3 * a + 1] - P[3 * b + 1], P[3 * a + 2] - P[3 * b + 2]);
+          adj[a].push(b, w); adj[b].push(a, w);
+        }
+      }
+      const dist = new Float64Array(n).fill(Infinity), lab = new Int8Array(n).fill(-1), done = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const c = best[i];
+        if (c < 0) continue;
+        const d = digits[c], j0 = d.joints[0];
+        const t0 = proj[c].A[d.line.indexOf(j0.point)];
+        if (T[c][i] > t0 - 0.005) { dist[i] = 0; lab[i] = c; }
+      }
+      for (;;) {
+        let a = -1, bd = Infinity;
+        for (let i = 0; i < n; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; a = i; }
+        if (a < 0) break;
+        done[a] = 1;
+        const nb = adj[a];
+        for (let k = 0; k < nb.length; k += 2) {
+          const b = nb[k], d = dist[a] + nb[k + 1];
+          if (d < dist[b]) { dist[b] = d; lab[b] = lab[a]; }
+        }
+      }
+      for (let i = 0; i < n; i++) if (lab[i] >= 0 && T[lab[i]][i] > 0) best[i] = lab[i];
     }
     digits.forEach((d, c) => {
       const own = [];
@@ -424,7 +464,7 @@ export class DigitSlips {
       }
       for (let k = 0; k < K; k++) if (cnt[k]) cen[k].divideScalar(cnt[k]);
       fillGaps(new Float64Array(K), cnt, cen);
-      for (let r = 0; r < 2; r++) smoothVecs(cen);
+      for (let r = 0; r < smoothing; r++) smoothVecs(cen);
       const tk = Float64Array.from({ length: K }, (_, k) => (k + 0.5) * BIN);
       const C = new Float64Array(3 * K), Tg = new Float64Array(3 * K), len = new Float64Array(K);
       cen.forEach((v, k) => v.toArray(C, 3 * k));
@@ -944,6 +984,13 @@ export class MuscleDeformer {
         for (let i = 0; i < n; i++) this.dt[i] = this.u[i] >= L ? 1 : Math.min(1, Math.max(0, (this.ct[i] - ctB) / Math.max(1e-3, ctW - ctB)));
       }
     }
+    // Tendons that run on into the toes (the long extensors and flexors of the toes): one slip per
+    // toe, which bends with the toe's MTP joint, as in the fingers. The tendon slides by the
+    // change in the slips' length, and the belly takes it up, as at the subtalar joint (dt).
+    if (this.ankleBend && digits && rig.digits && this.dt) {
+      const slips = new DigitSlips(P, rig, TOE_SMOOTHING, geo.index.array);
+      if (slips.active) this.slips = slips;
+    }
     this.activity = 0;
     this.seen = { version: -1, activity: -1 };
     this.lengthRatio = 1;
@@ -1056,11 +1103,12 @@ export class MuscleDeformer {
       }
     }
     if (this.slips && this.slips.slips.some((sl) => !sl.still)) {
-      // the slips' moves, made in the hand's rest frame, turned with the hand
+      // the slips' moves, made in the hand's rest frame, turned with the hand (or in the foot's,
+      // turned with the foot below the talus, for the toes)
       const d = this.slipMove || (this.slipMove = new Float32Array(arr.length));
       d.fill(0);
       this.slips.displace(this.rest, d);
-      const e = DI.elements;
+      const e = (this.crossWrist ? DI : this.rig.footDelta()).elements;
       for (let i = 0; i < arr.length; i += 3) {
         const x = d[i], y = d[i + 1], z = d[i + 2];
         if (x === 0 && y === 0 && z === 0) continue;

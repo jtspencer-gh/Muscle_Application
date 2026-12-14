@@ -8,8 +8,9 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot' };
-const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar']);
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
+const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
 
 // Movement -> the pose at the start and the end of the sweep.
@@ -35,6 +36,9 @@ const FINGERS = [2, 3, 4, 5];
 //   Subtalar: inversion and eversion of the foot below the talus about the subtalar joint's axis,
 //   from the rest pose (the sole flat on the ground) to the end of the listed range, the ankle
 //   as the skeleton stands.
+//   Toes: flexion and extension of all five toes together at their MTP joints, from the rest pose
+//   (the toes flat on the ground) to the end of the listed range (the table gives the big toe's;
+//   the other toes go through the same angle), the foot otherwise at rest.
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
@@ -86,6 +90,12 @@ const ANIMATED = {
     const sign = { inversion: 1, eversion: -1 }[mv.movement];
     if (!sign) return null;
     return { start: { sub: sign * mv.range.from }, end: { sub: sign * mv.range.to } };
+  },
+  toes: (mv) => {
+    const sign = { flexion: 1, extension: -1 }[mv.movement];
+    if (!sign) return null;
+    const at = (a) => Object.fromEntries(TOES.map((t) => [`mtp${t}`, sign * a]));
+    return { start: at(mv.range.from), end: at(mv.range.to) };
   },
 };
 
@@ -154,6 +164,10 @@ export function describePose(pose, rest = {}, joint = null) {
   if (joint === 'subtalar') {
     const a = Math.round(pose.sub);
     return a === 0 ? 'Foot neutral' : `Foot ${Math.abs(a)}° ${a > 0 ? 'inverted' : 'everted'} at the subtalar joint`;
+  }
+  if (joint === 'toes') {
+    const a = Math.round(pose.mtp1 || 0);
+    return a === 0 ? 'Toes straight' : `Toes ${Math.abs(a)}° ${a > 0 ? 'flexed' : 'extended'} at the MTP joints`;
   }
   if (LEG_JOINTS.has(joint)) {
     const krot = Math.round(pose.krot || 0);

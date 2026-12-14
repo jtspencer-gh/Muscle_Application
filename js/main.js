@@ -3,10 +3,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=19';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=19';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=19';
-import { createPlayer, movementsFrom } from './movements.js?v=19';
+import { createMusclePanel } from './muscle-panel.js?v=20';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=20';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=20';
+import { createPlayer, movementsFrom } from './movements.js?v=20';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=20';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -120,7 +121,11 @@ ready.then(() => loader.load(
     const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
 
     // The joints that move so far, and the movements they play (from the master action table).
-    rigs = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot, jointAxes.hand), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot, jointAxes.hand) };
+    const arms = { right: new ArmRig('right', jointAxes.arm, bones, skeletonRoot, jointAxes.hand), left: new ArmRig('left', jointAxes.arm, bones, skeletonRoot, jointAxes.hand) };
+    const legs = { right: new LegRig('right', jointAxes.leg, bones, skeletonRoot), left: new LegRig('left', jointAxes.leg, bones, skeletonRoot) };
+    rigs = { right: new SideRig([arms.right, legs.right]), left: new SideRig([arms.left, legs.left]) };
+    rigs.right.arm = arms.right; rigs.right.leg = legs.right;
+    rigs.left.arm = arms.left; rigs.left.leg = legs.left;
     player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
 
     // The muscles, one data file per region, loaded one after another.
@@ -182,15 +187,17 @@ async function loadStaticMuscles(restWorld) {
 const inMovement = (id) => movements.some((mv) => [...mv.prime, ...mv.assist].some((m) => m.split('.')[0] === id));
 function shapeMuscles(list, restWorld) {
   for (const m of list) {
-    const ends = ATTACHMENTS[m.id];
+    const leg = !ATTACHMENTS[m.id] && LEG_ATTACHMENTS[m.id];
+    const ends = ATTACHMENTS[m.id] || LEG_ATTACHMENTS[m.id];
     for (const [side, ms] of Object.entries(m.sides)) {
       const s = side === 'right' ? 'r' : 'l';
       const mesh = ms.meshes[0];
       let shaper = null;
       if (ends) {
         shaper = new MuscleDeformer({
-          mesh, tendon: mesh.userData.tendon, rig: rigs[side], bones, restWorld,
+          mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
           hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
+          beyondId: ends[3] ? `${ends[3]}.${s}` : null,
         });
       } else if (inMovement(m.id)) {
         shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });

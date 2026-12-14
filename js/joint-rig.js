@@ -98,7 +98,7 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-function rotAbout(point, axis, angle) {
+export function rotAbout(point, axis, angle) {
   return new THREE.Matrix4().makeTranslation(point.x, point.y, point.z)
     .multiply(new THREE.Matrix4().makeRotationAxis(axis, angle))
     .multiply(new THREE.Matrix4().makeTranslation(-point.x, -point.y, -point.z));
@@ -279,6 +279,9 @@ export class ArmRig {
     return true;
   }
 
+  // the joint a muscle's path bends round (see MuscleDeformer); the leg's rig gives its knee
+  get hingePoint() { return this.elbowPoint; }
+
   // a hand joint's turn from rest, in radians, about its axis
   turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
 
@@ -319,7 +322,7 @@ export class ArmRig {
   }
 }
 
-function isAncestor(node, obj) {
+export function isAncestor(node, obj) {
   for (let o = obj; o; o = o.parent) if (o === node) return true;
   return false;
 }
@@ -665,7 +668,7 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null }) {
     this.mesh = mesh;
     this.rig = rig;
     this.tendon = tendon;
@@ -679,6 +682,8 @@ export class MuscleDeformer {
     // (the insertion carried with the radius), then bent round the wrist (see bendAtWrist).
     this.crossWrist = rig.crossesWrist(this.originBone, this.insertBone);
     if (this.crossWrist) this.radiusRestInv = restWorld.get(rig.radius.userData.id).clone().invert();
+    // A muscle that crosses the knee is bent round it the same way, by the leg's rig (LegRig.bendPath).
+    this.kneeBend = rig.bendKind ? rig.bendKind(this.originBone, this.insertBone) : null;
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
     this.rest = new Float32Array(this.pos.array);
@@ -703,6 +708,19 @@ export class MuscleDeformer {
     this.L = this.O.distanceTo(this.I);
     this.d0 = this.I.clone().sub(this.O).normalize();
     const L = this.L, O = this.O, d0 = this.d0;
+    // A muscle whose tendon runs on past the bone it pulls on to another (the quadriceps: its
+    // patellar ligament runs from the patella to the tibia): beyond the insertion bone's far end
+    // the tendon blends from riding on the insertion bone to riding on that bone, reaching it at
+    // the centre of the part that lies on it.
+    this.beyond = null;
+    if (beyondId) {
+      const bc = contactCentre(P, boneWorldPoints(bones.get(beyondId), restWorld.get(beyondId), box));
+      const ib = boneWorldPoints(this.insertBone, restWorld.get(insertId), new THREE.Box3(new THREE.Vector3(-1e3, -1e3, -1e3), new THREE.Vector3(1e3, 1e3, 1e3)));
+      let uA = -Infinity;
+      for (let j = 0; j < ib.length; j += 3) uA = Math.max(uA, (ib[j] - O.x) * d0.x + (ib[j + 1] - O.y) * d0.y + (ib[j + 2] - O.z) * d0.z);
+      const uT = bc.centre.clone().sub(O).dot(d0);
+      if (uT > uA + 0.005) this.beyond = { bone: bones.get(beyondId), restInv: restWorld.get(beyondId).clone().invert(), uA, uT };
+    }
 
     // per vertex: distance along the line, offset across it
     this.u = new Float32Array(n);
@@ -790,7 +808,7 @@ export class MuscleDeformer {
     // share of the muscle on that side of the elbow (most of the brachioradialis lies along the
     // radius, so it curls round the front of the bent elbow; the biceps leaves the radius at
     // once, so it bowstrings).
-    const ue = rig.elbowPoint.clone().sub(O).dot(d0);
+    const ue = rig.hingePoint.clone().sub(O).dot(d0);
     let h0 = Math.min(0.6 * L, Math.max(0.05 * L, ue));
     let h1 = Math.min(0.6 * L, Math.max(0.05 * L, L - ue));
     if (h0 + h1 > 0.9 * L) { const k = (0.9 * L) / (h0 + h1); h0 *= k; h1 *= k; }
@@ -838,13 +856,15 @@ export class MuscleDeformer {
     // a muscle that crosses the wrist is carried to the hand; its slips in the digits are shaped after
     const DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
     // the insertion as if the wrist were straight
-    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv) : DI;
+    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv) : this.kneeBend ? this.rig.femurDelta() : DI;
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
     if (this.wrap) { this.updateWrap(DO, toLocal, activity); return; }
     const qO = new THREE.Quaternion().setFromRotationMatrix(DO);
     const qI = new THREE.Quaternion().setFromRotationMatrix(DS);
     const path = this.path(DO, DS, qO, qI);
+    const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
     if (this.crossWrist) this.bendAtWrist(path, DS, DI);
+    if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path)
     const E = this.slips ? this.slips.pose() : 0;
@@ -887,6 +907,14 @@ export class MuscleDeformer {
         // beyond an end: carried rigidly with that end's bone (path tangent and frame match it)
         const t3 = ext < 0 ? 0 : 3 * S;
         px += T[t3] * ext; py += T[t3 + 1] * ext; pz += T[t3 + 2] * ext;
+        if (DB && ui > this.beyond.uA) {
+          // and on past it, blending onto the next bone
+          const b = smooth(this.beyond.uA, this.beyond.uT, ui), e = DB.elements;
+          const rx = this.rest[i3], ry = this.rest[i3 + 1], rz = this.rest[i3 + 2];
+          px += b * (e[0] * rx + e[4] * ry + e[8] * rz + e[12] - px);
+          py += b * (e[1] * rx + e[5] * ry + e[9] * rz + e[13] - py);
+          pz += b * (e[2] * rx + e[6] * ry + e[10] * rz + e[14] - pz);
+        }
       }
       arr[i3] = px; arr[i3 + 1] = py; arr[i3 + 2] = pz;
     }
@@ -954,7 +982,8 @@ export class MuscleDeformer {
     let psi = 2 * Math.atan2(rel.x * tEnd.x + rel.y * tEnd.y + rel.z * tEnd.z, rel.w);
     let est = 0;
     const chord = I1.clone().sub(O1).normalize();
-    const twistTo = this.crossWrist ? this.rig.radius : this.insertBone;   // the wrist's own turn comes after (bendAtWrist)
+    // the wrist's and the knee's own turns come after (bendAtWrist, LegRig.bendPath)
+    const twistTo = this.crossWrist ? this.rig.radius : this.kneeBend ? this.rig.femur : this.insertBone;
     for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo)) est += angle * axis.dot(chord);
     psi += 2 * Math.PI * Math.round((est - psi) / (2 * Math.PI));
     const R = [];

@@ -19,8 +19,10 @@ import { relax } from './joint-rig.js?v=24';
 //     distance from the ellipsoid, and its upward rotation (the ISB's: the turn about the axis at
 //     right angles to the blade, relative to the thorax) is the one asked for. Those three
 //     conditions fix the scapula's turn, which is solved each frame (Newton's method).
-//   * Upward rotation also lifts and draws back the clavicle by a fitted share (8 and 24 degrees
-//     at 60 degrees of upward rotation; Ludewig and others, 2009).
+//   * Upward rotation also lifts and draws back the clavicle by a fitted share (about 16 and 28
+//     degrees at 60 degrees of upward rotation; Ludewig and others, 2009, give 10 to 15 and 15 to
+//     20 for the arm raised overhead). Elevation brings the clavicle forward a little, so the
+//     scapula isn't swung in onto the spine as the clavicle's end comes in on rising.
 //
 // The pose of one side's girdle:
 //   elev   elevation, in cm: how far the acromioclavicular joint rises (negative is depression)
@@ -124,7 +126,9 @@ export class GirdleRig {
   // The clavicle's turn for a pose: elevation (degrees about eAxis) and protraction (about pAxis).
   clavicleAngles(p) {
     const a = interp(this.elevTable, p.elev, 1, 0) + interp(this.urotTable, p.urot, 0, 1);
-    const b = interp(this.protTable, p.prot, 1, 0) + interp(this.urotTable, p.urot, 0, 2);
+    // elevation brings the clavicle forward a little with it (the table's third column)
+    const b = interp(this.protTable, p.prot, 1, 0) + interp(this.urotTable, p.urot, 0, 2)
+      + (p.elev > 0 ? interp(this.elevTable, p.elev, 1, 2) : 0);
     return [a, b];
   }
 
@@ -323,6 +327,60 @@ function geodesic(P, adj, tendon, sources) {
   return { d, src, td };
 }
 
+const TENDON_STIFF = 15;
+const FIELD_CACHE = new Map();   // muscle -> its harmonic fields (shared by both sides)
+
+// Solve the graph Laplacian over the free vertices (fixed[i] < 0) with the fixed ones at their
+// values (conjugate gradients, Jacobi-preconditioned).
+function harmonic(rows, fixed, val) {
+  const n = rows.length;
+  const x = Float64Array.from(val);
+  const diag = new Float64Array(n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < rows[i].w.length; k++) diag[i] += rows[i].w[k];
+  const A = (v, o) => {
+    for (let i = 0; i < n; i++) {
+      if (fixed[i] >= 0) { o[i] = 0; continue; }
+      let s = diag[i] * v[i];
+      const { j, w } = rows[i];
+      for (let k = 0; k < j.length; k++) if (fixed[j[k]] < 0) s -= w[k] * v[j[k]];
+      o[i] = s;
+    }
+  };
+  // right-hand side: the fixed neighbours' pull
+  const b = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    if (fixed[i] >= 0) continue;
+    const { j, w } = rows[i];
+    for (let k = 0; k < j.length; k++) if (fixed[j[k]] >= 0) b[i] += w[k] * val[j[k]];
+  }
+  const r = new Float64Array(n), z = new Float64Array(n), p = new Float64Array(n), Ap = new Float64Array(n);
+  const u = new Float64Array(n);
+  for (let i = 0; i < n; i++) u[i] = fixed[i] >= 0 ? 0 : 0;
+  A(u, Ap);
+  let rz = 0, bb = 0;
+  for (let i = 0; i < n; i++) {
+    r[i] = fixed[i] >= 0 ? 0 : b[i] - Ap[i];
+    z[i] = diag[i] ? r[i] / diag[i] : 0; p[i] = z[i]; rz += r[i] * z[i]; bb += b[i] * b[i];
+  }
+  for (let it = 0; it < 2000 && rz > 1e-24 * Math.max(1e-30, bb); it++) {
+    A(p, Ap);
+    let pAp = 0;
+    for (let i = 0; i < n; i++) pAp += p[i] * Ap[i];
+    if (pAp <= 0) break;
+    const al = rz / pAp;
+    let rz2 = 0;
+    for (let i = 0; i < n; i++) {
+      u[i] += al * p[i]; r[i] -= al * Ap[i];
+      z[i] = diag[i] ? r[i] / diag[i] : 0; rz2 += r[i] * z[i];
+    }
+    const be = rz2 / rz;
+    rz = rz2;
+    for (let i = 0; i < n; i++) p[i] = z[i] + be * p[i];
+  }
+  for (let i = 0; i < n; i++) if (fixed[i] < 0) x[i] = u[i];
+  return Float32Array.from(x);
+}
+
 const COLORS = {
   belly: new THREE.Color(0xa3323a),
   bellyActive: new THREE.Color(0xf0524a),
@@ -341,6 +399,7 @@ export class GirdleDeformer {
     this.hang = bones.get(hangId);
     this.hangRestInv = restWorld.get(hangId).clone().invert();
     const s = side === 'right' ? 'r' : 'l';
+    const mxSide = side === 'right' ? 1 : -1;
     this.bodies = [null, `Clavicle.${s}`, `Scapula.${s}`].map((id) => id && { bone: bones.get(id), restInv: restWorld.get(id).clone().invert() });
     const geo = mesh.geometry;
     this.pos = geo.attributes.position;
@@ -405,82 +464,98 @@ export class GirdleDeformer {
     const srcs = ends.map(list);
     this.ok = srcs[0].length > 0 && srcs[1].length > 0;
     if (!this.ok) { console.warn(`${mesh.name}: no origin or insertion found`); return; }
-    const gA = geodesic(P, adj, tendon, srcs[0]), gB = geodesic(P, adj, tendon, srcs[1]);
+    const gA = geodesic(P, adj, tendon, srcs[0]);
 
-    // fibre ends and which bodies they ride on, eased over the surface so neighbours agree
-    const ax = new Float32Array(n), ay = new Float32Array(n), az = new Float32Array(n);
-    const bx = new Float32Array(n), by = new Float32Array(n), bz = new Float32Array(n);
-    const wA = [0, 1, 2].map(() => new Float32Array(n)), wB = [0, 1, 2].map(() => new Float32Array(n));
-    this.t = new Float32Array(n);
-    this.dA = new Float32Array(n); this.tA = new Float32Array(n);
-    this.L = new Float32Array(n); this.LT = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      let sa = gA.src[i], sb = gB.src[i];
-      if (sa < 0) sa = srcs[0][0];
-      if (sb < 0) sb = srcs[1][0];
-      ax[i] = P[3 * sa]; ay[i] = P[3 * sa + 1]; az[i] = P[3 * sa + 2];
-      bx[i] = P[3 * sb]; by[i] = P[3 * sb + 1]; bz[i] = P[3 * sb + 2];
-      wA[ends[0][sa]][i] = 1; wB[ends[1][sb]][i] = 1;
-      const da = Number.isFinite(gA.d[i]) ? gA.d[i] : 0, db = Number.isFinite(gB.d[i]) ? gB.d[i] : 0;
-      this.t[i] = da + db > 1e-9 ? da / (da + db) : 0;
-      this.dA[i] = da; this.tA[i] = gA.td[i];
-      this.L[i] = da + db; this.LT[i] = gA.td[i] + gB.td[i];
+    // How each vertex moves with each moving body (the clavicle, the scapula with the arm): a
+    // harmonic field over the mesh, fixed on the attachments (1 on that body's, 0 on the others'),
+    // stiffer along tendon (TENDON_STIFF times), so tendons and aponeuroses keep their length and
+    // the fleshy part takes the stretch. A body moves a point p to R p + t, so a vertex moves by
+    // the sum over bodies of (R - I) M + t w, where w is the field and M the field of the
+    // attachments' positions (both solved once, here). Straight fibres stay straight.
+    const fixed = new Int8Array(n).fill(-1);
+    for (let e = 0; e < 2; e++) for (const i of srcs[e]) fixed[i] = ends[e][i];
+    const cacheKey = `${spec.key}|${n}`;
+    let fields = FIELD_CACHE.get(cacheKey);
+    if (!fields) {
+      const nb = Array.from({ length: n }, () => new Map());
+      for (let k = 0; k < index.length; k += 3) {
+        for (const [x, y] of [[index[k], index[k + 1]], [index[k + 1], index[k + 2]], [index[k + 2], index[k]]]) {
+          const len = Math.max(1e-4, Math.hypot(P[3 * x] - P[3 * y], P[3 * x + 1] - P[3 * y + 1], P[3 * x + 2] - P[3 * y + 2]));
+          const w = (1 + TENDON_STIFF * 0.5 * (tendon[x] + tendon[y]) / 255) / len;
+          nb[x].set(y, w); nb[y].set(x, w);
+        }
+      }
+      const rows = nb.map((m) => ({ j: Int32Array.from(m.keys()), w: Float64Array.from(m.values()) }));
+      // P in the right side's frame, so the left side shares the fields (mirrored)
+      const Px = (i) => P[3 * i] * mxSide;
+      fields = { w: [], M: [] };
+      for (const body of [1, 2]) {
+        const bc = (val) => { const v = new Float64Array(n); for (let i = 0; i < n; i++) if (fixed[i] === body) v[i] = val(i); return v; };
+        fields.w[body] = harmonic(rows, fixed, bc(() => 1));
+        fields.M[body] = [harmonic(rows, fixed, bc(Px)), harmonic(rows, fixed, bc((i) => P[3 * i + 1])), harmonic(rows, fixed, bc((i) => P[3 * i + 2]))];
+      }
+      FIELD_CACHE.set(cacheKey, fields);
     }
-    const R = (a) => relax(a, index, 40);
-    this.A = [R(ax), R(ay), R(az)];
-    this.B = [R(bx), R(by), R(bz)];
-    this.wA = wA.map(R); this.wB = wB.map(R);
+    this.fw = [null, fields.w[1], fields.w[2]];
+    this.fM = [null, fields.M[1], fields.M[2]];
+    this.s = new Float32Array(n);
+    for (let i = 0; i < n; i++) this.s[i] = Math.min(1, this.fw[1][i] + this.fw[2][i]);
+    // the direction the fibres run at each vertex (toward the insertion), as the rest gradient of
+    // s: the local stretch along the fibres is how much that vector has grown
+    this.nbr = adj.map((l) => Int32Array.from(l.map((x) => x[0])));
+    this.G0 = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let x = 0, y = 0, z = 0;
+      for (const j of this.nbr[i]) {
+        const d = this.s[j] - this.s[i];
+        x += d * (P[3 * j] - P[3 * i]); y += d * (P[3 * j + 1] - P[3 * i + 1]); z += d * (P[3 * j + 2] - P[3 * i + 2]);
+      }
+      this.G0[i] = Math.hypot(x, y, z);
+    }
+    this.index = index;
+
     // the trapezius' parts, by where along the spine its fibres arise
     this.partW = null;
     if (spec.parts === 'trapezius' && spinousHeights) {
       const { c7, t3 } = spinousHeights;
-      const Ay = this.A[1];
+      const Ay = new Float32Array(n);
+      for (let i = 0; i < n; i++) Ay[i] = gA.src[i] >= 0 ? P[3 * gA.src[i] + 1] : P[3 * i + 1];
+      const Ays = relax(Ay, index, 30);
       const up = new Float32Array(n), mid = new Float32Array(n), low = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        up[i] = smooth(c7 - 0.01, c7 + 0.01, Ay[i]);
-        low[i] = 1 - smooth(t3 - 0.015, t3 + 0.01, Ay[i]);
+        up[i] = smooth(c7 - 0.01, c7 + 0.01, Ays[i]);
+        low[i] = 1 - smooth(t3 - 0.015, t3 + 0.01, Ays[i]);
         mid[i] = Math.max(0, 1 - up[i] - low[i]);
       }
       this.partW = { upper: up, middle: mid, lower: low };
     }
 
-    // offsets from each fibre's line, how much each vertex thickens and along what
-    this.off = new Float32Array(3 * n);
+    // how much each vertex thickens and along what: from the muscle's deep side (the lowest of its
+    // vertices within 1.5 cm, measured from the chest wall), outward from the wall
     this.grow = new Float32Array(n);
     this.g = new Float32Array(3 * n);
     this.h = new Float32Array(n);
     this.push = new Float32Array(n);
     const nrm = new THREE.Vector3(), p = new THREE.Vector3();
-    const mx = side === 'right' ? 1 : -1;
-    const thoraxDistance = (q) => rig.thoraxDistance(p.set(q.x * mx, q.y, q.z));
-    for (let i = 0; i < n; i++) {
-      const t = this.t[i];
-      const lx = this.A[0][i] + t * (this.B[0][i] - this.A[0][i]);
-      const ly = this.A[1][i] + t * (this.B[1][i] - this.A[1][i]);
-      const lz = this.A[2][i] + t * (this.B[2][i] - this.A[2][i]);
-      this.off[3 * i] = P[3 * i] - lx; this.off[3 * i + 1] = P[3 * i + 1] - ly; this.off[3 * i + 2] = P[3 * i + 2] - lz;
-      this.h[i] = thoraxDistance(new THREE.Vector3(P[3 * i], P[3 * i + 1], P[3 * i + 2]));
-    }
-    // the muscle's deep side: the lowest of its vertices within 1.5 cm, measured from the chest wall
+    const mx = mxSide;
+    for (let i = 0; i < n; i++) this.h[i] = rig.thoraxDistance(p.set(P[3 * i] * mx, P[3 * i + 1], P[3 * i + 2]));
     for (let i = 0; i < n; i++) {
       let lo = this.h[i];
       for (let j = 0; j < n; j++) {
         const dx = P[3 * i] - P[3 * j], dy = P[3 * i + 1] - P[3 * j + 1], dz = P[3 * i + 2] - P[3 * j + 2];
         if (dx * dx + dy * dy + dz * dz < 0.015 * 0.015 && this.h[j] < lo) lo = this.h[j];
       }
-      const c = rig.c;
       rig.wallNormal(nrm.set(P[3 * i] * mx, P[3 * i + 1], P[3 * i + 2]));
       nrm.x *= mx;
       const th = this.h[i] - lo;
       this.g[3 * i] = nrm.x * th; this.g[3 * i + 1] = nrm.y * th; this.g[3 * i + 2] = nrm.z * th;
-      const belly = 1 - tendon[i] / 255;
-      this.grow[i] = belly * smooth(0, 0.015, this.dA[i]) * smooth(0, 0.015, this.L[i] - this.dA[i]);
-      // kept off the chest wall: muscle lying on it, away from the insertion on the moving bone
-      this.push[i] = (1 - smooth(0.01, 0.035, this.h[i])) * (1 - smooth(0.75, 1, this.t[i]));
+      const si = this.s[i];
+      this.grow[i] = (1 - tendon[i] / 255) * smooth(0, 0.15, si) * smooth(0, 0.15, 1 - si) * (fixed[i] >= 0 ? 0 : 1);
+      // kept off the chest wall: muscle lying on it, away from where it rides on the moving bone
+      this.push[i] = (1 - smooth(0.01, 0.035, this.h[i])) * (1 - smooth(0.75, 1, si));
     }
     this.mx = mx;
-    this.activity = 0;
-    this.parts = null;
+    this.k = new Float32Array(n);
     this.seen = { version: -1, key: '' };
   }
 
@@ -505,88 +580,82 @@ export class GirdleDeformer {
       arr.set(this.rest);
       return this.finish();
     }
-    const D = this.bodies.map((b) => (b ? b.bone.matrixWorld.clone().multiply(b.restInv) : new THREE.Matrix4()));
-    const Q = D.map((m) => new THREE.Quaternion().setFromRotationMatrix(m));
-    const De = D.map((m) => m.elements);
-    const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert().elements;
-    const n = this.t.length;
-    const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qm = new THREE.Quaternion(), qr = new THREE.Quaternion();
-    const c0 = new THREE.Vector3(), c1 = new THREE.Vector3(), o = new THREE.Vector3(), pt = new THREE.Vector3();
-    const Ap = new THREE.Vector3(), Bp = new THREE.Vector3();
-    const blendQ = (w, out) => {
-      // weighted blend of the bodies' turns (they're close to one another where they mix)
-      out.set(0, 0, 0, 0);
-      for (let b = 0; b < 3; b++) {
-        if (!w[b]) continue;
-        const q = Q[b], sgn = out.x * q.x + out.y * q.y + out.z * q.z + out.w * q.w < 0 ? -1 : 1;
-        out.x += sgn * w[b] * q.x; out.y += sgn * w[b] * q.y; out.z += sgn * w[b] * q.z; out.w += sgn * w[b] * q.w;
+    const n = this.s.length, P = this.rest, mx = this.mx;
+    // each moving body's turn and shift from rest (world)
+    const bodies = [1, 2].map((b) => {
+      const D = this.bodies[b].bone.matrixWorld.clone().multiply(this.bodies[b].restInv);
+      const e = D.elements;
+      return { b, e, q: new THREE.Quaternion().setFromRotationMatrix(D) };
+    });
+    const out = this.work || (this.work = new Float32Array(3 * n));
+    for (let i = 0; i < n; i++) {
+      let x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+      for (const { b, e } of bodies) {
+        const w = this.fw[b][i];
+        if (w === 0) continue;
+        const Mx = this.fM[b][0][i] * mx, My = this.fM[b][1][i], Mz = this.fM[b][2][i];
+        x += (e[0] - 1) * Mx + e[4] * My + e[8] * Mz + e[12] * w;
+        y += e[1] * Mx + (e[5] - 1) * My + e[9] * Mz + e[13] * w;
+        z += e[2] * Mx + e[6] * My + (e[10] - 1) * Mz + e[14] * w;
       }
-      return out.normalize();
-    };
-    const moveBy = (w, x, y, z, out) => {
-      out.set(0, 0, 0);
-      let tot = 0;
-      for (let b = 0; b < 3; b++) {
-        if (!w[b]) continue;
-        const e = De[b];
-        out.x += w[b] * (e[0] * x + e[4] * y + e[8] * z + e[12]);
-        out.y += w[b] * (e[1] * x + e[5] * y + e[9] * z + e[13]);
-        out.z += w[b] * (e[2] * x + e[6] * y + e[10] * z + e[14]);
-        tot += w[b];
+      out[3 * i] = x; out[3 * i + 1] = y; out[3 * i + 2] = z;
+    }
+    // the stretch along the fibres at each vertex, eased over the surface
+    const k = this.k;
+    for (let i = 0; i < n; i++) {
+      let gx = 0, gy = 0, gz = 0;
+      for (const j of this.nbr[i]) {
+        const d = this.s[j] - this.s[i];
+        gx += d * (out[3 * j] - out[3 * i]); gy += d * (out[3 * j + 1] - out[3 * i + 1]); gz += d * (out[3 * j + 2] - out[3 * i + 2]);
       }
-      return out.divideScalar(tot || 1);
-    };
-    const wa = [0, 0, 0], wb = [0, 0, 0];
+      k[i] = this.G0[i] > 1e-9 ? Math.hypot(gx, gy, gz) / this.G0[i] : 1;
+    }
+    const ks = relax(k, this.index, 6);
+    // thickening, turned with the bodies the vertex goes with; then kept off the chest wall
+    const q = new THREE.Quaternion(), v = new THREE.Vector3(), c0 = new THREE.Vector3();
     let kSum = 0, kW = 0;
     for (let i = 0; i < n; i++) {
-      for (let b = 0; b < 3; b++) { wa[b] = this.wA[b][i]; wb[b] = this.wB[b][i]; }
-      const ax = this.A[0][i], ay = this.A[1][i], az = this.A[2][i];
-      const bx = this.B[0][i], by = this.B[1][i], bz = this.B[2][i];
-      moveBy(wa, ax, ay, az, Ap);
-      moveBy(wb, bx, by, bz, Bp);
-      c0.set(bx - ax, by - ay, bz - az);
-      c1.subVectors(Bp, Ap);
-      const l0 = c0.length(), l1 = c1.length();
-      // the fibre's new length; its tendon keeps its length, the belly takes the rest
-      const L = this.L[i], LT = Math.min(this.LT[i], L), LB = L - LT;
-      const rho = l0 > 1e-6 ? l1 / l0 : 1;
-      let t = this.t[i], k = 1;
-      if (LB > 0.2 * L && L > 1e-6) {
-        k = Math.max(0.3, (L * rho - LT) / LB);
-        const tA = Math.min(this.tA[i], this.dA[i]);
-        t = Math.min(1, Math.max(0, (tA + k * (this.dA[i] - tA)) / (L * rho)));
-      }
-      const a = this.vertexActivity(i, activity, parts);
-      const passive = k < 1 ? 1 : Math.pow(k, -0.25);
-      const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * a);
-      const thick = passive + (working - passive) * a;
-      if (this.grow[i] > 0.5) { kSum += k; kW++; }
-      // the offset turns with the origin's bones near it, the line in the middle, the insertion's near it
-      blendQ(wa, qA); blendQ(wb, qB);
-      if (l0 > 1e-6 && l1 > 1e-6) qm.setFromUnitVectors(c0.divideScalar(l0), pt.copy(c1).divideScalar(l1)); else qm.identity();
-      const t0 = this.t[i];
-      qr.copy(qA).slerp(qm, smooth(0, 0.3, t0)).slerp(qB, smooth(0.7, 1, t0));
-      const gr = (thick - 1) * this.grow[i];
-      o.set(this.off[3 * i] + gr * this.g[3 * i], this.off[3 * i + 1] + gr * this.g[3 * i + 1], this.off[3 * i + 2] + gr * this.g[3 * i + 2]).applyQuaternion(qr);
-      pt.copy(Ap).addScaledVector(c1, t).add(o);
-      // kept off the chest wall
-      if (this.push[i] > 0) {
-        const mx = this.mx;
-        const hNow = this.rig.thoraxDistance(c0.set(pt.x * mx, pt.y, pt.z));
-        const lack = this.h[i] - hNow;
-        if (lack > 0) {
-          this.rig.wallNormal(c0.set(pt.x * mx, pt.y, pt.z));
-          c0.x *= mx;
-          pt.addScaledVector(c0, lack * this.push[i]);
+      let px = out[3 * i], py = out[3 * i + 1], pz = out[3 * i + 2];
+      const gr = this.grow[i];
+      if (gr > 0) {
+        const ki = Math.max(0.3, ks[i]);
+        const a = this.vertexActivity(i, activity, parts);
+        const passive = ki < 1 ? 1 : Math.pow(ki, -0.25);
+        const working = (ki < 1 ? Math.min(1.3, 1 / Math.sqrt(ki)) : passive) * (1 + 0.05 * a);
+        const thick = passive + (working - passive) * a;
+        if (gr > 0.5) { kSum += ki; kW++; }
+        if (thick !== 1) {
+          const w1 = this.fw[1][i], w2 = this.fw[2][i];
+          q.set(0, 0, 0, 1 - w1 - w2);
+          for (const { b, q: qb } of bodies) {
+            const w = b === 1 ? w1 : w2, sg = q.w * qb.w + q.x * qb.x + q.y * qb.y + q.z * qb.z < 0 ? -1 : 1;
+            q.x += sg * w * qb.x; q.y += sg * w * qb.y; q.z += sg * w * qb.z; q.w += sg * w * qb.w;
+          }
+          q.normalize();
+          v.set(this.g[3 * i], this.g[3 * i + 1], this.g[3 * i + 2]).multiplyScalar((thick - 1) * gr).applyQuaternion(q);
+          px += v.x; py += v.y; pz += v.z;
         }
       }
-      // into the mesh's own frame (it hangs on its bone)
-      const l = toLocal;
-      arr[3 * i] = l[0] * pt.x + l[4] * pt.y + l[8] * pt.z + l[12];
-      arr[3 * i + 1] = l[1] * pt.x + l[5] * pt.y + l[9] * pt.z + l[13];
-      arr[3 * i + 2] = l[2] * pt.x + l[6] * pt.y + l[10] * pt.z + l[14];
+      if (this.push[i] > 0) {
+        const lack = this.h[i] - this.rig.thoraxDistance(c0.set(px * mx, py, pz));
+        if (lack > 0) {
+          this.rig.wallNormal(c0.set(px * mx, py, pz));
+          c0.x *= mx;
+          const m = lack * this.push[i];
+          px += c0.x * m; py += c0.y * m; pz += c0.z * m;
+        }
+      }
+      out[3 * i] = px; out[3 * i + 1] = py; out[3 * i + 2] = pz;
     }
     this.lengthRatio = kW ? kSum / kW : 1;
+    // into the mesh's own frame (it hangs on its bone)
+    const l = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert().elements;
+    for (let i = 0; i < n; i++) {
+      const x = out[3 * i], y = out[3 * i + 1], z = out[3 * i + 2];
+      arr[3 * i] = l[0] * x + l[4] * y + l[8] * z + l[12];
+      arr[3 * i + 1] = l[1] * x + l[5] * y + l[9] * z + l[13];
+      arr[3 * i + 2] = l[2] * x + l[6] * y + l[10] * z + l[14];
+    }
     this.finish();
   }
 

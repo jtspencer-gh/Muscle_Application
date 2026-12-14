@@ -216,7 +216,7 @@ function shapeMuscles(list, restWorld) {
       let shaper = null;
       if (GIRDLE_ATTACHMENTS[m.id]) {
         shaper = new GirdleDeformer({
-          mesh, tendon: mesh.userData.tendon, hangId: mesh.parent.parent.userData.id, spec: GIRDLE_ATTACHMENTS[m.id], side,
+          mesh, tendon: mesh.userData.tendon, hangId: mesh.parent.parent.userData.id, spec: { ...GIRDLE_ATTACHMENTS[m.id], key: m.id }, side,
           bones, restWorld, rig: rigs[side].girdle, spinousHeights: spinousHeights(),
         });
       } else if (ends) {

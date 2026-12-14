@@ -10,20 +10,20 @@ writes the "girdle" entry of models/joint_axes.json, leaving everything else as 
       pivot): elevation about the anteroposterior axis (Neumann), protraction
       about the vertical.
   The scapula turns at the acromioclavicular joint, about the centre of its capsule (the
-      scapula's pivot), and glides on the chest wall. The chest wall is an ellipsoid fitted to
-      the outer surface of ribs 2 to 9 of both sides (the points of their convex hull). Two
-      points of the scapula keep their rest distance from it: the root of the spine (where the
-      spine of the scapula meets the medial border) and the inferior angle.
-  Upward rotation is the scapula's turn about the axis at right angles to its own plane, in the
-      sense of the ISB's recommendation (Wu and others, 2005): the second angle of the scapula's
-      Y-X-Z Euler angles relative to the thorax.
-  The clavicle's share of upward rotation: for each 5 degrees, the clavicle's elevation and
-      protraction (and the scapula's turn at the acromioclavicular joint) that keep both points
-      on the chest wall, keep the rest of the medial border off it, and change the scapula's
-      other two angles least, with a posterior tilt of 0.4 degrees for each degree of upward
-      rotation (Ludewig and others, 2009: the clavicle elevates about 10 degrees and retracts
-      about 15 for 50 to 60 degrees of upward rotation, and the scapula tilts back about 20 to
-      30). The viewer interpolates this table and solves the scapula's turn itself each frame.
+      scapula's pivot), and glides on the chest wall: an ellipsoid fitted to the outer surface of
+      ribs 2 to 9 of both sides (the points of their convex hull), taken as upright above the root
+      of the scapula's spine. Its turn is the one that keeps the root of the spine and the
+      inferior angle at their rest distance from the wall, gives the upward rotation asked for
+      (the ISB's, Wu and others, 2005: the second of the scapula's Y-X-Z Euler angles relative to
+      the thorax) and the tilt asked for, by weighted least squares (GirdleRig.solve does the
+      same in the viewer, each frame).
+  The clavicle's share of upward rotation: elevation and protraction in proportion to it, fitted
+      over 0 to 60 degrees so the scapula's internal rotation changes little, with a posterior
+      tilt of 0.4 degrees for each degree (Ludewig and others, 2009).
+  Elevation: the acromioclavicular joint's rise for each degree at the sternoclavicular joint,
+      with the clavicle brought forward enough to halve how far the scapula would swing in toward
+      the spine. Protraction: how far the root of the spine moves for each degree; the limits are
+      30 degrees of protraction and the root of the spine 3 cm from the midline in retraction.
 """
 import json
 import math
@@ -185,12 +185,26 @@ def main():
         print(f'upward rotation {th:2d}: clavicle elevation {a:5.1f}, protraction {b:5.1f}; '
               f'contacts {r[2]:5.1f} {r[3]:5.1f} mm, scapula min gap {1000 * f(P).min():5.1f} mm, angles {np.round(euler(Qs) - e0, 1)}')
 
-    # elevation: the acromioclavicular joint's rise, by clavicle elevation; protraction: how far
-    # the root of the spine moves, by clavicle protraction (the scapula solved to stay on the wall)
+    # elevation: the acromioclavicular joint's rise, by clavicle elevation. Elevated about the
+    # anteroposterior axis alone, the clavicle would swing the scapula in toward the spine (its
+    # acromial end comes in as it rises, the clavicle's length being fixed), so it protracts with
+    # it, by as much as halves that: at 10 cm the root of the spine comes about 3 cm toward the
+    # midline instead of 6.
     elev = []
+    last_b = 0.0
     for a in range(-20, 61, 5):
-        ac = place(a, 0, np.zeros(3), AC)[0][0]
-        elev.append([a, round(float(ac[1] - AC[1]) * 100, 2)])
+        x0 = place(a, 0, solve(a, 0, 0, 0), TS)[0][0][0] - TS[0]
+
+        def off(b):
+            w = solve(a, b[0], 0, 0)
+            return [place(a, b[0], w, TS)[0][0][0] - TS[0] - 0.5 * x0]
+        b = least_squares(off, [last_b]).x[0] if a > 0 else 0.0
+        last_b = b
+        ac = place(a, b, np.zeros(3), AC)[0][0]
+        w = solve(a, b, 0, 0)
+        _, Qs = place(a, b, w, AC)
+        elev.append([a, round(float(ac[1] - AC[1]) * 100, 2), round(float(b), 2)])
+        print(f'elevation {a:3d}: rise {100 * (ac[1] - AC[1]):5.1f} cm, protraction {b:5.1f}, scapula angles {np.round(euler(Qs) - e0, 1)}')
     prot = []
     for b in range(-30, PROTRACTION_MAX + 1, 5):
         w = solve(0, b, 0, 0)

@@ -3,14 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=26';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=26';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=26';
-import { createPlayer, movementsFrom } from './movements.js?v=26';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=26';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=26';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=26';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=26';
+import { createMusclePanel } from './muscle-panel.js?v=27';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=27';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=27';
+import { createPlayer, movementsFrom } from './movements.js?v=27';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=27';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=27';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=27';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=27';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf } from './spine-rig.js?v=27';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -84,6 +85,9 @@ let jointAxes = null;
 let movements = [];
 let rigs = null;
 let player = null;
+let spine = null;
+let boneGrid = null;
+let trunkField = null;
 const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
@@ -135,7 +139,9 @@ ready.then(() => loader.load(
     rigs.right.arm = arms.right; rigs.right.leg = legs.right;
     rigs.right.hip = hips.right; rigs.left.hip = hips.left;
     rigs.left.arm = arms.left; rigs.left.leg = legs.left;
-    player = createPlayer({ rigs, movements, onChange: (info) => panel && panel.showProgress(info) });
+    spine = new SpineRig(bones, restWorld);
+    rigs.spine = spine;
+    player = createPlayer({ rigs, movements, spine, root: skeletonRoot, onChange: (info) => panel && panel.showProgress(info) });
 
     // The muscles, one data file per region, loaded one after another.
     panel = createMusclePanel({ flyTo, bodyCentre, player, movements });
@@ -189,6 +195,8 @@ async function loadStaticMuscles(restWorld) {
   }
   statusLine.remove();
   window.skeleton.staticRegions = staticRegions;
+  window.skeleton.trunkField = trunkField;
+  window.skeleton.boneGrid = boneGrid;
 }
 
 // the heights of the tips of the spinous processes of C7 and of T3 and T4 (where the trapezius'
@@ -207,6 +215,15 @@ function spinousHeights() {
   };
   spinous = { c7: tip('Vertebra C7'), t3: (tip('Vertebra T3') + tip('Vertebra T4')) / 2 };
   return spinous;
+}
+
+// every bone's points at rest, for finding which of the trunk's bodies a muscle lies on
+function boneGridFor(restWorld) {
+  if (!boneGrid) {
+    boneGrid = new BoneGrid(skeletonRoot, restWorld, spine);
+    trunkField = new TrunkField(boneGrid);
+  }
+  return boneGrid;
 }
 
 // Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
@@ -246,6 +263,13 @@ function shapeMuscles(list, restWorld) {
         });
       } else if (inMovement(m.id)) {
         shaper = new MusclePainter({ mesh, tendon: mesh.userData.tendon });
+      }
+      // a muscle of the trunk also goes with the vertebrae, the ribs and the sternum as the spine moves
+      const hang = mesh.parent.parent, hangId = hang.userData.id;
+      const hangBody = bodyOf(hang);
+      const weights = trunkWeights(mesh.geometry.attributes.position.array, mesh.geometry.index.array, boneGridFor(restWorld), trunkField, spine, hangBody);
+      if (weights) {
+        shaper = new TrunkSkin({ mesh, inner: shaper, weights, spine, hang, hangRestInv: restWorld.get(hangId).clone().invert(), hangBody });
       }
       if (shaper) {
         mesh.userData.shaper = shaper;   // for looking into from the console

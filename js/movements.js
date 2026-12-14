@@ -8,7 +8,7 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', hip: 'Hip', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
+const JOINT_LABELS = { spine: 'Spine', shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', hip: 'Hip', elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot', toes: 'Toe' };
 const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar', 'toes']);
 const TOES = [1, 2, 3, 4, 5];
 const FINGERS = [2, 3, 4, 5];
@@ -64,11 +64,22 @@ const FINGERS = [2, 3, 4, 5];
 //   as the other leg is in the way. Medial and lateral rotation about the femur's long axis with
 //   the knee bent to 90 degrees and the hip otherwise at rest (as measured lying face down), so the
 //   leg below the knee swings out (medial rotation) or in (lateral rotation).
+//   Spine: the trunk's pose relative to the pelvis, from the anatomical position (0 degrees), spread
+//   over the thoracic and lumbar vertebrae (spine-rig.js). Flexion and extension from there to the
+//   end of the listed range; lateral flexion and rotation to the side chosen under Fire (Both
+//   plays them to the right). The pelvis, the legs, the neck and the head keep their poses, and the
+//   arms keep theirs relative to the trunk.
 // A pose names only the joints it sets; the others stay at rest.
 const SHOULDER_ADDUCTION_FLEXION = 30;
 const HIP_FLEXION_KNEE = 90;
 const HIP_ADDUCTION_FLEXION = 25;
 const ANIMATED = {
+  spine: (mv) => {
+    const key = { flexion: ['spFlex', 1], extension: ['spFlex', -1], 'lateral flexion': ['spLat', 1], rotation: ['spRot', 1] }[mv.movement];
+    if (!key) return null;
+    const [k, sign] = key;
+    return { start: { [k]: sign * mv.range.from }, end: { [k]: sign * mv.range.to } };
+  },
   hip: (mv) => {
     const r = mv.range;
     const sw = (base, key, sign, more = {}) => ({ start: { ...base, [key]: sign * r.from }, end: { ...base, ...more, [key]: sign * r.to } });
@@ -231,6 +242,31 @@ function hipSpan(mv) {
   }
 }
 
+// The span the note under the controls gives a movement of the spine.
+function spineSpan(mv) {
+  const r = mv.range, ap = r.approx ? ' (approximate)' : '';
+  const deg = `${r.from}° to ${r.to}°${ap}`;
+  const spread = 'spread over the joints from the sacrum to T1-T2 by their typical ranges; the pelvis stays still and the head, the neck and the arms go with the trunk';
+  switch (mv.movement) {
+    case 'flexion': return `${deg}, the trunk bending forward from the anatomical position, ${spread}. Both sides' muscles work.`;
+    case 'extension': return `${deg}, the trunk bending back from the anatomical position, ${spread}. Both sides' muscles work.`;
+    case 'lateral flexion': return `${deg}, the trunk bending to the side chosen under Fire (to the right for Both), ${spread}.`;
+    default: return `${deg}, the trunk turning to the side chosen under Fire (to the right for Both), mostly in the thoracic spine, ${spread}.`;
+  }
+}
+
+// Which side's muscles work in a movement of the spine, for the side the trunk moves toward
+// (lateral flexion and rotation; flexion and extension are done by both sides together). In
+// rotation the external oblique works on the opposite side, with the internal oblique of the
+// same side (the table's note), as do the multifidus and the levatores costarum (they turn the
+// trunk away from their own side).
+const SPINE_OPPOSITE = { 'spine.rotation': new Set(['external_oblique', 'multifidus', 'levatores_costarum']) };
+export function spineSideWorks(mv, id, side, toward) {
+  if (mv.movement === 'flexion' || mv.movement === 'extension') return true;
+  const opp = SPINE_OPPOSITE[mv.id] && SPINE_OPPOSITE[mv.id].has(id.split('.')[0]);
+  return opp ? side !== toward : side === toward;
+}
+
 export function movementsFrom(table, girdle = null) {
   const out = [];
   for (const mv of table.movements) {
@@ -247,7 +283,7 @@ export function movementsFrom(table, girdle = null) {
       label: `${JOINT_LABELS[mv.joint]} ${mv.movement}`,
       prime: part(mv.prime), assist: part(mv.assist),
       start, end,
-      span: mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
+      span: mv.joint === 'spine' ? spineSpan(mv) : mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
       windows: WINDOWS[id] || {},
     });
   }
@@ -295,6 +331,14 @@ export function roleOf(mv, muscleId) {
 }
 
 export function describePose(pose, rest = {}, joint = null) {
+  if (joint === 'spine') {
+    const f = Math.round(pose.spFlex || 0), l = Math.round(pose.spLat || 0), r = Math.round(pose.spRot || 0);
+    const parts = [];
+    if (f) parts.push(`${Math.abs(f)}° ${f > 0 ? 'flexed' : 'extended'}`);
+    if (l) parts.push(`${Math.abs(l)}° lateral flexion to the ${l > 0 ? 'right' : 'left'}`);
+    if (r) parts.push(`${Math.abs(r)}° rotated to the ${r > 0 ? 'right' : 'left'}`);
+    return parts.length ? `Trunk ${parts.join(', ')}` : 'Trunk at rest';
+  }
   if (joint === 'shoulder') {
     const f = Math.round(pose.shFlex), a = Math.round(pose.shAbd), h = Math.round(pose.shHz), r = Math.round(pose.shRot);
     const parts = [];
@@ -369,7 +413,10 @@ export function describePose(pose, rest = {}, joint = null) {
 
 // Plays one movement on one or both arms. Each frame, step(dt) sets the arms' poses and every
 // muscle's effort; the deformers and painters then reshape and colour the muscles.
-export function createPlayer({ rigs, movements, onChange }) {
+// The spine (spine-rig.js) is one rig for the whole trunk: the joints' own rigs and the muscles'
+// shapers work with it at rest, and then it is put in its pose and the trunk's muscles are carried
+// with it (TrunkSkin's skin()).
+export function createPlayer({ rigs, movements, onChange, spine = null, root = null }) {
   const SWEEP = 2.6;   // seconds for a whole sweep at normal speed
   const SETUP = 0.6;   // seconds to get into the start pose
   const muscles = new Map();   // muscle id -> { right, left } of deformers or painters
@@ -377,13 +424,15 @@ export function createPlayer({ rigs, movements, onChange }) {
     movement: null, sides: ['right'], speed: 1,
     phase: 'idle',     // idle | setup | sweep | hold | home
     t: 0, p: 0,
-    from: { right: { ...rigs.right.restPose }, left: { ...rigs.left.restPose } },
+    from: { right: { ...rigs.right.restPose }, left: { ...rigs.left.restPose }, spine: spine ? { ...spine.restPose } : {} },
   };
+  const skins = [];
 
   function register(id, side, shaper) {
     if (!muscles.has(id)) muscles.set(id, {});
     muscles.get(id)[side] = shaper;
     shaper.update(0);
+    if (shaper.skin) { skins.push(shaper); shaper.skin(); }
   }
 
   const poseOf = (side) => ({ ...rigs[side].pose });
@@ -395,6 +444,7 @@ export function createPlayer({ rigs, movements, onChange }) {
     state.t = 0;
     state.p = 0;
     for (const s of ['right', 'left']) state.from[s] = poseOf(s);
+    if (spine) state.from.spine = { ...spine.pose };
   }
 
   // Jump to share p of the sweep (the Motion slider).
@@ -410,6 +460,26 @@ export function createPlayer({ rigs, movements, onChange }) {
     state.phase = 'home';
     state.t = 0;
     for (const s of ['right', 'left']) state.from[s] = poseOf(s);
+    if (spine) state.from.spine = { ...spine.pose };
+  }
+
+  // the side a movement of the spine goes toward (lateral flexion, rotation): the one chosen, or the
+  // right for both
+  const toward = () => (state.sides.length === 1 && state.sides[0] === 'left' ? 'left' : 'right');
+  const isSpine = () => state.movement && state.movement.joint === 'spine';
+  function spinePose(pose) {
+    const p = { ...spine.restPose, ...pose };
+    if (toward() === 'left') { p.spLat = -p.spLat; p.spRot = -p.spRot; }
+    return p;
+  }
+  function spineTarget(setupT) {
+    const mv = state.movement;
+    let pose = isSpine() ? spinePose(lerpPose(mv.start, mv.end, state.p)) : { ...spine.restPose };
+    if (setupT !== null) {
+      const to = state.phase !== 'home' && isSpine() ? spinePose(mv.start) : spine.restPose;
+      pose = lerpPose({ ...spine.restPose, ...state.from.spine }, to, ease(setupT));
+    }
+    return pose;
   }
 
   // a movement's pose, with the joints it doesn't name at rest
@@ -422,6 +492,9 @@ export function createPlayer({ rigs, movements, onChange }) {
   }
 
   function apply(setupT = null) {
+    // the trunk at rest while the joints' rigs and the muscles' shapers work
+    const whole = spine && (spine.posed || !spine.isRest() || isSpine());
+    if (spine) { spine.setPose(spineTarget(setupT)); spine.toRest(); }
     for (const s of ['right', 'left']) {
       let pose = target(s);
       if (setupT !== null) {
@@ -429,22 +502,32 @@ export function createPlayer({ rigs, movements, onChange }) {
         pose = lerpPose(state.from[s], to, ease(setupT));
       }
       rigs[s].setPose(pose);
-      rigs[s].updateMatrixWorld();
+      if (!whole) rigs[s].updateMatrixWorld();
     }
+    if (whole) root.updateMatrixWorld(true);
     const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
+    const sp = isSpine(), tw = toward();
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
-        const on = lit && state.sides.includes(s);
+        const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));
         const a = on ? effort(state.movement, id, state.p) : 0;
         shaper.update(a, on && a ? partsOf(state.movement, id) : null);
       }
+    }
+    // then the trunk in its pose, and its muscles carried with it
+    if (spine) {
+      spine.toPose();
+      if (!spine.isRest()) root.updateMatrixWorld(true);
+      for (const sk of skins) sk.skin();
     }
     if (onChange) onChange(info());
   }
 
   function info() {
     const side = state.sides.includes('right') ? 'right' : 'left';
-    return { movement: state.movement, phase: state.phase, p: state.p, pose: rigs[side].pose, rest: rigs[side].restPose, playing: state.phase === 'setup' || state.phase === 'sweep' || state.phase === 'home' };
+    const pose = rigs[side].pose;   // (keeps the scapula's share, a hidden key)
+    if (spine) Object.assign(pose, spine.pose);
+    return { movement: state.movement, phase: state.phase, p: state.p, pose, rest: spine ? { ...rigs[side].restPose, ...spine.restPose } : rigs[side].restPose, playing: state.phase === 'setup' || state.phase === 'sweep' || state.phase === 'home' };
   }
 
   function step(dt) {

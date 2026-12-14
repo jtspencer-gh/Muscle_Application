@@ -192,6 +192,17 @@
       "point": [-0.078156, 0.067069, -0.041092],
       "axis": [0.950613, 0.00548, 0.310331],
       "rest_dorsiflexion": 1.8
+    },
+    "subtalar": {
+      "source": "Fitted to the articular surfaces of the calcaneus and the navicular in models/skeleton.glb by tools/fit_subtalar_axis.py (see its notes).",
+      "fit": {
+        "surfaces": { "rms_deg": 8.7, "points": 3428, "calcaneus_points": 2766, "navicular_points": 1059 },
+        "inclination_deg": 45.5,
+        "medial_deviation_deg": 27.3,
+        "talar_head": { "radius_mm": 19.0, "rms_mm": 0.39, "axis_miss_mm": 4.1 }
+      },
+      "point": [-0.074431, 0.061798, -0.039684],
+      "axis": [0.207122, 0.713522, 0.669318]
     }
   }
 }

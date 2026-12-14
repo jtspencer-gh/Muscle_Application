@@ -869,6 +869,81 @@ export class MuscleDeformer {
         for (let i = 0; i < n; i++) this.dt[i] = this.u[i] >= L ? 1 : Math.min(1, Math.max(0, (this.ct[i] - ctB) / Math.max(1e-3, ctW - ctB)));
       }
     }
+    // A muscle that crosses the ankle crosses the subtalar joint too: each part of it turns with
+    // the foot below the talus by a share from which bones it lies nearer at rest (the leg's
+    // and the talus, or those below the joint; LegRig.subtalarShare). Along its line the share
+    // is a share of each cross-section, so the cross-sections turn whole; it only grows toward
+    // the insertion, and it reaches all of it at an insertion below the joint (the calcaneus,
+    // the cuneiforms, the fifth metatarsal). The tendon beyond the line's end, in the foot,
+    // turns by its own share, eased over the surface.
+    this.st = null;
+    if (this.ankleBend && rig.subtalarShare) {
+      const raw = rig.subtalarShare(P, box);
+      const sb = new Float64Array(NB), sc = new Float64Array(NB);
+      for (let i = 0; i < n; i++) {
+        if (this.u[i] < 0 || this.u[i] > L) continue;
+        const b = bin(this.u[i]);
+        sb[b] += raw[i]; sc[b]++;
+      }
+      let last = 0;
+      for (let b = 0; b < NB; b++) { last = Math.max(last, sc[b] ? sb[b] / sc[b] : last); sb[b] = last; }
+      for (let k = 0; k < 3; k++) smoothNums(sb);
+      const below = rig.belowSubtalar(this.insertBone);
+      const S = 48;   // the path's samples (path())
+      const share = new Float64Array(S + 1);
+      for (let j = 0; j <= S; j++) {
+        const x = Math.min(NB - 1, Math.max(0, (j / S) * NB - 0.5));
+        const b0 = Math.min(NB - 2, Math.floor(x));
+        share[j] = sb[b0] + (x - b0) * (sb[b0 + 1] - sb[b0]);
+        if (below) share[j] = Math.max(share[j], smooth(L - 0.02, L, (j / S) * L));
+      }
+      share[0] = Math.min(share[0], 0);
+      const end = share[S];
+      // the tendon beyond the line's end
+      const tail = relax(raw, geo.index.array, 10);
+      let anyTail = false;
+      for (let i = 0; i < n; i++) {
+        if (this.u[i] > L) { tail[i] = Math.max(0, tail[i] - end); if (tail[i] > 0.01) anyTail = true; } else tail[i] = 0;
+      }
+      this.st = { share, tail: anyTail ? tail : null };
+      // The subtalar joint's turn changes the length of the tendon's own course, the line through
+      // the middles of its cross-sections every 5 mm along the muscle, each part turning by its
+      // share: the path, a straight line at rest, would give the moment arm of the line from
+      // the origin to the insertion instead, though the tendons in front of the ankle turn down
+      // the leg and then along the top of the foot, and those behind the malleoli turn round
+      // them. The tendon keeps its length, so the belly takes up the change and the tendon
+      // between the belly and the insertion slides by it, as the fingers' tendons do (also for
+      // a line that ends on the talus, the tibialis posterior's and the long flexors' of the
+      // toes, whose tendons run on into the foot below the joint).
+      const pts = [], sh = [];
+      let uMin = Infinity, uMax = -Infinity;
+      for (let i = 0; i < n; i++) { uMin = Math.min(uMin, this.u[i]); uMax = Math.max(uMax, this.u[i]); }
+      for (let a = uMin; a < uMax; a += 0.005) {
+        let x = 0, y = 0, z = 0, s = 0, w = 0;
+        for (let i = 0; i < n; i++) {
+          const ui = this.u[i];
+          if (ui < a || ui >= a + 0.005) continue;
+          x += P[3 * i]; y += P[3 * i + 1]; z += P[3 * i + 2];
+          const xj = (Math.min(L, Math.max(0, ui)) / L) * S, j = Math.min(S - 1, Math.floor(xj));
+          s += share[j] + (xj - j) * (share[j + 1] - share[j]) + tail[i];
+          w++;
+        }
+        if (w < 3) continue;
+        pts.push(x / w, y / w, z / w); sh.push(s / w);
+      }
+      // the soleus's course runs on, past its mesh, down the calcaneal tendon to its insertion
+      if (joins) { pts.push(this.I.x, this.I.y, this.I.z); sh.push(end); }
+      // the shares along the course only grow toward the insertion
+      for (let k = 1; k < sh.length; k++) sh[k] = Math.max(sh[k], sh[k - 1]);
+      this.st.course = { pts: new Float32Array(pts), share: sh };
+      if (!this.dt) {
+        let bB = 0;
+        while (bB < NB && cb[bB] < 0.98 * cb[NB]) bB++;
+        const ctB = ct[bB], ctW = ct[NB];
+        this.dt = new Float32Array(n);
+        for (let i = 0; i < n; i++) this.dt[i] = this.u[i] >= L ? 1 : Math.min(1, Math.max(0, (this.ct[i] - ctB) / Math.max(1e-3, ctW - ctB)));
+      }
+    }
     this.activity = 0;
     this.seen = { version: -1, activity: -1 };
     this.lengthRatio = 1;
@@ -904,9 +979,18 @@ export class MuscleDeformer {
     if (this.crossWrist) this.bendAtWrist(path, DS, DI);
     if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
+    // the subtalar joint's turn: the path follows it, and the belly takes up the change in the
+    // length of the tendon's own course (less the path's, which the path's length counts)
+    let Est = 0;
+    if (this.st) {
+      const before = path.len[path.S];
+      this.rig.bendSubtalar(path, this.st.share);
+      Est = this.rig.subtalarStretch(this.st.course.pts, this.st.course.share) - (path.len[path.S] - before);
+    }
     const S = path.S, Lc = path.len[S];
-    // the tendons' excursion in the digits (negative when the joints there shorten their path)
-    const E = this.slips ? this.slips.pose() : 0;
+    // the tendons' excursion in the digits (negative when the joints there shorten their path),
+    // or at the subtalar joint
+    const E = (this.slips ? this.slips.pose() : 0) + Est;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
@@ -956,6 +1040,20 @@ export class MuscleDeformer {
         }
       }
       arr[i3] = px; arr[i3 + 1] = py; arr[i3 + 2] = pz;
+    }
+    if (this.st && this.st.tail) {
+      // the tendon beyond the line's end in the foot turns on with the foot below the talus by
+      // its own share
+      const { q, C, still } = this.rig.subtalarTurn();
+      if (!still) {
+        const tail = this.st.tail, id = new THREE.Quaternion(), qq = new THREE.Quaternion(), v = new THREE.Vector3();
+        for (let i = 0, n = u.length; i < n; i++) {
+          if (tail[i] === 0) continue;
+          qq.copy(id).slerp(q, tail[i]);
+          v.set(arr[3 * i] - C.x, arr[3 * i + 1] - C.y, arr[3 * i + 2] - C.z).applyQuaternion(qq);
+          arr[3 * i] = C.x + v.x; arr[3 * i + 1] = C.y + v.y; arr[3 * i + 2] = C.z + v.z;
+        }
+      }
     }
     if (this.slips && this.slips.slips.some((sl) => !sl.still)) {
       // the slips' moves, made in the hand's rest frame, turned with the hand

@@ -1,17 +1,21 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=21';
+import { rotAbout, isAncestor } from './joint-rig.js?v=22';
 
-// Joint rig of the leg: the knee, the patella gliding on the femur, and the ankle.
+// Joint rig of the leg: the knee, the patella gliding on the femur, the ankle and the subtalar
+// joint.
 //
 // Coordinates are those of skeleton.glb: metres, +Y up, the body faces +Z, the person's left is +X.
-// The axes are fitted to the bones by tools/fit_knee_axes.py and tools/fit_ankle_axes.py
-// (models/joint_axes.json, "leg"):
+// The axes are fitted to the bones by tools/fit_knee_axes.py, tools/fit_ankle_axes.py and
+// tools/fit_subtalar_axis.py (models/joint_axes.json, "leg"):
 //   Femur ─ Knee hinge (on the flexion axis, through the centres of the two femoral condyles)
 //              └─ Knee rotation (on the tibia's long axis) ─ Tibia ─ fibula
-//                                                                └─ Ankle (on the axis of the talar dome) ─ Talus ─ the rest of the foot
+//                                                                └─ Ankle (on the axis of the talar dome) ─ Talus
+//                                                                     └─ Subtalar (on its axis) ─ Calcaneus, Navicular ─ the rest of the foot
 //         └─ Patella glide ─ Patella
 // The bones keep their world position when they are hung there, so the rest pose is unchanged.
-// The foot turns at the ankle as one piece (the subtalar joint and the toes don't move yet).
+// The foot turns at the ankle as one piece, and below the talus at the subtalar joint as one
+// piece (the calcaneus and the navicular together, with the bones beyond them; the toes don't
+// move yet).
 //
 // The pose of one leg, in degrees:
 //   knee   knee flexion (0 = straight; the source skeleton's knee is a little off straight,
@@ -21,6 +25,8 @@ import { rotAbout, isAncestor } from './joint-rig.js?v=21';
 //   ankle  dorsiflexion (the top of the foot toward the shin); negative is plantarflexion.
 //          0 is neutral, the sole at right angles to the tibia; the source skeleton stands a
 //          little dorsiflexed, which is the rest pose
+//   sub    inversion at the subtalar joint (the sole turns to face the midline), in degrees about
+//          the joint's axis; negative is eversion. 0 is the rest pose, the sole flat on the ground
 //
 // The patella tilts through 0.7 of the knee's flexion and shifts, from a table fitted so that the
 // patellar ligament keeps its length and the patella keeps its gap from the femur.
@@ -40,6 +46,10 @@ const PATELLA_ZONE = 0.035;  // half the stretch of the quadriceps tendon that b
 const ANKLE_FRONT = [45, 100], ANKLE_BACK = [60, 110];
 const ANKLE_EASE = 0.01;   // the share is eased along the path over about this much (m)
 const ANKLE_END = 0.02;    // the path reaches the foot over this much (m), by its insertion
+// The share of a muscle that turns with the foot below the talus at the subtalar joint is from
+// which bones each part of it lies nearer, eased over about this much (m) either way: the
+// tibia, the fibula and the talus, or the calcaneus, the navicular and the bones beyond them.
+const SUBTALAR_EASE = 0.003;
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -201,7 +211,8 @@ export class LegRig {
     this.tibiaRestInv = tibia.matrixWorld.clone().invert();
     this.patellaRestInv = patella.matrixWorld.clone().invert();
     this.setUpAnkle(leg.ankle, bones, root, v, s);
-    this.restPose = Object.freeze({ knee: this.restKnee, krot: 0, ankle: this.restAnkle });
+    this.setUpSubtalar(leg.subtalar, bones, root, v, s);
+    this.restPose = Object.freeze({ knee: this.restKnee, krot: 0, ankle: this.restAnkle, sub: 0 });
     this.pose = { ...this.restPose };
     this.version = 0;
   }
@@ -230,13 +241,51 @@ export class LegRig {
     if (this.ankleFwd.z < 0) this.ankleFwd.negate();
   }
 
+  // The subtalar joint: a node on the talus, on the axis fitted to the surfaces the talus sits on
+  // (those of the calcaneus and the navicular), which carries the calcaneus and the navicular and
+  // with them the rest of the foot.
+  setUpSubtalar(sub, bones, root, v, s) {
+    this.subPoint = v(sub.point);
+    this.subAxis = v(sub.axis).normalize();
+    this.subNode = new THREE.Object3D();
+    this.subNode.name = `Subtalar.${s}`;
+    this.subNode.position.copy(this.talus.worldToLocal(this.subPoint.clone()));
+    this.talus.add(this.subNode);
+    root.updateMatrixWorld(true);
+    this.calcaneus = bones.get(`Calcaneus.${s}`);
+    this.subNode.attach(this.calcaneus);
+    this.subNode.attach(bones.get(`Navicular bone.${s}`));
+    root.updateMatrixWorld(true);
+    this.calcRestInv = this.calcaneus.matrixWorld.clone().invert();
+    // inversion turns the sole to face the midline
+    const down = new THREE.Vector3(0, -1, 0).applyMatrix4(rotAbout(new THREE.Vector3(), this.subAxis, 0.3));
+    this.sgnS = down.x * (this.side === 'right' ? 1 : -1) > 0 ? 1 : -1;
+    // the bones at rest on either side of the joint, to tell which side each part of a muscle
+    // lies on (subtalarShare)
+    const pts = (list) => {
+      const out = [];
+      const p = new THREE.Vector3();
+      for (const b of list) {
+        if (!b || !b.geometry) continue;
+        const pos = b.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) { p.fromBufferAttribute(pos, i).applyMatrix4(b.matrixWorld); out.push(p.x, p.y, p.z); }
+      }
+      return new Float32Array(out);
+    };
+    this.abovePts = pts([this.tibia, bones.get(`Fibula.${s}`), this.talus]);
+    const below = [];
+    this.subNode.traverse((o) => { if (o.geometry) below.push(o); });
+    this.belowPts = pts(below);
+  }
+
   get hingePoint() { return this.kneePoint; }
 
   setPose(pose) {
     const p = { ...this.restPose, ...pose };
-    if (p.knee === this.pose.knee && p.krot === this.pose.krot && p.ankle === this.pose.ankle) return false;
+    if (p.knee === this.pose.knee && p.krot === this.pose.krot && p.ankle === this.pose.ankle && p.sub === this.pose.sub) return false;
     this.pose = p;
     this.ankleNode.quaternion.setFromAxisAngle(this.ankleAxis, this.sgnA * (p.ankle - this.restAnkle) * DEG);
+    this.subNode.quaternion.setFromAxisAngle(this.subAxis, this.sgnS * p.sub * DEG);
     const flex = p.knee - this.restKnee;   // the table counts from the rest pose
     this.hinge.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * flex * DEG);
     this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * p.krot * DEG);
@@ -257,7 +306,7 @@ export class LegRig {
   }
 
   isRest() {
-    return this.pose.knee === this.restPose.knee && this.pose.krot === this.restPose.krot && this.pose.ankle === this.restPose.ankle;
+    return this.pose.knee === this.restPose.knee && this.pose.krot === this.restPose.krot && this.pose.ankle === this.restPose.ankle && this.pose.sub === 0;
   }
 
   crossesWrist() { return false; }
@@ -279,7 +328,8 @@ export class LegRig {
   // the ankle were at rest, its insertion carried with the tibia, and then bent round the ankle).
   tibiaDelta() { return this.tibia.matrixWorld.clone().multiply(this.tibiaRestInv); }
 
-  // Whether a muscle from originBone to insertBone crosses the ankle.
+  // Whether a muscle from originBone to insertBone crosses the ankle (and so the subtalar joint
+  // too, as its tendon runs on into the foot, or ends on the calcaneus or beyond).
   crossesAnkle(originBone, insertBone) {
     return isAncestor(this.ankleNode, insertBone) && !isAncestor(this.ankleNode, originBone);
   }
@@ -407,6 +457,89 @@ export class LegRig {
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
   }
 
+  // Whether a bone turns with the foot at the subtalar joint.
+  belowSubtalar(bone) { return isAncestor(this.subNode, bone); }
+
+  // How much of each point of a muscle at rest (P, x y z in turn) turns with the foot at the
+  // subtalar joint, from which side of the joint the bones nearest it lie on: 0 nearer the tibia,
+  // the fibula or the talus, 1 nearer the calcaneus, the navicular or the bones beyond them, eased
+  // over SUBTALAR_EASE. Only bones within `box` count.
+  subtalarShare(P, box) {
+    const near = (pts) => {
+      const out = [];
+      for (let j = 0; j < pts.length; j += 3) {
+        if (pts[j] >= box.min.x && pts[j] <= box.max.x && pts[j + 1] >= box.min.y && pts[j + 1] <= box.max.y && pts[j + 2] >= box.min.z && pts[j + 2] <= box.max.z) out.push(pts[j], pts[j + 1], pts[j + 2]);
+      }
+      return out;
+    };
+    const A = near(this.abovePts), B = near(this.belowPts);
+    const n = P.length / 3, w = new Float32Array(n);
+    const dist = (pts, x, y, z) => {
+      let best = Infinity;
+      for (let j = 0; j < pts.length; j += 3) {
+        const dx = x - pts[j], dy = y - pts[j + 1], dz = z - pts[j + 2];
+        const q = dx * dx + dy * dy + dz * dz;
+        if (q < best) best = q;
+      }
+      return Math.sqrt(best);
+    };
+    for (let i = 0; i < n; i++) {
+      const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+      w[i] = B.length ? (A.length ? smooth(-SUBTALAR_EASE, SUBTALAR_EASE, dist(A, x, y, z) - dist(B, x, y, z)) : 1) : 0;
+    }
+    return w;
+  }
+
+  // The foot's turn at the subtalar joint, now, in world space: the rotation from the talus to
+  // the bones below it, and a point on the joint's axis.
+  subtalarTurn() {
+    const Wt = this.talus.matrixWorld.clone().multiply(this.talusRestInv);
+    const W = this.calcaneus.matrixWorld.clone().multiply(this.calcRestInv).multiply(Wt.clone().invert());
+    const q = new THREE.Quaternion().setFromRotationMatrix(W);
+    if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    return { q, C: this.subPoint.clone().applyMatrix4(Wt), still: q.w > 1 - 1e-12 };
+  }
+
+  // Bend a muscle's path, already bent round the ankle, round the subtalar joint: each sample
+  // turns with the foot below the talus by its share (share[j], from where that part of the
+  // muscle lies at rest: subtalarShare), about the joint's axis, points and frames alike.
+  bendSubtalar(path, share) {
+    const { q, C, still } = this.subtalarTurn();
+    if (still) return;
+    const { S, P, T, R, len } = path;
+    const id = new THREE.Quaternion(), qq = new THREE.Quaternion(), v = new THREE.Vector3();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    for (let j = 0; j <= S; j++) {
+      if (share[j] === 0) continue;
+      const j3 = 3 * j;
+      qq.copy(id).slerp(q, share[j]);
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(qq);
+      P[j3] = C.x + v.x; P[j3 + 1] = C.y + v.y; P[j3 + 2] = C.z + v.z;
+      v.fromArray(T, j3).applyQuaternion(qq).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+    }
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+  }
+
+  // The length of a line through points at rest (pts, x y z in turn) when each turns with the
+  // foot at the subtalar joint by its share, less its length at rest: how much longer the
+  // subtalar joint's turn makes a tendon's course.
+  subtalarStretch(pts, share) {
+    const a = this.sgnS * this.pose.sub * DEG;
+    if (a === 0) return 0;
+    const n = pts.length / 3, cur = new THREE.Vector3(), prev = new THREE.Vector3(), r0 = new THREE.Vector3(), r1 = new THREE.Vector3();
+    let d = 0;
+    for (let k = 0; k < n; k++) {
+      r1.fromArray(pts, 3 * k);
+      cur.copy(r1).applyMatrix4(rotAbout(this.subPoint, this.subAxis, a * share[k]));
+      if (k) d += cur.distanceTo(prev) - r1.distanceTo(r0);
+      prev.copy(cur); r0.copy(r1);
+    }
+    return d;
+  }
+
   // The leg's joints between two bones (the origin bone is the nearer the body): the world axis
   // each turns about now, the angle it has turned through, and a point on it.
   jointsBetween(originBone, insertBone) {
@@ -415,6 +548,7 @@ export class LegRig {
       [this.hinge, this.kneeAxis, this.sgnK * (this.pose.knee - this.restKnee) * DEG],
       [this.rot, this.tibAxis, this.sgnR * this.pose.krot * DEG],
       [this.ankleNode, this.ankleAxis, this.sgnA * (this.pose.ankle - this.restAnkle) * DEG],
+      [this.subNode, this.subAxis, this.sgnS * this.pose.sub * DEG],
     ]) {
       if (!isAncestor(node, insertBone) || isAncestor(node, originBone)) continue;
       const w = axis.clone().transformDirection(node.parent.matrixWorld);

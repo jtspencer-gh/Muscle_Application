@@ -3,15 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=27';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=27';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=27';
-import { createPlayer, movementsFrom } from './movements.js?v=27';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=27';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=27';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=27';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=27';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf } from './spine-rig.js?v=27';
+import { createMusclePanel } from './muscle-panel.js?v=28';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=28';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=28';
+import { createPlayer, movementsFrom } from './movements.js?v=28';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=28';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=28';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=28';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=28';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=28';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -88,6 +88,7 @@ let player = null;
 let spine = null;
 let boneGrid = null;
 let trunkField = null;
+let neckField = null;
 const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
@@ -197,6 +198,7 @@ async function loadStaticMuscles(restWorld) {
   window.skeleton.staticRegions = staticRegions;
   window.skeleton.trunkField = trunkField;
   window.skeleton.boneGrid = boneGrid;
+  window.skeleton.neckField = neckField;
 }
 
 // the heights of the tips of the spinous processes of C7 and of T3 and T4 (where the trapezius'
@@ -222,6 +224,9 @@ function boneGridFor(restWorld) {
   if (!boneGrid) {
     boneGrid = new BoneGrid(skeletonRoot, restWorld, spine);
     trunkField = new TrunkField(boneGrid);
+    // the neck's own bodies (T1, its vertebrae and the head), for sharing out what goes with T1
+    const grid = new BoneGrid(skeletonRoot, restWorld, spine, true);
+    neckField = { grid, field: new TrunkField(grid, { neck: true }) };
   }
   return boneGrid;
 }
@@ -267,9 +272,10 @@ function shapeMuscles(list, restWorld) {
       // a muscle of the trunk also goes with the vertebrae, the ribs and the sternum as the spine moves
       const hang = mesh.parent.parent, hangId = hang.userData.id;
       const hangBody = bodyOf(hang);
-      const weights = trunkWeights(mesh.geometry.attributes.position.array, mesh.geometry.index.array, boneGridFor(restWorld), trunkField, spine, hangBody);
+      // (and those of the neck with its vertebrae and the head as the neck moves)
+      const weights = trunkWeights(mesh.geometry.attributes.position.array, mesh.geometry.index.array, boneGridFor(restWorld), trunkField, spine, hangBody, neckField);
       if (weights) {
-        shaper = new TrunkSkin({ mesh, inner: shaper, weights, spine, hang, hangRestInv: restWorld.get(hangId).clone().invert(), hangBody });
+        shaper = new TrunkSkin({ mesh, inner: shaper, weights, spine, hang, hangRestInv: restWorld.get(hangId).clone().invert(), hangBody, hangNeckBody: neckBodyOf(hang) });
       }
       if (shaper) {
         mesh.userData.shaper = shaper;   // for looking into from the console

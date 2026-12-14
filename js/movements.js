@@ -8,8 +8,8 @@
 
 const ASSIST = 0.55;
 
-const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle' };
-const LEG_JOINTS = new Set(['knee', 'ankle']);
+const JOINT_LABELS = { elbow: 'Elbow', radio_ulnar: 'Forearm', wrist: 'Wrist', fingers: 'Finger', thumb: 'Thumb', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot' };
+const LEG_JOINTS = new Set(['knee', 'ankle', 'subtalar']);
 const FINGERS = [2, 3, 4, 5];
 
 // Movement -> the pose at the start and the end of the sweep.
@@ -32,6 +32,9 @@ const FINGERS = [2, 3, 4, 5];
 //   Ankle: dorsiflexion and plantarflexion from neutral (the sole at right angles to the tibia) to
 //   the end of the listed range, the knee as the skeleton stands (nearly straight, so the
 //   gastrocnemius works at its full length).
+//   Subtalar: inversion and eversion of the foot below the talus about the subtalar joint's axis,
+//   from the rest pose (the sole flat on the ground) to the end of the listed range, the ankle
+//   as the skeleton stands.
 // A pose names only the joints it sets; the others stay at rest.
 const ANIMATED = {
   elbow: (mv) => ({ start: { elbow: mv.range.from, pron: 0 }, end: { elbow: mv.range.to, pron: 0 } }),
@@ -78,6 +81,11 @@ const ANIMATED = {
     const sign = { dorsiflexion: 1, plantarflexion: -1 }[mv.movement];
     if (!sign) return null;
     return { start: { ankle: sign * mv.range.from }, end: { ankle: sign * mv.range.to } };
+  },
+  subtalar: (mv) => {
+    const sign = { inversion: 1, eversion: -1 }[mv.movement];
+    if (!sign) return null;
+    return { start: { sub: sign * mv.range.from }, end: { sub: sign * mv.range.to } };
   },
 };
 
@@ -142,6 +150,10 @@ export function describePose(pose, rest = {}, joint = null) {
   if (joint === 'ankle') {
     const a = Math.round(pose.ankle);
     return a === 0 ? 'Ankle neutral' : `Ankle ${Math.abs(a)}° ${a > 0 ? 'dorsiflexed' : 'plantarflexed'}`;
+  }
+  if (joint === 'subtalar') {
+    const a = Math.round(pose.sub);
+    return a === 0 ? 'Foot neutral' : `Foot ${Math.abs(a)}° ${a > 0 ? 'inverted' : 'everted'} at the subtalar joint`;
   }
   if (LEG_JOINTS.has(joint)) {
     const krot = Math.round(pose.krot || 0);

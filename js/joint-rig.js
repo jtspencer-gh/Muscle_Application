@@ -1283,7 +1283,7 @@ export class MusclePainter {
 }
 
 // Average each value with its neighbours on the mesh, a few times over.
-function relax(w, index, times) {
+export function relax(w, index, times) {
   const n = w.length;
   const sum = new Float32Array(n), cnt = new Float32Array(n);
   let a = w;

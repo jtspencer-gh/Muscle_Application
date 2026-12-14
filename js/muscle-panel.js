@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose } from './movements.js?v=23';
+import { roleOf, describePose } from './movements.js?v=24';
 
 // The muscle panel: show/hide checkboxes grouped by region and by the joints each muscle
 // crosses, and the controls. The Action list holds the movements of the joints that move so
@@ -192,7 +192,7 @@ export function createMusclePanel({ flyTo, bodyCentre, player, movements }) {
       return m ? m.label.toLowerCase() : id.replace(/_/g, ' ');
     };
     const r = mv.range;
-    const span = mv.joint === 'radio_ulnar'
+    const span = mv.span ? mv.span : mv.joint === 'radio_ulnar'
       ? 'Elbow bent to 90°; the forearm turns the whole way, from full supination to full pronation or back (90° each side of mid-way).'
       : mv.joint === 'wrist'
         ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, from a straight wrist, the forearm in the anatomical position (palm forward).`

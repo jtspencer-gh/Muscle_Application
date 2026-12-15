@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-// Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=29';
+// Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
+// that file changes. The model's files haven't changed since v29.
+import { createUI } from './ui.js?v=30';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
 import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=29';
 import { createPlayer, movementsFrom } from './movements.js?v=29';
@@ -20,25 +21,24 @@ import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBo
 const container = document.getElementById('viewport');
 const statusEl = document.getElementById('status');
 const hoverEl = document.getElementById('hover-label');
-const info = {
-  panel: document.getElementById('info'),
-  name: document.getElementById('info-name'),
-  region: document.getElementById('info-region'),
-  kind: document.getElementById('info-kind'),
-  parent: document.getElementById('info-parent'),
-  pivot: document.getElementById('info-pivot'),
-};
+
+// What the camera draws (and what can be picked): one layer each.
+const LAYER = { bone: 0, muscle: 1, cartilage: 2, pivot: 3, action: 4, isolated: 5 };
+const viewSize = () => ({ w: Math.max(1, container.clientWidth), h: Math.max(1, container.clientHeight) });
 
 // ---------- renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(viewSize().w, viewSize().h);
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x15181d);
+// the background follows the theme (the --view colour in style.css)
+const BACKGROUND = { dark: 0x202328, light: 0xe1e3e7 };
+scene.background = new THREE.Color(BACKGROUND[document.documentElement.dataset.theme] || BACKGROUND.dark);
 
-const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.01, 50);
+const camera = new THREE.PerspectiveCamera(35, viewSize().w / viewSize().h, 0.01, 50);
+camera.layers.enableAll();
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3530, 1.6));
 const key = new THREE.DirectionalLight(0xffffff, 2.0);
@@ -48,8 +48,18 @@ const rim = new THREE.DirectionalLight(0xbfd4ff, 0.8);
 rim.position.set(-2, 1.5, -2.5);
 scene.add(rim);
 
-const grid = new THREE.GridHelper(2, 20, 0x333a44, 0x262b33);
-scene.add(grid);
+const GRID = { dark: [0x3a4049, 0x2c3138], light: [0xb9bfc7, 0xcdd2d8] };
+let grid = null;
+function makeGrid(theme) {
+  const visible = grid ? grid.visible : false;
+  if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+  const [a, b] = GRID[theme] || GRID.dark;
+  grid = new THREE.GridHelper(2, 20, a, b);
+  grid.visible = visible;
+  grid.raycast = () => {};
+  scene.add(grid);
+}
+makeGrid(document.documentElement.dataset.theme);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -83,6 +93,7 @@ const loader = new GLTFLoader().setDRACOLoader(draco);
 // The fitted joint axes and the master muscle action table, needed before the skeleton is set up.
 let jointAxes = null;
 let movements = [];
+let actionTable = null;
 let rigs = null;
 let player = null;
 let spine = null;
@@ -92,7 +103,7 @@ let neckField = null;
 const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
-]).then(([axes, table]) => { jointAxes = axes; movements = movementsFrom(table, axes.girdle); });
+]).then(([axes, table]) => { jointAxes = axes; actionTable = table; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -107,6 +118,7 @@ ready.then(() => loader.load(
       if (obj.isMesh) {
         obj.material = data.kind === 'cartilage' ? materials.cartilage : materials.bone;
         obj.userData.baseMaterial = obj.material;
+        obj.layers.set(data.kind === 'cartilage' ? LAYER.cartilage : LAYER.bone);
         pickable.push(obj);
       }
       // A small marker at each node's origin = the joint pivot used for future animation.
@@ -114,13 +126,14 @@ ready.then(() => loader.load(
       marker.visible = false;
       marker.renderOrder = 10;
       marker.raycast = () => {};
+      marker.layers.set(LAYER.pivot);
       obj.add(marker);
       pivotMarkers.push(marker);
     });
 
     frameHome();
     setView('front', false);
-    statusEl.textContent = 'Loading muscles…';
+    statusEl.hidden = true;
 
     // every bone's world matrix in the rest pose, for hanging the static muscles on their bones
     skeletonRoot.updateMatrixWorld(true);
@@ -145,7 +158,7 @@ ready.then(() => loader.load(
     player = createPlayer({ rigs, movements, spine, root: skeletonRoot, onChange: (info) => panel && panel.showProgress(info) });
 
     // The muscles, one data file per region, loaded one after another.
-    panel = createMusclePanel({ flyTo, bodyCentre, player, movements });
+    panel = createUI({ player, movements, table: actionTable, flyTo, bodyCentre, view: viewApi });
     loadStaticMuscles(restWorld);
 
     // Handy for animating later from the console or another script:
@@ -171,10 +184,6 @@ const pivotMaterial = new THREE.MeshBasicMaterial({ color: 0xff4d6d, depthTest: 
 // Shape-only muscles, one data file per region, loaded one after another in the background.
 const staticRegions = [];
 async function loadStaticMuscles(restWorld) {
-  const statusLine = document.createElement('p');
-  statusLine.id = 'static-status';
-  document.getElementById('muscle-list').after(statusLine);
-  statusEl.hidden = true;
   let ids = [];
   try {
     ids = (await fetch('./models/static/regions.json', { cache: 'no-cache' }).then((r) => r.json())).regions;
@@ -183,18 +192,18 @@ async function loadStaticMuscles(restWorld) {
   }
   const material = staticMaterial();
   for (const id of ids) {
-    statusLine.textContent = `Loading muscles… (${staticRegions.length + 1} of ${ids.length})`;
+    panel.setLoading(`Loading muscles… (${staticRegions.length + 1} of ${ids.length})`);
     try {
       const region = await loadStaticRegion({ url: `./models/static/${id}`, bones, restWorld, fallback: skeletonRoot, material });
       staticRegions.push(region);
-      for (const m of region.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => pickable.push(mesh));
+      for (const m of region.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => { mesh.layers.set(LAYER.muscle); pickable.push(mesh); });
       shapeMuscles(region.muscles, restWorld);
       panel.addMuscles(region.muscles);
     } catch (error) {
       console.error(`Could not load the ${id} muscles`, error);
     }
   }
-  statusLine.remove();
+  panel.setLoading(null);
   window.skeleton.staticRegions = staticRegions;
   window.skeleton.trunkField = trunkField;
   window.skeleton.boneGrid = boneGrid;
@@ -371,27 +380,11 @@ function stepTween(now) {
   if (k >= 1) tween = null;
 }
 
-document.querySelectorAll('[data-view]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.view === 'reset') select(null);
-    setView(btn.dataset.view);
-  });
-});
 controls.addEventListener('start', () => { tween = null; });
-
-document.getElementById('show-pivots').addEventListener('change', (e) => {
-  pivotMarkers.forEach((m) => { m.visible = e.target.checked; });
-});
-
 
 // frame rate, averaged over half a second
 const fpsEl = document.getElementById('fps');
 const fps = { frames: 0, since: performance.now() };
-document.getElementById('show-fps').addEventListener('change', (e) => {
-  fpsEl.hidden = !e.target.checked;
-  fps.frames = 0; fps.since = performance.now();
-  fpsEl.textContent = '… FPS';
-});
 function stepFps(now) {
   if (fpsEl.hidden) return;
   fps.frames++;
@@ -409,6 +402,7 @@ function pick(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
+  raycaster.layers.mask = camera.layers.mask & ~(1 << LAYER.pivot);
   const hit = raycaster.intersectObjects(pickable, false).find((h) => isShown(h.object));
   return hit ? hit.object : null;
 }
@@ -433,20 +427,12 @@ function select(obj) {
   selected = obj;
   applyMaterial(prev);
   applyMaterial(obj);
-  if (!obj) {
-    info.panel.hidden = true;
-    return;
-  }
+  if (!panel) return;
+  if (!obj) { panel.showBone(null); return; }
   const d = obj.userData;
   const parentObj = d.parent_id ? bones.get(d.parent_id) : null;
-  info.name.textContent = d.label;
-  info.region.textContent = d.region;
-  info.kind.textContent = d.kind === 'cartilage' ? 'Cartilage' : 'Bone';
-  info.parent.textContent = parentObj ? parentObj.userData.label : '— (root of the skeleton)';
-  info.pivot.textContent = d.pivot_method;
-  info.panel.hidden = false;
+  panel.showBone({ label: d.label, region: d.region, kind: d.kind, parent: parentObj ? parentObj.userData.label : '' });
 }
-document.getElementById('info-close').addEventListener('click', () => select(null));
 
 let down = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, button: e.button }; });
@@ -460,6 +446,8 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 
 let hoverQueued = null;
 renderer.domElement.addEventListener('pointermove', (e) => {
+  // hover labels are for a mouse; a finger has no hover
+  if (e.pointerType !== 'mouse') return;
   hoverQueued = { x: e.clientX, y: e.clientY, dragging: e.buttons !== 0 };
 });
 renderer.domElement.addEventListener('pointerleave', () => { hoverQueued = { leave: true }; });
@@ -488,18 +476,49 @@ function updateHover() {
 }
 
 // ---------- loop ----------
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+function resize() {
+  const { w, h } = viewSize();
+  const size = renderer.getSize(new THREE.Vector2());
+  if (size.x === w && size.y === h) return;
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
   if (skeletonRoot) frameHome();
-});
+}
+new ResizeObserver(resize).observe(container);
+window.addEventListener('resize', resize);
+
+// What the shell (ui.js) may do to the view.
+const viewApi = {
+  setView: (name) => { if (name === 'reset') select(null); setView(name); },
+  setLayers({ bones: b, cartilage, muscles, only }) {
+    let mask = 1 << LAYER.pivot;
+    if (b) mask |= 1 << LAYER.bone;
+    if (cartilage) mask |= 1 << LAYER.cartilage;
+    if (muscles) mask |= 1 << only;
+    camera.layers.mask = mask;
+  },
+  setGrid: (on) => { grid.visible = on; },
+  setPivots: (on) => { pivotMarkers.forEach((m) => { m.visible = on; }); },
+  setFps: (on) => {
+    fpsEl.hidden = !on;
+    fps.frames = 0; fps.since = performance.now();
+    fpsEl.textContent = '… FPS';
+  },
+  setTheme: (theme) => {
+    scene.background.setHex(BACKGROUND[theme] || BACKGROUND.dark);
+    makeGrid(theme);
+  },
+  clearBone: () => select(null),
+  resize,
+};
 
 let lastNow = null;
 renderer.setAnimationLoop((now) => {
   const dt = lastNow === null ? 0 : Math.min(0.1, (now - lastNow) / 1000);
   lastNow = now;
   if (player) player.step(dt);
+  if (panel) panel.tick(now);
   stepTween(now);
   controls.update();
   updateHover();

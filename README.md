@@ -1,6 +1,6 @@
 # 3D Human Muscle Viewer
 
-A desktop web app for viewing an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The spine, neck, head, shoulder girdle, shoulder, hip, forearm, wrist, fingers, thumb, knee, ankle, subtalar joint and toes move now: flexion, extension, lateral flexion and rotation of the trunk at the thoracic and lumbar spine and of the neck, nodding, lateral flexion and rotation of the head at the atlanto-occipital and atlanto-axial joints, elevation, depression, protraction, retraction, upward and downward rotation of the shoulder girdle, flexion, extension, abduction, adduction, medial and lateral rotation and horizontal adduction and abduction of the shoulder, flexion, extension, abduction, adduction, medial and lateral rotation of the hip, elbow flexion and extension, forearm pronation and supination, wrist flexion, extension, radial and ulnar deviation, finger flexion and extension, thumb flexion, extension and abduction, knee flexion, extension, and medial and lateral rotation with the knee bent, ankle dorsiflexion and plantarflexion, inversion and eversion of the foot, and toe flexion and extension, played from the master muscle action table. Every other muscle is a static shape for now.
+A web app for desktop, tablet and phone (mouse or touch) for exploring muscle actions on an anatomically accurate 3D human skeleton and its muscles in the browser. Muscles' actions are added one joint at a time. The spine, neck, head, shoulder girdle, shoulder, hip, forearm, wrist, fingers, thumb, knee, ankle, subtalar joint and toes move now: flexion, extension, lateral flexion and rotation of the trunk at the thoracic and lumbar spine and of the neck, nodding, lateral flexion and rotation of the head at the atlanto-occipital and atlanto-axial joints, elevation, depression, protraction, retraction, upward and downward rotation of the shoulder girdle, flexion, extension, abduction, adduction, medial and lateral rotation and horizontal adduction and abduction of the shoulder, flexion, extension, abduction, adduction, medial and lateral rotation of the hip, elbow flexion and extension, forearm pronation and supination, wrist flexion, extension, radial and ulnar deviation, finger flexion and extension, thumb flexion, extension and abduction, knee flexion, extension, and medial and lateral rotation with the knee bent, ankle dorsiflexion and plantarflexion, inversion and eversion of the foot, and toe flexion and extension, played from the master muscle action table. Every other muscle is a static shape for now.
 It is plain HTML and JavaScript built on [Three.js](https://threejs.org/), with no build step.
 
 **Live app:** https://jtspencer-gh.github.io/Muscle_Application/
@@ -14,16 +14,18 @@ The earlier version, with 17 animated muscles, their actions, fibre guides and t
 - Each bone is its own named object with an English label, positioned in anatomical position.
 - Each bone's origin is a joint pivot, and the bones form a parent and child hierarchy, so they can be animated. The thoracic and lumbar spine (with the ribs and the sternum), the neck, the head, the shoulder girdle (the clavicle and the scapula), the shoulder, the hip, the elbow, the forearm, the wrist, the fingers, the thumb, the knee, the ankle, the subtalar joint and the toes move (see *Movements* below); the other joints don't move yet.
 - 119 muscles of the neck, trunk and limbs (see below). The 39 that lie on more than one of the trunk's bones (the vertebrae, the ribs, the sternum, the pelvis: the muscles of the back, the abdominal wall, the ribcage, and those from the trunk to the shoulder girdle, the arm, the neck and the thigh) bend with the trunk as the spine moves, and the muscles of the neck (and those from the trunk to the neck and the head) bend with the neck and the head as they move. The 11 that cross the shoulder joint and the 14 that pull on the shoulder girdle change shape as those move, as do the 22 that cross the hip. The 23 that cross the elbow, the forearm joints or the wrist change shape as those joints move (and the 9 among them whose tendons reach the fingers and thumb, as those move), as do the 10 that cross the knee and the 12 that cross the ankle and the subtalar joint (the gastrocnemius and the plantaris cross both the knee and the ankle; the 4 among them whose tendons reach the toes change shape as the toes move too), and the muscles of each movement light up as they work.
-- Controls:
-  - Drag with the left mouse button to rotate.
-  - Use the mouse wheel to zoom.
-  - Drag with the right mouse button to pan.
-  - Buttons give Front, Back, Left, Right and Top views, and Reset view returns to the start.
-  - Click a bone to show its name, region, parent bone and how its pivot was placed.
-  - Click a muscle to choose it in the Muscles panel.
-  - Hover over a bone or muscle to see a quick label.
-- **Show joint pivots** puts a small marker at every pivot.
-- **Show FPS** shows the frame rate in the bottom-right corner.
+- **The layout.** The panel (Browse and the detail) and the 3D model share the screen 50/50; drag the divider to change the split, or minimise the panel (the expand button, or `[`) so the model fills the screen. On a phone the panel is a bottom sheet that is dragged between lowered, half and full. Tablets use the desktop layout, and a narrow panel shows Browse and the detail one at a time.
+- **Search** (top bar, or press `/`) finds muscles and actions in one list.
+- **Browse** lists *Muscles* or *Actions* by body region (neck, trunk, upper limb, lower limb). Muscles sit under the joint or joints they cross; each region, joint group and muscle has an eye button that shows or hides it.
+- **Muscle detail:** its actions with its role in each (prime mover or helper, and which part), the movements in which it lengthens, and the table's notes. *Focus* flies the camera to it, *Shown* hides or shows it, *Isolate* hides every other muscle.
+- **Action detail:** the range, the prime movers, the helpers and the muscles that lengthen (those of the opposite movement), and how the movement is played, with the table's note. Every muscle and action is a link, and the back link returns along the way you came.
+- **Colour coding** while an action is chosen: prime movers red, helpers amber, lengthening muscles blue (a tint on top of the model's own colours; Layers can turn it off).
+- **The playback bar** over the model: play and pause, a scrub slider through the whole movement, the side to fire (Left, Both, Right), speed and Reset pose.
+- **Camera:** drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan; Front, Back, Left, Right and Top views, Reset view, and Focus.
+- **Layers:** bones, cartilage, muscles, only the muscles of the action, the colour coding and the floor grid.
+- Click a muscle on the model to open it, or a bone to name it (region, bone or cartilage, the bone it hangs from); hover with a mouse for a quick label.
+- **Light and dark mode** (the sun or moon button; it starts from the system's setting and is remembered).
+- The **⋯ menu** holds *Show FPS*, *Show joint pivots*, the keyboard shortcuts and the credits.
 
 ## Muscles
 
@@ -53,8 +55,6 @@ How the muscles are made and shown:
 - **Right side only in the data.** The viewer mirrors it for the left, as the source meshes are mirror images. The diaphragm is stored whole.
 - **Each rides on one bone,** so it moves with that bone. A muscle that crosses a joint that moves is also reshaped (see *Movements*).
 - **Loaded in the background,** one region file after another once the skeleton is up, so the page is usable straight away.
-- **The Muscles panel** lists muscles by region, and within a region under the joint or joints they cross (*Shoulder*, *Hip and knee*, *Vertebral column and ribs*, and so on; muscles that cross no joint, like the infrahyoids and the pelvic floor, are listed as such). The list scrolls on its own, so the controls below it stay in view. Each muscle has its own checkbox and a *shape* tag while it takes part in no movement yet, and every region heading and every joint heading within it has a checkbox that shows or hides all of its muscles (it shows a dash when only some of them are shown). Click a name, or click the muscle in the 3D view, to choose it.
-- **The controls below the list.** *Action* lists the movements that work so far: all of them until a muscle is chosen, then the ones that muscle takes part in, with its role (prime mover or assisting). The note under the controls gives the range and every muscle that does the movement. *Activate* plays it on the side or sides chosen under *Fire*; *Motion* scrubs through it; *Speed* sets the pace; *Reset pose* returns both sides to the anatomical position. *Focus* flies the camera to the chosen muscle.
 
 ## Movements
 
@@ -168,7 +168,7 @@ python3 -m http.server 8000
 
 ## Deploying
 
-The site is served by GitHub Pages from `main`: every merge starts the *pages build and deployment* workflow, which publishes the repository as it is. There is no build step. When `js/` or `style.css` changes, bump the `?v=` version in `index.html` and the imports, so browsers fetch the new files. If a deployment hangs (stuck in *syncing files* or queued without a runner), it is GitHub's side. Re-running a stuck run may not help; the next merge to `main` starts a fresh deployment of the latest version.
+The site is served by GitHub Pages from `main`: every merge starts the *pages build and deployment* workflow, which publishes the repository as it is. There is no build step. When a file in `js/` or `style.css` changes, bump its `?v=` version where it is loaded (`index.html` for `style.css` and `main.js`, the importing file for the others), so browsers fetch the new file; files that didn't change keep their version. If a deployment hangs (stuck in *syncing files* or queued without a runner), it is GitHub's side. Re-running a stuck run may not help; the next merge to `main` starts a fresh deployment of the latest version.
 
 ## Model conventions
 

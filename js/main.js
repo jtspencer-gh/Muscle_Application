@@ -3,15 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Same version as in index.html: bump both whenever js/ changes.
-import { createMusclePanel } from './muscle-panel.js?v=28';
-import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=28';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=28';
-import { createPlayer, movementsFrom } from './movements.js?v=28';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=28';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=28';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=28';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=28';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=28';
+import { createMusclePanel } from './muscle-panel.js?v=29';
+import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=29';
+import { createPlayer, movementsFrom } from './movements.js?v=29';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=29';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=29';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=29';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=29';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).

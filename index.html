@@ -1,10 +1,19 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Human Muscle Viewer</title>
-  <link rel="stylesheet" href="style.css?v=29">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Muscle Actions</title>
+  <script>
+    // the saved theme, or the system's, before the page draws (no flash of the wrong one)
+    (function () {
+      var t = null;
+      try { t = JSON.parse(localStorage.getItem('mav.theme')); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css?v=30">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E">
   <script type="importmap">
     {
@@ -16,86 +25,163 @@
   </script>
 </head>
 <body>
-  <div id="viewport"></div>
-
-  <header id="toolbar">
-    <h1>Human anatomy</h1>
-    <nav aria-label="Camera views">
-      <button data-view="front">Front</button>
-      <button data-view="back">Back</button>
-      <button data-view="left">Left</button>
-      <button data-view="right">Right</button>
-      <button data-view="top">Top</button>
-      <button data-view="reset" class="secondary">Reset view</button>
-    </nav>
-    <label class="toggle"><input type="checkbox" id="show-pivots"> Show joint pivots</label>
-    <label class="toggle"><input type="checkbox" id="show-fps"> Show FPS</label>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">M</span><span class="brand-name">Muscle Actions</span></div>
+    <div class="search" id="search" role="search">
+      <label class="field">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search-input" type="search" placeholder="Search muscles and actions" autocomplete="off" spellcheck="false"
+               role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list" aria-label="Search muscles and actions">
+        <span class="kbd" aria-hidden="true">/</span>
+      </label>
+      <div class="results" id="search-results" role="listbox" hidden></div>
+    </div>
+    <div class="tb-right">
+      <button class="iconbtn" id="theme-btn" aria-label="Switch theme"></button>
+      <button class="iconbtn" data-menu="more-menu" aria-label="More" title="More">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+      <div class="menu" id="more-menu" role="menu" hidden>
+        <h6>Display</h6>
+        <button class="mi" role="menuitemcheckbox" data-display="fps">Show FPS<span class="sw"></span></button>
+        <button class="mi" role="menuitemcheckbox" data-display="pivots">Show joint pivots<span class="sw"></span></button>
+        <hr>
+        <button class="mi" role="menuitem" data-dialog="keys-dialog">Keyboard shortcuts<span class="hint">?</span></button>
+        <button class="mi" role="menuitem" data-dialog="about-dialog">About and credits</button>
+      </div>
+    </div>
   </header>
-  <div id="fps" hidden></div>
 
-  <aside id="muscle-panel" aria-label="Muscles">
-    <h2>Muscles</h2>
-    <div id="muscle-list"></div>
-    <section id="muscle-controls" hidden>
-      <h3 id="mc-name"></h3>
-      <div class="field">
-        <span class="field-label">Fire</span>
-        <div id="mc-sides" class="segmented" role="group" aria-label="Side to fire">
-          <button data-side="both" aria-pressed="false">Both</button>
-          <button data-side="left" aria-pressed="false">Left</button>
-          <button data-side="right" aria-pressed="true">Right</button>
+  <main class="main" id="main">
+    <section class="panel" id="panel" aria-label="Muscles and actions">
+      <div class="sheet-grab" id="sheet-grab" role="button" tabindex="0" aria-label="Resize the panel"><i></i></div>
+      <button class="iconbtn panel-min" id="panel-min" aria-label="Minimise the panels" title="Minimise the panels ( [ )">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m11 6-6 6 6 6M19 6l-6 6 6 6"/></svg>
+      </button>
+      <div class="browse" id="browse">
+        <div class="browse-head">
+          <div class="seg" id="browse-tabs" role="tablist">
+            <button data-tab="muscles" role="tab">Muscles<span class="n" id="count-muscles">0</span></button>
+            <button data-tab="actions" role="tab">Actions<span class="n" id="count-actions">0</span></button>
+          </div>
+        </div>
+        <div class="tree" id="tree"></div>
+        <p class="load-line" id="load-line" hidden></p>
+      </div>
+      <div class="detail" id="detail" aria-live="polite"></div>
+      <div class="rail"><button class="iconbtn" id="rail-open" aria-label="Show the panels" title="Show the panels ( [ )">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m13 6 6 6-6 6M5 6l6 6-6 6"/></svg>
+      </button></div>
+    </section>
+
+    <div class="handle" id="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize the panels" tabindex="0"><i></i></div>
+
+    <section class="view" id="view" aria-label="3D model">
+      <div id="viewport"></div>
+
+      <div class="float views-float">
+        <div class="pill views-pill" role="group" aria-label="Camera views">
+          <button class="t" data-view="front">Front</button><button class="t" data-view="back">Back</button><button class="t" data-view="left">Left</button><button class="t" data-view="right">Right</button><button class="t" data-view="top">Top</button>
+          <span class="sep"></span>
+          <button class="iconbtn" data-view="reset" aria-label="Reset view" title="Reset view">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button class="iconbtn" id="view-focus" aria-label="Focus on the muscle" title="Focus on the muscle (F)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+          </button>
+        </div>
+        <div class="pill views-compact"><button class="t on" data-menu="views-menu">Views ▾</button></div>
+        <div class="menu" id="views-menu" role="menu" hidden>
+          <button class="mi" data-view="front">Front</button><button class="mi" data-view="back">Back</button><button class="mi" data-view="left">Left</button>
+          <button class="mi" data-view="right">Right</button><button class="mi" data-view="top">Top</button><hr><button class="mi" data-view="reset">Reset view</button>
         </div>
       </div>
-      <label class="field">
-        <span class="field-label">Action</span>
-        <select id="mc-action"></select>
-      </label>
-      <div class="field buttons">
-        <button id="mc-activate" class="primary">Activate</button>
-        <button id="mc-focus" class="secondary">Focus</button>
-        <button id="mc-reset" class="secondary">Reset pose</button>
+
+      <div class="float tools-float">
+        <div class="pill">
+          <button class="iconbtn" data-menu="layers-menu" aria-label="Layers" title="Layers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
+          </button>
+          <button class="iconbtn phone-only" id="phone-focus" aria-label="Focus on the muscle">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
+          </button>
+          <button class="iconbtn" id="expand-btn" aria-label="Minimise the panels"></button>
+        </div>
+        <div class="menu" id="layers-menu" role="menu" hidden>
+          <h6>Layers</h6>
+          <button class="mi" role="menuitemcheckbox" data-layer="bones">Bones<span class="sw"></span></button>
+          <button class="mi" role="menuitemcheckbox" data-layer="cartilage">Cartilage<span class="sw"></span></button>
+          <button class="mi" role="menuitemcheckbox" data-layer="muscles">Muscles<span class="sw"></span></button>
+          <button class="mi" role="menuitemcheckbox" data-layer="onlyAction">Only muscles in this action<span class="sw"></span></button>
+          <hr>
+          <button class="mi" role="menuitemcheckbox" data-layer="colour">Colour prime movers, helpers and lengthening<span class="sw"></span></button>
+          <button class="mi" role="menuitemcheckbox" data-layer="grid">Floor grid<span class="sw"></span></button>
+        </div>
       </div>
-      <label class="field">
-        <span class="field-label">Motion</span>
-        <input id="mc-scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub through the motion">
-      </label>
-      <label class="field">
-        <span class="field-label">Speed</span>
-        <select id="mc-speed">
-          <option value="0.5">Slow (0.5×)</option>
-          <option value="1" selected>Normal</option>
-          <option value="2">Fast (2×)</option>
-        </select>
-      </label>
-      <p id="mc-note" hidden></p>
-      <p id="mc-readout"></p>
-      <p class="legend"><span class="dot origin"></span> Origin <span class="dot insertion"></span> Insertion</p>
+
+      <div class="fps" id="fps" hidden></div>
+      <div class="hover-label" id="hover-label" hidden></div>
+      <div class="status" id="status">Loading skeleton…</div>
+
+      <div class="bottom-stack">
+        <div class="bone-chip pill" id="bone-chip" hidden>
+          <div><b id="bone-name"></b><span id="bone-meta"></span></div>
+          <button class="iconbtn" id="bone-close" aria-label="Clear the bone">×</button>
+        </div>
+        <div class="pill legend" id="legend" hidden>
+          <span><i class="dot prime"></i>Prime mover</span><span><i class="dot helper"></i>Helper</span><span data-role="length"><i class="dot length"></i>Lengthening</span>
+        </div>
+        <div class="transport" id="transport">
+          <div class="tr-top">
+            <button class="playbtn" id="tp-play" aria-label="Play"></button>
+            <div class="tr-label"><span class="a" id="tp-name"></span><span class="b" id="tp-readout"></span></div>
+            <div class="tr-right">
+              <div class="seg small" id="tp-sides" role="group" aria-label="Side to fire">
+                <button data-side="left" title="Left side">L</button><button data-side="both" title="Both sides">Both</button><button data-side="right" title="Right side">R</button>
+              </div>
+              <select class="speed" id="tp-speed" aria-label="Speed">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+              </select>
+              <button class="iconbtn" id="tp-reset" aria-label="Reset pose" title="Reset pose">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="scrub"><span id="tp-from"></span><input id="tp-scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub through the movement"><span id="tp-to"></span></div>
+        </div>
+      </div>
     </section>
-  </aside>
+  </main>
 
-  <aside id="info" hidden>
-    <button id="info-close" aria-label="Clear selection">×</button>
-    <h2 id="info-name"></h2>
-    <dl>
-      <dt>Region</dt><dd id="info-region"></dd>
-      <dt>Type</dt><dd id="info-kind"></dd>
-      <dt>Attached to</dt><dd id="info-parent"></dd>
-      <dt>Pivot</dt><dd id="info-pivot"></dd>
+  <dialog id="about-dialog">
+    <h2>About</h2>
+    <p>A 3D viewer for exploring which muscles drive each movement of the body, and what each muscle does.</p>
+    <p>Bone and muscle meshes: <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a>
+      (CC BY-SA 4.0), derived from <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D</a>
+      © The Database Center for Life Science (CC BY-SA 2.1 JP). Simplified and reorganised for this viewer.</p>
+    <form method="dialog"><button class="btn">Close</button></form>
+  </dialog>
+  <dialog id="keys-dialog">
+    <h2>Keyboard shortcuts</h2>
+    <dl class="keys">
+      <dt><span class="kbd">/</span></dt><dd>Search muscles and actions</dd>
+      <dt><span class="kbd">Space</span></dt><dd>Play or pause</dd>
+      <dt><span class="kbd">F</span></dt><dd>Focus on the muscle</dd>
+      <dt><span class="kbd">[</span></dt><dd>Minimise or show the panels</dd>
+      <dt><span class="kbd">Backspace</span></dt><dd>Back</dd>
+      <dt><span class="kbd">Esc</span></dt><dd>Close search and menus</dd>
     </dl>
-  </aside>
+    <p class="muted">Model: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan. Click a muscle to open it, or a bone to name it.</p>
+    <form method="dialog"><button class="btn">Close</button></form>
+  </dialog>
+</div>
 
-  <div id="hover-label" hidden></div>
-  <div id="status">Loading skeleton…</div>
-
-  <footer id="credit">
-    Bone and muscle meshes: <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a>
-    (CC BY-SA 4.0), derived from <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D</a>
-    © The Database Center for Life Science (CC BY-SA 2.1 JP). Simplified and reorganised for this viewer.
-    · Left drag: rotate · Right drag: pan · Wheel: zoom · Click a bone to name it, or a muscle to select it
-  </footer>
-
-  <!-- ?v=… makes a browser fetch the new scripts after a release instead of mixing cached old ones
-       with new ones. Bump it (here and in js/main.js) whenever js/ changes. -->
-  <script type="module" src="js/main.js?v=29"></script>
+<!-- ?v=… makes a browser fetch the new scripts after a release instead of mixing cached old ones
+     with new ones. Bump it (here and in the imports) whenever a file changes; files that didn't
+     change keep their version. -->
+<script type="module" src="js/main.js?v=30"></script>
 </body>
 </html>

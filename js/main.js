@@ -4,10 +4,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=30';
+import { createUI } from './ui.js?v=31';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
 import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=29';
-import { createPlayer, movementsFrom } from './movements.js?v=29';
+import { createPlayer, movementsFrom } from './movements.js?v=31';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
 import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=29';
 import { ShoulderRig, armHeads } from './shoulder-rig.js?v=29';
@@ -23,7 +23,7 @@ const statusEl = document.getElementById('status');
 const hoverEl = document.getElementById('hover-label');
 
 // What the camera draws (and what can be picked): one layer each.
-const LAYER = { bone: 0, muscle: 1, cartilage: 2, pivot: 3, action: 4, isolated: 5 };
+const LAYER = { bone: 0, muscle: 1, cartilage: 2, pivot: 3, action: 4 };
 const viewSize = () => ({ w: Math.max(1, container.clientWidth), h: Math.max(1, container.clientHeight) });
 
 // ---------- renderer, scene, camera ----------
@@ -75,6 +75,10 @@ const materials = {
   hover: new THREE.MeshStandardMaterial({ color: 0xf3e6c4, emissive: 0x3a2a10, roughness: 0.6 }),
   selected: new THREE.MeshStandardMaterial({ color: 0xe0a458, emissive: 0x4a2a00, roughness: 0.5 }),
 };
+// see-through copies, for the bones that take no part in the action in focus
+const faint = (m) => Object.assign(m.clone(), { transparent: true, opacity: 0.12, depthWrite: false });
+materials.boneFaint = faint(materials.bone);
+materials.cartilageFaint = faint(materials.cartilage);
 
 // ---------- state ----------
 const bones = new Map();        // id -> Object3D (every named node, meshes and groups)
@@ -85,6 +89,7 @@ let hovered = null;
 let homeView = null;
 const pivotMarkers = [];
 let panel = null;
+let restMatrices = null;         // every bone's world matrix in the rest pose
 
 // ---------- load model ----------
 const draco = new DRACOLoader().setDecoderPath('./vendor/three/draco/');
@@ -139,6 +144,7 @@ ready.then(() => loader.load(
     skeletonRoot.updateMatrixWorld(true);
     const restWorld = new Map();
     for (const [id, obj] of bones) restWorld.set(id, obj.matrixWorld.clone());
+    restMatrices = restWorld;
     const bodyCentre = new THREE.Box3().setFromObject(skeletonRoot).getCenter(new THREE.Vector3());
 
     // The joints that move so far, and the movements they play (from the master action table).
@@ -414,7 +420,8 @@ function isShown(obj) {
 
 function applyMaterial(obj) {
   if (!obj || obj.userData.kind === 'muscle') return;
-  obj.material = obj === selected ? materials.selected : obj === hovered ? materials.hover : obj.userData.baseMaterial;
+  const base = obj.userData.faint ? (obj.userData.kind === 'cartilage' ? materials.cartilageFaint : materials.boneFaint) : obj.userData.baseMaterial;
+  obj.material = obj === selected ? materials.selected : obj === hovered ? materials.hover : base;
 }
 
 function select(obj) {
@@ -475,6 +482,192 @@ function updateHover() {
   }
 }
 
+// ---------- focus on the joint of an action ----------
+// For each joint: the bones that frame it (the middle of their origins, which are the joints'
+// pivots), how far round it to show (metres: the reach of the part that moves), and the bones that
+// take part (each `from` bone and every bone that hangs on it, short of the `stop` bones). '{s}'
+// is the side, r or l. The trunk's joints are on the midline.
+const JOINT_FOCUS = {
+  shoulder_girdle: { at: ['Clavicle.{s}', 'Scapula.{s}', 'Humerus.{s}'], reach: 0.3, from: ['Clavicle.{s}', 'Manubrium of sternum'], stop: ['Ulna.{s}', 'Radius.{s}', 'Clavicle.{o}', 'Body of sternum', 'Costal cartilage of first rib.{s}', 'Costal cartilage of first rib.{o}'] },
+  shoulder: { at: ['Humerus.{s}'], reach: 0.62, from: ['Scapula.{s}', 'Clavicle.{s}'], stop: [] },
+  elbow: { at: ['Ulna.{s}'], reach: 0.4, from: ['Humerus.{s}'], stop: [] },
+  radio_ulnar: { at: ['Ulna.{s}'], reach: 0.32, from: ['Humerus.{s}'], stop: [] },
+  wrist: { at: ['Lunate bone.{s}'], reach: 0.2, from: ['Radius.{s}', 'Ulna.{s}'], stop: [] },
+  fingers: { at: ['Proximal phalanx of third finger of hand.{s}'], reach: 0.14, from: ['Lunate bone.{s}', 'Scaphoid bone.{s}'], stop: [] },
+  thumb: { at: ['First metacarpal bone.{s}', 'Distal phalanx of first finger of hand.{s}'], reach: 0.12, from: ['Trapezium bone.{s}'], stop: [] },
+  hip: { at: ['Femur.{s}', 'Tibia.{s}'], reach: 0.62, from: ['Hip bone.{s}', 'Sacrum'], stop: ['Hip bone.{o}', 'Vertebra L5', 'Coccyx'] },
+  knee: { at: ['Tibia.{s}'], reach: 0.52, from: ['Femur.{s}'], stop: [] },
+  ankle: { at: ['Talus.{s}', 'First metatarsal bone.{s}'], reach: 0.22, from: ['Tibia.{s}'], stop: [] },
+  subtalar: { at: ['Calcaneus.{s}', 'Navicular bone.{s}'], reach: 0.18, from: ['Talus.{s}'], stop: [] },
+  toes: { at: ['Proximal phalanx of first finger of foot.{s}', 'Proximal phalanx of fifth finger of foot.{s}'], reach: 0.13, from: ['Medial cuneiform bone.{s}', 'Intermediate cuneiform bone.{s}', 'Lateral cuneiform bone.{s}', 'Cuboid bone.{s}'], stop: [] },
+  spine: { at: ['Vertebra L3', 'Vertebra T3'], reach: 0.62, from: ['Sacrum'], stop: ['Hip bone.r', 'Hip bone.l', 'Coccyx', 'Vertebra C7', 'Clavicle.r', 'Clavicle.l'] },
+  neck: { at: ['Vertebra C7', 'Atlas (C1)'], reach: 0.3, from: ['Vertebra C7', 'Vertebra T1'], stop: ['First rib.r', 'First rib.l'] },
+  head: { at: ['Cranium', 'Atlas (C1)'], reach: 0.22, from: ['Axis (C2)'], stop: [] },
+};
+const MIDLINE = new Set(['spine', 'neck', 'head']);
+// the way each movement is best seen: [toward the limb's own side, up, forward]
+function viewFor(mv) {
+  const m = mv.movement, j = mv.joint;
+  if (j === 'shoulder_girdle') return m === 'elevation' || m === 'depression' ? [0.35, 0.15, 1] : m === 'protraction' || m === 'retraction' ? [0.3, 1.2, -0.5] : [0.25, 0.2, -1];
+  if (j === 'subtalar') return [0.2, 0.15, -1];
+  if (j === 'radio_ulnar') return [0.5, 0.35, 1];
+  if (m === 'horizontal adduction' || m === 'horizontal abduction') return [0.3, 1.4, 0.4];
+  if (j === 'shoulder' && m.includes('rotation')) return [1, 0.2, 0.15];
+  if (j === 'hip' && m.includes('rotation')) return [0.3, 0.1, -1];
+  if (j === 'knee' && m.includes('rotation')) return [0.4, 0.2, -1];
+  if (m === 'rotation') return [0, 0.9, 1];
+  if (m === 'lateral flexion' || m === 'abduction' || m === 'adduction' || m.includes('deviation')) return [0, 0.15, 1];
+  if (j === 'thumb' && m === 'abduction') return [1, 0.2, 0.4];
+  return [1, 0.15, 0.3];   // flexion and extension: from the side
+}
+
+// every bone's id -> its parent's, for finding the bones that hang on a bone
+const boneTree = () => {
+  const kids = new Map();
+  for (const [id, obj] of bones) {
+    const p = obj.userData.parent_id;
+    if (!p) continue;
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p).push(id);
+  }
+  return kids;
+};
+let kidsOf = null;
+function bonesOfJoint(joint, sides) {
+  const f = JOINT_FOCUS[joint];
+  const out = new Set();
+  if (!f) return out;
+  kidsOf = kidsOf || boneTree();
+  for (const side of MIDLINE.has(joint) ? ['right'] : sides) {
+    const s = side === 'right' ? 'r' : 'l', o = s === 'r' ? 'l' : 'r';
+    const sub = (id) => id.replace(/\{s\}/g, s).replace(/\{o\}/g, o);
+    const stop = new Set(f.stop.map(sub));
+    const walk = (id) => {
+      if (stop.has(id) || out.has(id) || !bones.has(id)) return;
+      out.add(id);
+      for (const k of kidsOf.get(id) || []) walk(k);
+    };
+    f.from.map(sub).forEach(walk);
+  }
+  return out;
+}
+
+// Fly to the joint of a movement, on the sides that fire (both, framed together). The joint is
+// found where it is in the rest pose, so the frame is the same whatever pose the body is in: a
+// movement plays from the rest pose for every joint but its own (and those it bends to be measured).
+function frameJoint(mv, sides) {
+  const f = JOINT_FOCUS[mv.joint];
+  if (!f || !restMatrices) return;
+  const list = MIDLINE.has(mv.joint) ? ['right'] : sides;
+  const points = [];
+  for (const side of list) {
+    const s = side === 'right' ? 'r' : 'l';
+    const ps = f.at.map((id) => restMatrices.get(id.replace('{s}', s))).filter(Boolean).map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+    if (ps.length) points.push(ps.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(ps.length));
+  }
+  if (!points.length) return;
+  const target = points.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(points.length);
+  const reach = f.reach + (points.length > 1 ? points[0].distanceTo(points[1]) / 2 : 0);
+  const [lat, up] = viewFor(mv);
+  let fwd = viewFor(mv)[2];
+  // the person's right is -X; with both sides (or the midline) seen from in front, a little to the right
+  let x;
+  if (MIDLINE.has(mv.joint)) x = -lat;                    // the trunk: from its right side, or square on
+  else if (list.length > 1) {
+    // both sides: square on from in front or behind; a side view becomes three-quarters from in front
+    if (Math.abs(lat) > Math.abs(fwd)) { x = -0.65; fwd = 0.8; } else x = 0;
+  } else x = list[0] === 'right' ? -lat : lat;
+  const dir = new THREE.Vector3(x, up, fwd).normalize();
+  // the playback bar covers the bottom of the view: frame the joint in the part above it
+  const stack = document.querySelector('.bottom-stack');
+  const cover = stack ? Math.min(0.5, (stack.getBoundingClientRect().height + 10) / Math.max(1, container.clientHeight)) : 0;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const vfov = Math.atan(tanV * (1 - cover));
+  const hfov = Math.atan(tanV * camera.aspect);
+  const distance = Math.max(controls.minDistance, (reach / Math.sin(Math.min(vfov, hfov))) * 1.05);
+  // look a little below the joint, so it sits in the middle of the part of the view left open
+  const camUp = new THREE.Vector3(0, 1, 0).projectOnPlane(dir);
+  if (camUp.lengthSq() < 1e-6) camUp.set(0, 0, -1);
+  camUp.normalize();
+  const look = target.clone().addScaledVector(camUp, -cover * tanV * distance);
+  flyTo(look, look.clone().addScaledVector(dir, distance));
+}
+
+// fade the bones that take no part in the movement (null: none faded)
+function fadeBones(mv, sides) {
+  const keep = mv ? bonesOfJoint(mv.joint, sides) : null;
+  for (const obj of pickable) {
+    if (obj.userData.kind === 'muscle') continue;
+    const faint = !!(keep && !keep.has(obj.userData.id));
+    if (obj.userData.faint === faint) continue;
+    obj.userData.faint = faint;
+    applyMaterial(obj);
+  }
+}
+
+// ---------- the camera height slider ----------
+// It raises or lowers the camera and the point it looks at together, so the view keeps its
+// direction: at the bottom it looks at the feet, at the top at the head. It follows the camera
+// when that moves any other way.
+const heightEl = document.getElementById('height');
+const heightTrack = heightEl.querySelector('.track');
+const heightSpan = () => {
+  const box = skeletonRoot ? new THREE.Box3().setFromObject(skeletonRoot) : null;
+  return box ? [box.min.y + 0.05, box.max.y - 0.08] : [0.05, 1.6];
+};
+let heightRange = null;
+let shownHeight = null;
+function setHeight(v) {
+  if (!skeletonRoot) return;
+  heightRange = heightRange || heightSpan();
+  const [lo, hi] = heightRange;
+  const y = lo + Math.min(1, Math.max(0, v)) * (hi - lo);
+  const dy = y - controls.target.y;
+  tween = null;
+  controls.target.y += dy;
+  camera.position.y += dy;
+  controls.update();
+}
+function syncHeight() {
+  if (!skeletonRoot) return;
+  heightRange = heightRange || heightSpan();
+  const [lo, hi] = heightRange;
+  const v = Math.min(1, Math.max(0, (controls.target.y - lo) / (hi - lo)));
+  if (shownHeight !== null && Math.abs(v - shownHeight) < 0.002) return;
+  shownHeight = v;
+  heightTrack.style.setProperty('--h', `${(v * 100).toFixed(1)}%`);
+  heightEl.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+  heightEl.setAttribute('aria-valuetext', v < 0.2 ? 'Feet' : v > 0.85 ? 'Head' : `${Math.round(v * 100)}%`);
+}
+heightEl.addEventListener('pointerdown', (e) => {
+  heightEl.setPointerCapture(e.pointerId);
+  heightEl.classList.add('drag');
+  const at = (ev) => {
+    const r = heightTrack.getBoundingClientRect();
+    setHeight((r.bottom - ev.clientY) / r.height);
+  };
+  at(e);
+  const up = () => {
+    heightEl.classList.remove('drag');
+    heightEl.removeEventListener('pointermove', at);
+    heightEl.removeEventListener('pointerup', up);
+    heightEl.removeEventListener('pointercancel', up);
+  };
+  heightEl.addEventListener('pointermove', at);
+  heightEl.addEventListener('pointerup', up);
+  heightEl.addEventListener('pointercancel', up);
+  e.preventDefault();
+});
+heightEl.addEventListener('keydown', (e) => {
+  const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 }[e.key];
+  if (e.key === 'Home') setHeight(0);
+  else if (e.key === 'End') setHeight(1);
+  else if (step) setHeight((shownHeight ?? 0.5) + step);
+  else return;
+  e.preventDefault();
+});
+heightEl.addEventListener('wheel', (e) => { setHeight((shownHeight ?? 0.5) - Math.sign(e.deltaY) * 0.04); e.preventDefault(); }, { passive: false });
+
 // ---------- loop ----------
 function resize() {
   const { w, h } = viewSize();
@@ -490,14 +683,12 @@ window.addEventListener('resize', resize);
 
 // What the shell (ui.js) may do to the view.
 const viewApi = {
-  setView: (name) => { if (name === 'reset') select(null); setView(name); },
-  setLayers({ bones: b, cartilage, muscles, only }) {
-    let mask = 1 << LAYER.pivot;
-    if (b) mask |= 1 << LAYER.bone;
-    if (cartilage) mask |= 1 << LAYER.cartilage;
-    if (muscles) mask |= 1 << only;
-    camera.layers.mask = mask;
+  // the bones and cartilage always, and every muscle (layer 1) or the action's (layer 4)
+  setLayers({ only }) {
+    camera.layers.mask = (1 << LAYER.pivot) | (1 << LAYER.bone) | (1 << LAYER.cartilage) | (1 << only);
   },
+  frameJoint: (mv, sides) => frameJoint(mv, sides),
+  fadeBones: (mv, sides) => fadeBones(mv, sides),
   setGrid: (on) => { grid.visible = on; },
   setPivots: (on) => { pivotMarkers.forEach((m) => { m.visible = on; }); },
   setFps: (on) => {
@@ -522,6 +713,7 @@ renderer.setAnimationLoop((now) => {
   stepTween(now);
   controls.update();
   updateHover();
+  syncHeight();
   renderer.render(scene, camera);
   stepFps(now);
 });

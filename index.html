@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E">
   <script type="importmap">
     {
@@ -56,9 +56,6 @@
   <main class="main" id="main">
     <section class="panel" id="panel" aria-label="Muscles and actions">
       <div class="sheet-grab" id="sheet-grab" role="button" tabindex="0" aria-label="Resize the panel"><i></i></div>
-      <button class="iconbtn panel-min" id="panel-min" aria-label="Minimise the panels" title="Minimise the panels ( [ )">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m11 6-6 6 6 6M19 6l-6 6 6 6"/></svg>
-      </button>
       <div class="browse" id="browse">
         <div class="browse-head">
           <div class="seg" id="browse-tabs" role="tablist">
@@ -70,9 +67,9 @@
         <p class="load-line" id="load-line" hidden></p>
       </div>
       <div class="detail" id="detail" aria-live="polite"></div>
-      <div class="rail"><button class="iconbtn" id="rail-open" aria-label="Show the panels" title="Show the panels ( [ )">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m13 6 6 6-6 6M5 6l6 6-6 6"/></svg>
-      </button></div>
+      <button class="detail-tab" id="detail-tab" aria-label="Open the detail" title="Open the detail">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      </button>
     </section>
 
     <div class="handle" id="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize the panels" tabindex="0"><i></i></div>
@@ -80,47 +77,31 @@
     <section class="view" id="view" aria-label="3D model">
       <div id="viewport"></div>
 
-      <div class="float views-float">
-        <div class="pill views-pill" role="group" aria-label="Camera views">
-          <button class="t" data-view="front">Front</button><button class="t" data-view="back">Back</button><button class="t" data-view="left">Left</button><button class="t" data-view="right">Right</button><button class="t" data-view="top">Top</button>
-          <span class="sep"></span>
-          <button class="iconbtn" data-view="reset" aria-label="Reset view" title="Reset view">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-          </button>
-          <button class="iconbtn" id="view-focus" aria-label="Focus on the muscle" title="Focus on the muscle (F)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
-          </button>
-        </div>
-        <div class="pill views-compact"><button class="t on" data-menu="views-menu">Views ▾</button></div>
-        <div class="menu" id="views-menu" role="menu" hidden>
-          <button class="mi" data-view="front">Front</button><button class="mi" data-view="back">Back</button><button class="mi" data-view="left">Left</button>
-          <button class="mi" data-view="right">Right</button><button class="mi" data-view="top">Top</button><hr><button class="mi" data-view="reset">Reset view</button>
-        </div>
-      </div>
-
       <div class="float tools-float">
-        <div class="pill">
-          <button class="iconbtn" data-menu="layers-menu" aria-label="Layers" title="Layers">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
-          </button>
-          <button class="iconbtn phone-only" id="phone-focus" aria-label="Focus on the muscle">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>
-          </button>
-          <button class="iconbtn" id="expand-btn" aria-label="Minimise the panels"></button>
+        <div class="tools-row">
+          <div class="pill">
+            <button class="iconbtn" data-menu="layers-menu" aria-label="Layers" title="Layers">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
+            </button>
+            <button class="iconbtn phone-only" id="expand-btn" aria-label="Lower the panel"></button>
+          </div>
+          <div class="menu" id="layers-menu" role="menu" hidden>
+            <h6>Layers</h6>
+            <button class="mi" role="menuitemcheckbox" data-layer="onlyAction">Only muscles in this action<span class="sw"></span></button>
+            <hr>
+            <button class="mi" role="menuitemcheckbox" data-layer="colour">Colour prime movers, helpers and lengthening<span class="sw"></span></button>
+            <button class="mi" role="menuitemcheckbox" data-layer="grid">Floor grid<span class="sw"></span></button>
+          </div>
         </div>
-        <div class="menu" id="layers-menu" role="menu" hidden>
-          <h6>Layers</h6>
-          <button class="mi" role="menuitemcheckbox" data-layer="bones">Bones<span class="sw"></span></button>
-          <button class="mi" role="menuitemcheckbox" data-layer="cartilage">Cartilage<span class="sw"></span></button>
-          <button class="mi" role="menuitemcheckbox" data-layer="muscles">Muscles<span class="sw"></span></button>
-          <button class="mi" role="menuitemcheckbox" data-layer="onlyAction">Only muscles in this action<span class="sw"></span></button>
-          <hr>
-          <button class="mi" role="menuitemcheckbox" data-layer="colour">Colour prime movers, helpers and lengthening<span class="sw"></span></button>
-          <button class="mi" role="menuitemcheckbox" data-layer="grid">Floor grid<span class="sw"></span></button>
+        <div class="fps" id="fps" hidden></div>
+        <div class="height pill" id="height" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Camera height"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="Camera height: drag up to look at the head, down to look at the feet">
+          <span class="cap" aria-hidden="true">Head</span>
+          <span class="track" aria-hidden="true"><i class="fill"></i><i class="thumb"></i></span>
+          <span class="cap" aria-hidden="true">Feet</span>
         </div>
       </div>
 
-      <div class="fps" id="fps" hidden></div>
       <div class="hover-label" id="hover-label" hidden></div>
       <div class="status" id="status">Loading skeleton…</div>
 
@@ -169,12 +150,11 @@
     <dl class="keys">
       <dt><span class="kbd">/</span></dt><dd>Search muscles and actions</dd>
       <dt><span class="kbd">Space</span></dt><dd>Play or pause</dd>
-      <dt><span class="kbd">F</span></dt><dd>Focus on the muscle</dd>
-      <dt><span class="kbd">[</span></dt><dd>Minimise or show the panels</dd>
+      <dt><span class="kbd">F</span></dt><dd>Focus on the muscle, or on the action's joint</dd>
       <dt><span class="kbd">Backspace</span></dt><dd>Back</dd>
       <dt><span class="kbd">Esc</span></dt><dd>Close search and menus</dd>
     </dl>
-    <p class="muted">Model: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan. Click a muscle to open it, or a bone to name it.</p>
+    <p class="muted">Model: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan, the slider on the right to raise or lower the camera. Click a muscle to open it, or a bone to name it.</p>
     <form method="dialog"><button class="btn">Close</button></form>
   </dialog>
 </div>
@@ -182,6 +162,6 @@
 <!-- ?v=… makes a browser fetch the new scripts after a release instead of mixing cached old ones
      with new ones. Bump it (here and in the imports) whenever a file changes; files that didn't
      change keep their version. -->
-<script type="module" src="js/main.js?v=30"></script>
+<script type="module" src="js/main.js?v=31"></script>
 </body>
 </html>

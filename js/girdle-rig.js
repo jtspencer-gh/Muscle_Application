@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=29';
+import { relax } from './joint-rig.js?v=30';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -846,8 +846,10 @@ export class GirdleDeformer {
     this.finish();
   }
 
+  // (stamp counts the reshapes, so the elbow's contact pass can tell a fresh shape; elbow-contact.js)
   finish() {
     const geo = this.mesh.geometry;
+    this.stamp = (this.stamp || 0) + 1;
     this.pos.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingBox();

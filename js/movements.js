@@ -215,6 +215,23 @@ const WINDOWS = {
   'radio_ulnar.supination': { brachioradialis: [0, 0.5] }, // "only from pronation to mid-way"
 };
 
+// The movement that undoes each one, at the same joint. A movement plays its joint's whole range:
+// from the end of its opposite to its own end (full extension to full flexion, say). Lateral
+// flexion and rotation of the spine, the neck and the head (SIDED) play from the other side to the
+// chosen one. A movement with no opposite (abduction of the thumb) plays from its table range's start.
+export const OPPOSITE = {
+  flexion: 'extension', extension: 'flexion', abduction: 'adduction', adduction: 'abduction',
+  'medial rotation': 'lateral rotation', 'lateral rotation': 'medial rotation',
+  'medial rotation (bent)': 'lateral rotation (bent)', 'lateral rotation (bent)': 'medial rotation (bent)',
+  elevation: 'depression', depression: 'elevation', protraction: 'retraction', retraction: 'protraction',
+  'upward rotation': 'downward rotation', 'downward rotation': 'upward rotation',
+  pronation: 'supination', supination: 'pronation', dorsiflexion: 'plantarflexion', plantarflexion: 'dorsiflexion',
+  inversion: 'eversion', eversion: 'inversion', 'radial deviation': 'ulnar deviation', 'ulnar deviation': 'radial deviation',
+  'horizontal abduction': 'horizontal adduction', 'horizontal adduction': 'horizontal abduction',
+  'nodding flexion': 'nodding extension', 'nodding extension': 'nodding flexion',
+};
+export const SIDED = new Set(['lateral flexion', 'rotation']);
+
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const lerpPose = (a, b, t) => {
   const out = {};
@@ -338,9 +355,35 @@ export function movementsFrom(table, girdle = null) {
       start, end,
       span: mv.joint === 'spine' ? spineSpan(mv) : mv.joint === 'neck' ? neckSpan(mv) : mv.joint === 'head' ? headSpan(mv) : mv.joint === 'shoulder_girdle' ? girdleSpan(mv, poses) : mv.joint === 'shoulder' ? shoulderSpan(mv) : mv.joint === 'hip' ? hipSpan(mv) : null,
       windows: WINDOWS[id] || {},
+      ends: { to: endLabel(mv, end), from: null },
     });
   }
+  // the whole range: start at the opposite movement's end
+  const byId = new Map(out.map((m) => [m.id, m]));
+  for (const m of out) {
+    if (SIDED.has(m.movement)) {
+      m.start = Object.fromEntries(Object.entries(m.end).map(([k, v]) => [k, -v]));
+      m.ends.from = m.ends.to;   // the same angle, to the other side
+      m.whole = true;
+      continue;
+    }
+    const o = byId.get(`${m.joint}.${OPPOSITE[m.movement]}`);
+    if (o) { m.start = { ...o.end }; m.ends.from = o.ends.to; m.whole = true; }
+    else {
+      const u = m.range.unit === 'deg' ? '°' : ` ${m.range.unit}`;
+      m.ends.from = { value: m.range.from, unit: u, word: '' };
+    }
+  }
   return out;
+}
+
+// The end of a movement as played: its angle (or distance) and its name. Protraction and
+// retraction stop at the joints' limits, short of the table's 15 cm.
+function endLabel(mv, end) {
+  const unit = mv.range.unit === 'deg' ? '°' : ` ${mv.range.unit}`;
+  let value = mv.range.to;
+  if (mv.joint === 'shoulder_girdle' && end.prot !== undefined) value = Math.round(10 * Math.abs(end.prot)) / 10;
+  return { value, unit, word: value ? mv.movement.replace(' (bent)', '') : '' };
 }
 
 // The parts of a muscle the movement names (trapezius.upper), with their effort; 'whole' when it
@@ -486,7 +529,7 @@ export function describePose(pose, rest = {}, joint = null) {
 // shapers work with it at rest, and then it is put in its pose and the trunk's muscles are carried
 // with it (TrunkSkin's skin()).
 export function createPlayer({ rigs, movements, onChange, spine = null, root = null }) {
-  const SWEEP = 2.6;   // seconds for a whole sweep at normal speed
+  const SWEEP = 3.2;   // seconds for a whole sweep at normal speed (the whole range, once)
   const SETUP = 0.6;   // seconds to get into the start pose
   const muscles = new Map();   // muscle id -> { right, left } of deformers or painters
   const state = {

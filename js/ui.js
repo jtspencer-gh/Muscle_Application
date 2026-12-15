@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-// movements.js is unchanged, so it keeps its cached version.
-import { roleOf, describePose, spineSideWorks } from './movements.js?v=29';
+import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=31';
 
 // The app's shell: the top bar (search, theme, menu), the panel (Browse and the muscle or
 // action detail), the playback bar over the model, the camera and layer controls, and the
@@ -17,21 +16,8 @@ const JOINT_NAME = {
   neck: 'Neck', head: 'Head', spine: 'Spine', shoulder_girdle: 'Shoulder girdle', shoulder: 'Shoulder', elbow: 'Elbow', radio_ulnar: 'Forearm',
   wrist: 'Wrist', fingers: 'Fingers', thumb: 'Thumb', hip: 'Hip', knee: 'Knee', ankle: 'Ankle', subtalar: 'Foot (subtalar)', toes: 'Toes',
 };
-// the movement that undoes each one, at the same joint (its muscles lengthen while this one plays)
-const OPPOSITE = {
-  flexion: 'extension', extension: 'flexion', abduction: 'adduction', adduction: 'abduction',
-  'medial rotation': 'lateral rotation', 'lateral rotation': 'medial rotation',
-  'medial rotation (bent)': 'lateral rotation (bent)', 'lateral rotation (bent)': 'medial rotation (bent)',
-  elevation: 'depression', depression: 'elevation', protraction: 'retraction', retraction: 'protraction',
-  'upward rotation': 'downward rotation', 'downward rotation': 'upward rotation',
-  pronation: 'supination', supination: 'pronation', dorsiflexion: 'plantarflexion', plantarflexion: 'dorsiflexion',
-  inversion: 'eversion', eversion: 'inversion', 'radial deviation': 'ulnar deviation', 'ulnar deviation': 'radial deviation',
-  'horizontal abduction': 'horizontal adduction', 'horizontal adduction': 'horizontal abduction',
-  'nodding flexion': 'nodding extension', 'nodding extension': 'nodding flexion',
-};
-// lateral flexion and rotation of the spine, neck and head go to one side: the muscles that would
-// take them to the other side lengthen
-const SIDED = new Set(['lateral flexion', 'rotation']);
+// (OPPOSITE, the movement that undoes each one, and SIDED, the movements that go to one side,
+// come from movements.js)
 const TRUNK_JOINTS = new Set(['spine', 'neck', 'head']);
 
 const TINT = {
@@ -63,6 +49,7 @@ const store = {
 };
 
 export function createUI({ player, movements, table, flyTo, bodyCentre, view }) {
+  // (view: what the shell may do to the camera and the model, main.js's viewApi)
   const app = $('app');
   const el = {
     panel: $('panel'), browse: $('browse'), tree: $('tree'), detail: $('detail'), tabs: $('browse-tabs'),
@@ -85,10 +72,15 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     which: 'right',
     playing: false, phase: 'idle', p: 0,
     resume: null,                       // { t0, p0 } while carrying on after a pause
-    isolate: null,
-    layers: { bones: true, cartilage: true, muscles: true, onlyAction: false, colour: true, grid: false, ...store.get('layers', {}) },
+    focus: null,                        // the action whose joint is in focus (the rest faded)
+    layers: { onlyAction: false, colour: true, grid: false },
     pane: 'browse',                     // which pane shows when the panel has room for one
   };
+  for (const k of Object.keys(state.layers)) {
+    const v = store.get('layers', {})[k];
+    if (typeof v === 'boolean') state.layers[k] = v;
+  }
+  const actionHidden = new Set();       // muscles hidden from the action detail (until the action changes)
   const firing = () => (state.which === 'both' ? ['right', 'left'] : [state.which]);
   const movementById = new Map(movements.map((mv) => [mv.id, mv]));
   const labelOf = (id) => (byId.get(id) || {}).label || (table.muscles[id] || {}).label || id.replace(/_/g, ' ');
@@ -170,36 +162,62 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     mesh.material.color.setRGB(...t.color);
   }
 
-  // Layer 1 holds every muscle, layer 4 those of the action, layer 5 the isolated muscle (main.js
-  // shows one of them).
+  // While an action's joint is in focus, the muscles that take no part in it are drawn faint
+  // (one shared see-through material for each of the model's own).
+  const faded = new Map();    // mesh -> the material it had
+  const faint = new Map();    // material -> its see-through copy
+  function fadeMesh(mesh, on) {
+    if (on && !faded.has(mesh)) {
+      const mat = mesh.material;
+      if (!faint.has(mat)) {
+        const f = mat.clone();
+        f.transparent = true; f.opacity = 0.07; f.depthWrite = false;
+        faint.set(mat, f);
+      }
+      faded.set(mesh, mat);
+      mesh.material = faint.get(mat);
+    } else if (!on && faded.has(mesh)) {
+      mesh.material = faded.get(mesh);
+      faded.delete(mesh);
+    }
+  }
+
+  // Layer 1 holds every muscle, layer 4 those of the action (main.js shows one of them).
   let roles = new Map();
   function refreshMuscles() {
     const mv = state.action;
     roles = mv ? rolesFor(mv, firing()) : new Map();
+    const focusing = !!(mv && state.focus === mv.id);
     for (const m of all) {
       for (const [s, side] of Object.entries(m.sides)) {
         const role = roles.get(`${m.id}|${s}`) || null;
         for (const mesh of side.meshes) {
+          fadeMesh(mesh, false);
           tintMesh(mesh, state.layers.colour ? role : null);
+          if (focusing && !role) fadeMesh(mesh, true);
           if (role) mesh.layers.enable(4); else mesh.layers.disable(4);
-          if (state.isolate === m.id) mesh.layers.enable(5); else mesh.layers.disable(5);
         }
       }
     }
-    view.setLayers({
-      bones: state.layers.bones, cartilage: state.layers.cartilage, muscles: state.layers.muscles,
-      only: state.isolate ? 5 : state.layers.onlyAction && mv ? 4 : 1,
-    });
+    view.setLayers({ only: state.layers.onlyAction && mv ? 4 : 1 });
+    view.fadeBones(focusing ? mv : null, firing());
     view.setGrid(state.layers.grid);
     el.legend.hidden = !mv || !state.layers.colour;
     el.legend.querySelector('[data-role="length"]').hidden = !mv || ![...roles.values()].includes('length');
   }
 
-  function setShown(id, on) {
+  // a muscle is drawn when it is shown (Browse, the muscle detail) and not hidden from the action
+  const visible = (id) => shown.get(id) !== false && !actionHidden.has(id);
+  function applyShown(id) {
     const m = byId.get(id);
     if (!m) return;
-    shown.set(id, on);
+    const on = visible(id);
     for (const side of Object.values(m.sides)) side.group.visible = on;
+  }
+  function setShown(id, on) {
+    if (!byId.has(id)) return;
+    shown.set(id, on);
+    applyShown(id);
   }
   const eyeState = (ids) => {
     const n = ids.filter((id) => shown.get(id) !== false).length;
@@ -247,7 +265,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       const items = [...groups.values()].flat();
       if (!items.length) continue;
       const key = `${state.tab}:${region}`;
-      const open = openRegions.has(key) || (state.query && false);
+      const open = openRegions.has(key);
       const ids = muscles ? items.map((m) => m.id) : null;
       html += `<div class="reg-row">
         <button class="reg" data-region="${esc(key)}" aria-expanded="${open}"><span class="chev">${open ? '▾' : '▸'}</span><span class="reg-name">${esc(region)}</span><span class="count">${items.length}</span></button>
@@ -319,6 +337,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     }
     state.page = page;
     state.pane = 'detail';
+    if (detailMin) setDetailMin(false);
     if (page.kind === 'action') {
       const mv = movementById.get(page.id);
       if (mv && state.action !== mv) setAction(mv);
@@ -333,10 +352,16 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (app.classList.contains('phone') && sheet.state === 'peek') setSheet('half');
   }
 
+  // Back steps along the way you came; from the top ("All muscles", "All actions") it closes the
+  // detail on a phone (Browse shows instead) and minimises it on a desktop.
   function back() {
     const prev = state.history.pop();
     if (prev) open(prev, { push: false });
-    else { state.pane = 'browse'; applyPane(); }
+    else {
+      state.pane = 'browse';
+      if (!app.classList.contains('phone')) setDetailMin(true);
+      applyPane();
+    }
   }
 
   const chev = ICON.chevR;
@@ -373,7 +398,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     const t = table.muscles[id] || {};
     const mvs = (m && m.movements) || movements.filter((mv) => membersOf(mv).has(id));
     const lengthens = movements.filter((mv) => !SIDED.has(mv.movement) && lengtheningOf(mv).includes(id));
-    const isShown = shown.get(id) !== false;
+    const isShown = visible(id);
     let html = crumbs();
     html += `<div class="kicker">Muscle${m ? ` · ${esc(m.region)}` : ''}</div>
       <h2 class="title">${esc(labelOf(id))}</h2>
@@ -381,7 +406,6 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       <div class="actions-bar">
         <button class="btn" data-focus ${m ? '' : 'disabled'}>${ICON.target}Focus</button>
         <button class="btn ${isShown ? '' : 'off'}" data-toggle-shown ${m ? '' : 'disabled'}>${isShown ? ICON.eye : ICON.eyeoff}${isShown ? 'Shown' : 'Hidden'}</button>
-        <button class="btn ${state.isolate === id ? 'on' : ''}" data-isolate ${m ? '' : 'disabled'} aria-pressed="${state.isolate === id}">Isolate</button>
       </div>`;
     if (mvs.length) {
       html += `<section class="section"><h3>Actions <span class="c">${mvs.length}</span></h3><div class="list">`;
@@ -415,49 +439,71 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     return html;
   }
 
+  // the eye on a muscle of the action, and on each of its groups (prime movers, helpers, lengthening)
+  const actEye = (mid) => (byId.has(mid)
+    ? eyeBtn(visible(mid) ? 'on' : 'off', `data-eye-act="${mid}"`, `Show or hide the ${labelOf(mid).toLowerCase()}`)
+    : '<span class="eye-gap"></span>');
+  const groupEye = (ids, role, label) => {
+    const have = ids.filter((id) => byId.has(id));
+    if (!have.length) return '';
+    const n = have.filter(visible).length;
+    return eyeBtn(n === 0 ? 'off' : n === have.length ? 'on' : 'mixed', `data-eye-act-group="${role}"`, `Show or hide the ${label}`);
+  };
   function memberList(entries, role) {
     return entries.map(([mid, mem]) => {
       const parts = mem[role === 'prime' ? 'prime' : 'helper'].filter(Boolean).map((p) => partLabel(mid, p));
       const sel = state.page && state.page.kind === 'muscle' && state.page.id === mid;
-      return `<div class="li ${sel ? 'on' : ''}"><button class="li-main" data-open-muscle="${mid}"><span class="name">${esc(labelOf(mid))}</span>${parts.length ? `<span class="meta">${esc(parts.join(', '))}</span>` : ''}</button><span class="go">${chev}</span></div>`;
+      return `<div class="li ${sel ? 'on' : ''} ${visible(mid) ? '' : 'hid'}"><button class="li-main" data-open-muscle="${mid}"><span class="name">${esc(labelOf(mid))}</span>${parts.length ? `<span class="meta">${esc(parts.join(', '))}</span>` : ''}</button>${actEye(mid)}<span class="go">${chev}</span></div>`;
     }).join('');
+  }
+  // the muscle ids of each group of an action
+  function actionGroups(mv) {
+    const members = [...membersOf(mv).entries()];
+    return {
+      prime: members.filter(([, m]) => m.prime.length),
+      helper: members.filter(([, m]) => !m.prime.length && m.helper.length),
+      length: lengtheningOf(mv),
+    };
   }
 
   function actionDetail(id) {
     const mv = movementById.get(id);
     if (!mv) return crumbs();
-    const members = [...membersOf(mv).entries()];
-    const prime = members.filter(([, m]) => m.prime.length);
-    const helpers = members.filter(([, m]) => !m.prime.length && m.helper.length);
-    const length = lengtheningOf(mv);
+    const g = actionGroups(mv);
+    const prime = g.prime, helpers = g.helper, length = g.length;
     const r = mv.range;
-    const unit = r.unit === 'deg' ? '°' : ` ${r.unit}`;
     const cur = state.action === mv;
+    const focused = cur && state.focus === mv.id;
+    const [a, b] = rangeEnds(mv, true);
     let html = crumbs();
     html += `<div class="kicker">Action · ${esc(JOINT_NAME[mv.joint] || mv.joint)}</div>
       <h2 class="title">${esc(mv.label)}</h2>
       <div class="actions-bar">
         <button class="btn primary" data-play="${mv.id}">${cur && state.playing ? ICON.pause : ICON.play}${cur && state.playing ? 'Pause' : 'Play'}</button>
+        <button class="btn ${focused ? 'on' : ''}" data-focus-action="${mv.id}" aria-pressed="${focused}" title="Frame the ${esc((JOINT_NAME[mv.joint] || mv.joint).toLowerCase())} and fade what takes no part (F)">${ICON.target}Focus</button>
       </div>
       <div class="stats">
-        <div><span class="v">${r.from}${unit} → ${r.to}${unit}${r.approx ? '*' : ''}</span><span class="k">Range${r.approx ? ' (approx.)' : ''}</span></div>
+        <div><span class="v">${esc(a)} → ${esc(b)}${r.approx ? '*' : ''}</span><span class="k">Range played${r.approx ? ' (approx.)' : ''}</span></div>
         <div><span class="v">${prime.length}</span><span class="k">Prime movers</span></div>
         <div><span class="v">${helpers.length}</span><span class="k">Helpers</span></div>
         ${length.length ? `<div><span class="v">${length.length}</span><span class="k">Lengthening</span></div>` : ''}
       </div>
       <div class="cols">
-        <section class="section"><h3><i class="dot prime"></i>Prime movers</h3><div class="list">${memberList(prime, 'prime')}</div></section>
-        ${helpers.length ? `<section class="section"><h3><i class="dot helper"></i>Helpers</h3><div class="list">${memberList(helpers, 'helper')}</div></section>` : ''}
+        <section class="section"><h3><i class="dot prime"></i>Prime movers${groupEye(prime.map(([id]) => id), 'prime', 'prime movers')}</h3><div class="list">${memberList(prime, 'prime')}</div></section>
+        ${helpers.length ? `<section class="section"><h3><i class="dot helper"></i>Helpers${groupEye(helpers.map(([id]) => id), 'helper', 'helpers')}</h3><div class="list">${memberList(helpers, 'helper')}</div></section>` : ''}
       </div>`;
     if (length.length) {
-      html += `<section class="section"><h3><i class="dot length"></i>Lengthening</h3><div class="list">${length.map((mid) => {
+      html += `<section class="section"><h3><i class="dot length"></i>Lengthening${groupEye(length, 'length', 'lengthening muscles')}</h3><div class="list">${length.map((mid) => {
         const sel = state.page && state.page.kind === 'muscle' && state.page.id === mid;
-        return `<div class="li ${sel ? 'on' : ''}"><button class="li-main" data-open-muscle="${mid}"><span class="name">${esc(labelOf(mid))}</span></button><span class="go">${chev}</span></div>`;
+        return `<div class="li ${sel ? 'on' : ''} ${visible(mid) ? '' : 'hid'}"><button class="li-main" data-open-muscle="${mid}"><span class="name">${esc(labelOf(mid))}</span></button>${actEye(mid)}<span class="go">${chev}</span></div>`;
       }).join('')}</div></section>`;
     } else if (SIDED.has(mv.movement)) {
       html += '<section class="section"><h3><i class="dot length"></i>Lengthening</h3><div class="note">The same muscles of the other side lengthen.</div></section>';
     }
-    html += `<section class="section"><h3>How it is played</h3><div class="note"><p>${esc(spanOf(mv))}</p>${mv.note ? `<p><b>Table note:</b> ${esc(mv.note)}</p>` : ''}</div></section>`;
+    const played = mv.whole
+      ? `The whole range, once: from ${a} to ${b}${SIDED.has(mv.movement) ? ' (the side chosen under Fire; the right for Both)' : ''}.`
+      : `From ${a} to ${b}, once.`;
+    html += `<section class="section"><h3>How it is played</h3><div class="note"><p><b>Played:</b> ${esc(played)}</p><p><b>Table range:</b> ${esc(spanOf(mv))}</p>${mv.note ? `<p><b>Table note:</b> ${esc(mv.note)}</p>` : ''}</div></section>`;
     return html;
   }
 
@@ -485,14 +531,30 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       if (state.action === mv && state.playing) pause();
       else { setAction(mv); play(); }
     } else if (t.dataset.focus !== undefined) focus();
+    else if (t.dataset.focusAction) focusAction(movementById.get(t.dataset.focusAction));
     else if (t.dataset.toggleShown !== undefined) {
       const id = state.page.id;
-      setShown(id, shown.get(id) === false);
+      if (visible(id)) setShown(id, false);
+      else { actionHidden.delete(id); setShown(id, true); }
       renderDetail(); renderBrowse();
-    } else if (t.dataset.isolate !== undefined) {
-      const id = state.page.id;
-      state.isolate = state.isolate === id ? null : id;
-      refreshMuscles(); renderDetail(); renderLayers();
+    } else if (t.dataset.eyeAct) {
+      const id = t.dataset.eyeAct;
+      if (visible(id)) actionHidden.add(id);
+      else { actionHidden.delete(id); if (shown.get(id) === false) shown.set(id, true); }
+      applyShown(id);
+      renderDetail(); renderBrowse();
+    } else if (t.dataset.eyeActGroup) {
+      const mv = movementById.get(state.page.id);
+      if (!mv) return;
+      const g = actionGroups(mv);
+      const ids = (t.dataset.eyeActGroup === 'length' ? g.length : g[t.dataset.eyeActGroup].map(([id]) => id)).filter((id) => byId.has(id));
+      const hide = ids.every(visible);
+      for (const id of ids) {
+        if (hide) actionHidden.add(id);
+        else { actionHidden.delete(id); if (shown.get(id) === false) shown.set(id, true); }
+        applyShown(id);
+      }
+      renderDetail(); renderBrowse();
     }
   });
 
@@ -530,11 +592,16 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   }
 
   // ---------- playback ----------
-  const SWEEP = 2.6;   // seconds for a sweep at normal speed (as in the player)
+  const SWEEP = 3.2;   // seconds for a sweep at normal speed (as in the player)
   function setAction(mv) {
     if (state.action !== mv) {
       state.action = mv;
       state.playing = false; state.resume = null;
+      // a new action: the muscles hidden from the last one show again, and its focus ends
+      state.focus = null;
+      const was = [...actionHidden];
+      actionHidden.clear();
+      was.forEach(applyShown);
     }
     renderTransport();
     refreshMuscles();
@@ -572,10 +639,18 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (p >= 1) { state.resume = null; state.playing = false; renderTransport(); renderDetail(); }
   }
 
-  function rangeEnds(mv) {
-    const r = mv.range, unit = r.unit === 'deg' ? '°' : ` ${r.unit}`;
+  // The two ends of the sweep, as the scrub slider and the detail name them: "50° extension" and
+  // "180° flexion"; the side for the movements that go to one side; long names in words ("long").
+  function rangeEnds(mv, long = false) {
     if (mv.joint === 'radio_ulnar') return mv.movement === 'pronation' ? ['Supinated', 'Pronated'] : ['Pronated', 'Supinated'];
-    return [`${r.from}${unit}`, `${r.to}${unit}`];
+    const { from, to } = mv.ends;
+    const say = (e) => `${e.value}${e.unit}${e.word ? ` ${e.word}` : ''}`;
+    if (SIDED.has(mv.movement)) {
+      const toward = state.which === 'left' ? 'left' : 'right';
+      const away = toward === 'left' ? 'right' : 'left';
+      return [`${to.value}${to.unit} ${long ? 'to the ' : ''}${away}`, `${to.value}${to.unit} ${long ? 'to the ' : ''}${toward}`];
+    }
+    return [say(from), say(to)];
   }
 
   function renderTransport() {
@@ -611,6 +686,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     state.which = b.dataset.side;
     renderTransport();
     refreshMuscles();
+    if (state.page && state.page.kind === 'action') renderDetail();
     // play the pose again on the new side(s)
     if (state.action && state.phase !== 'idle') {
       if (state.playing && !state.resume) player.play(state.action, firing());
@@ -658,6 +734,20 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     out.y = 0.15;
     out.normalize();
     flyTo(target, target.clone().addScaledVector(out, Math.max(0.35, 1.8 * size)));
+  }
+
+  // Focus on an action: frame the joint where it happens (the side or sides under Fire) and fade
+  // what takes no part in it. Pressing it again ends the focus; the camera stays where it is.
+  function focusAction(mv) {
+    if (!mv) return;
+    if (state.action !== mv) setAction(mv);
+    if (state.focus === mv.id) state.focus = null;
+    else {
+      state.focus = mv.id;
+      view.frameJoint(mv, firing());
+    }
+    refreshMuscles();
+    renderDetail();
   }
 
   // ---------- search: one box for muscles and actions ----------
@@ -809,12 +899,6 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (d) { closeMenus(null); $(d.dataset.dialog).showModal(); }
   });
 
-  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-    view.setView(b.dataset.view);
-    closeMenus(null);
-  }));
-  $('view-focus').addEventListener('click', focus);
-  $('phone-focus').addEventListener('click', focus);
 
   // ---------- theme ----------
   function setTheme(t) {
@@ -826,25 +910,32 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   }
   $('theme-btn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 
-  // ---------- layout: split, minimise, single pane, phone sheet ----------
+  // ---------- layout: split, the detail minimised, single pane, phone sheet ----------
+  // On a desktop, Browse always stays open; the detail beside it minimises (Back from the top),
+  // and a tab on the panel's edge opens it again.
   const main = $('main');
   let split = store.get('split', 0.5);
-  let minimized = store.get('minimized', false);
+  let detailMin = false;
   function applySplit() {
     main.style.setProperty('--split', `${(split * 100).toFixed(2)}%`);
-    app.classList.toggle('minimized', minimized && !app.classList.contains('phone'));
-    $('expand-btn').innerHTML = minimized ? ICON.shrink : ICON.expand;
-    $('expand-btn').setAttribute('aria-label', minimized ? 'Show the panels' : 'Minimise the panels');
-    $('expand-btn').title = minimized ? 'Show the panels' : 'Minimise the panels';
+    app.classList.toggle('detail-min', detailMin && !app.classList.contains('phone'));
     requestAnimationFrame(() => view.resize());
   }
-  function setMinimized(v) { minimized = v; store.set('minimized', v); applySplit(); applyPane(); }
-  $('expand-btn').addEventListener('click', () => {
-    if (app.classList.contains('phone')) setSheet(sheet.state === 'peek' ? 'half' : 'peek');
-    else setMinimized(!minimized);
-  });
-  $('rail-open').addEventListener('click', () => setMinimized(false));
-  $('panel-min').addEventListener('click', () => setMinimized(true));
+  function setDetailMin(v) {
+    detailMin = v;
+    applySplit();
+    if (v) state.pane = 'browse';
+    else if (state.page) state.pane = 'detail';
+    applyPane();
+  }
+  $('detail-tab').addEventListener('click', () => setDetailMin(false));
+  // phone: the button in the model's corner lowers or raises the sheet
+  $('expand-btn').addEventListener('click', () => setSheet(sheet.state === 'peek' ? 'half' : 'peek'));
+  function renderSheetBtn() {
+    const low = sheet.state === 'peek';
+    $('expand-btn').innerHTML = low ? ICON.shrink : ICON.expand;
+    $('expand-btn').setAttribute('aria-label', low ? 'Raise the panel' : 'Lower the panel');
+  }
 
   const handle = $('split-handle');
   handle.addEventListener('pointerdown', (e) => {
@@ -868,7 +959,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
 
   // with room for one pane only (a phone, or a narrow panel), Browse and the detail take turns
   function applyPane() {
-    const single = app.classList.contains('phone') || el.panel.clientWidth < 560;
+    const single = app.classList.contains('phone') || (!detailMin && el.panel.clientWidth < 520);
     el.panel.classList.toggle('single', single);
     el.panel.dataset.pane = state.page ? state.pane : 'browse';
   }
@@ -880,6 +971,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     sheet.state = s;
     app.dataset.sheet = s;
     el.panel.style.removeProperty('height');
+    renderSheetBtn();
     requestAnimationFrame(() => view.resize());
   }
   const grab = $('sheet-grab');
@@ -922,8 +1014,10 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '/') { el.searchInput.focus(); e.preventDefault(); }
     else if (e.key === ' ' && !e.target.closest('button')) { if (state.action) (state.playing ? pause() : play()); e.preventDefault(); }
-    else if (e.key === 'f' || e.key === 'F') focus();
-    else if (e.key === '[') setMinimized(!minimized);
+    else if (e.key === 'f' || e.key === 'F') {
+      if (state.page && state.page.kind === 'action') focusAction(movementById.get(state.page.id));
+      else focus();
+    }
     else if (e.key === 'Backspace' && state.page) back();
   });
 
@@ -957,6 +1051,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       all.push(m);
       byId.set(m.id, m);
       if (!shown.has(m.id)) shown.set(m.id, true);
+      applyShown(m.id);
     }
     renderBrowse();
     refreshMuscles();

@@ -19,6 +19,14 @@ const JOINT_NAME = {
 // (OPPOSITE, the movement that undoes each one, and SIDED, the movements that go to one side,
 // come from movements.js)
 const TRUNK_JOINTS = new Set(['spine', 'neck', 'head']);
+// The sides a movement can fire on. A limb's movements: the left, the right or both. The trunk's
+// (the spine, the neck, the head) are one movement of the midline: flexion and extension only both,
+// lateral flexion and rotation only to the left or the right (both at once would cancel out).
+const ALL_SIDES = ['left', 'both', 'right'];
+function sidesFor(mv) {
+  if (!mv || !TRUNK_JOINTS.has(mv.joint)) return ALL_SIDES;
+  return SIDED.has(mv.movement) ? ['left', 'right'] : ['both'];
+}
 
 const TINT = {
   prime: { emissive: 0x7a0a00, color: [1, 1, 1] },
@@ -67,12 +75,15 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   const state = {
     tab: 'muscles',
     page: null,                         // { kind: 'muscle' | 'action', id }
-    history: [],
-    action: null,                       // the movement in the playback bar
-    which: 'right',
+    history: [],                        // the pages reached from inside the detail, for Back
+    closed: false,                      // the detail closed (Back from the top: "All muscles", "All actions")
+    action: null,                       // the movement in the playback bar (the one chosen, or none)
+    which: 'right',                     // the side or sides that fire (one the action allows)
+    pick: 'right',                      // the side last chosen under Fire
+    single: 'right',                    // the one side last chosen (for movements that need one)
     playing: false, phase: 'idle', p: 0,
     resume: null,                       // { t0, p0 } while carrying on after a pause
-    focus: null,                        // the action whose joint is in focus (the rest faded)
+    focus: null,                        // { kind: 'muscle' | 'action', id } in focus (the rest faded)
     layers: { onlyAction: false, colour: true, grid: false },
     pane: 'browse',                     // which pane shows when the panel has room for one
   };
@@ -187,7 +198,11 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   function refreshMuscles() {
     const mv = state.action;
     roles = mv ? rolesFor(mv, firing()) : new Map();
-    const focusing = !!(mv && state.focus === mv.id);
+    const f = state.focus;
+    const focusing = !!(mv && f && f.kind === 'action' && f.id === mv.id);
+    // a muscle in focus: only it stays (on the sides it was framed on), every other muscle and bone fades
+    const fm = f && f.kind === 'muscle' ? byId.get(f.id) : null;
+    const keep = fm ? focusSides(fm) : null;
     for (const m of all) {
       for (const [s, side] of Object.entries(m.sides)) {
         const role = roles.get(`${m.id}|${s}`) || null;
@@ -195,12 +210,13 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
           fadeMesh(mesh, false);
           tintMesh(mesh, state.layers.colour ? role : null);
           if (focusing && !role) fadeMesh(mesh, true);
+          if (fm && !(m === fm && keep.includes(s))) fadeMesh(mesh, true);
           if (role) mesh.layers.enable(4); else mesh.layers.disable(4);
         }
       }
     }
     view.setLayers({ only: state.layers.onlyAction && mv ? 4 : 1 });
-    view.fadeBones(focusing ? mv : null, firing());
+    view.fadeBones(focusing ? mv : fm ? 'all' : null, firing());
     view.setGrid(state.layers.grid);
     el.legend.hidden = !mv || !state.layers.colour;
     el.legend.querySelector('[data-role="length"]').hidden = !mv || ![...roles.values()].includes('length');
@@ -309,9 +325,9 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       store.set('openRegions', [...openRegions]);
       renderBrowse();
     } else if (t.dataset.openMuscle) {
-      open({ kind: 'muscle', id: t.dataset.openMuscle });
+      open({ kind: 'muscle', id: t.dataset.openMuscle }, { from: 'list' });
     } else if (t.dataset.openAction) {
-      open({ kind: 'action', id: t.dataset.openAction });
+      open({ kind: 'action', id: t.dataset.openAction }, { from: 'list' });
     } else if (t.dataset.eyeMuscle) {
       const id = t.dataset.eyeMuscle;
       setShown(id, shown.get(id) === false);
@@ -330,21 +346,29 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   });
 
   // ---------- detail ----------
-  function open(page, { push = true, scroll = true } = {}) {
-    if (push && state.page && !(state.page.kind === page.kind && state.page.id === page.id)) {
+  // Open a muscle or an action. `from` says where it was picked:
+  //   'detail' a link in the detail: Back returns to the page it was picked on;
+  //   'list'   Browse, search or the model: the way back starts again (Back goes to "All muscles"
+  //            or "All actions");
+  //   'back'   Back itself.
+  // Leaving a page ends its focus. Opening a muscle leaves the action that was chosen (the playback
+  // bar then reads "No action chosen"); opening an action chooses it.
+  function open(page, { from = 'detail', scroll = true } = {}) {
+    const same = !!(state.page && state.page.kind === page.kind && state.page.id === page.id);
+    if (from === 'list') state.history = [];
+    else if (from === 'detail' && state.page && !same) {
       state.history.push(state.page);
       if (state.history.length > 50) state.history.shift();
     }
+    if (!same) state.focus = null;
     state.page = page;
+    state.closed = false;
     state.pane = 'detail';
     if (detailMin) setDetailMin(false);
-    if (page.kind === 'action') {
-      const mv = movementById.get(page.id);
-      if (mv && state.action !== mv) setAction(mv);
-    } else if (!state.action) {
-      const m = byId.get(page.id);
-      if (m && m.movements && m.movements.length) setAction(m.movements[0]);
-    }
+    else applySplit();
+    if (page.kind === 'action') setAction(movementById.get(page.id) || null);
+    else if (!same) setAction(null);
+    refreshMuscles();
     renderDetail();
     renderBrowse();
     applyPane();
@@ -352,16 +376,28 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (app.classList.contains('phone') && sheet.state === 'peek') setSheet('half');
   }
 
-  // Back steps along the way you came; from the top ("All muscles", "All actions") it closes the
-  // detail on a phone (Browse shows instead) and minimises it on a desktop.
+  // Back steps along the pages reached from inside the detail; from the top ("All muscles", "All
+  // actions") it closes the detail: the muscle or action is left, the way back is cleared and any
+  // focus ends. (Minimising, from the tab on the detail's edge, keeps all of that.)
   function back() {
     const prev = state.history.pop();
-    if (prev) open(prev, { push: false });
-    else {
-      state.pane = 'browse';
-      if (!app.classList.contains('phone')) setDetailMin(true);
-      applyPane();
-    }
+    if (prev) open(prev, { from: 'back' });
+    else closeDetail();
+  }
+
+  function closeDetail() {
+    state.page = null;
+    state.history = [];
+    state.focus = null;
+    state.closed = true;
+    state.pane = 'browse';
+    detailMin = false;
+    setAction(null);
+    refreshMuscles();
+    renderDetail();
+    renderBrowse();
+    applySplit();
+    applyPane();
   }
 
   const chev = ICON.chevR;
@@ -399,13 +435,14 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     const mvs = (m && m.movements) || movements.filter((mv) => membersOf(mv).has(id));
     const lengthens = movements.filter((mv) => !SIDED.has(mv.movement) && lengtheningOf(mv).includes(id));
     const isShown = visible(id);
+    const focused = !!(state.focus && state.focus.kind === 'muscle' && state.focus.id === id);
     let html = crumbs();
     html += `<div class="kicker">Muscle${m ? ` · ${esc(m.region)}` : ''}</div>
       <h2 class="title">${esc(labelOf(id))}</h2>
       <div class="subtitle">${m ? esc(m.group) : ''}${m && m.gray ? ` · Gray's Anatomy: ${esc(m.gray)}` : ''}</div>
       <div class="actions-bar">
-        <button class="btn" data-focus ${m ? '' : 'disabled'}>${ICON.target}Focus</button>
         <button class="btn ${isShown ? '' : 'off'}" data-toggle-shown ${m ? '' : 'disabled'}>${isShown ? ICON.eye : ICON.eyeoff}${isShown ? 'Shown' : 'Hidden'}</button>
+        <button class="btn ${focused ? 'on' : ''}" data-focus aria-pressed="${focused}" ${m ? '' : 'disabled'} title="Frame the ${esc(labelOf(id).toLowerCase())} and fade everything else (F)">${ICON.target}Focus</button>
       </div>`;
     if (mvs.length) {
       html += `<section class="section"><h3>Actions <span class="c">${mvs.length}</span></h3><div class="list">`;
@@ -473,7 +510,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     const prime = g.prime, helpers = g.helper, length = g.length;
     const r = mv.range;
     const cur = state.action === mv;
-    const focused = cur && state.focus === mv.id;
+    const focused = cur && !!state.focus && state.focus.kind === 'action' && state.focus.id === mv.id;
     const [a, b] = rangeEnds(mv, true);
     let html = crumbs();
     html += `<div class="kicker">Action · ${esc(JOINT_NAME[mv.joint] || mv.joint)}</div>
@@ -501,7 +538,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
       html += '<section class="section"><h3><i class="dot length"></i>Lengthening</h3><div class="note">The same muscles of the other side lengthen.</div></section>';
     }
     const played = mv.whole
-      ? `The whole range, once: from ${a} to ${b}${SIDED.has(mv.movement) ? ' (the side chosen under Fire; the right for Both)' : ''}.`
+      ? `The whole range, once: from ${a} to ${b}${SIDED.has(mv.movement) ? ' (toward the side chosen under Fire)' : ''}.`
       : `From ${a} to ${b}, once.`;
     html += `<section class="section"><h3>How it is played</h3><div class="note"><p><b>Played:</b> ${esc(played)}</p><p><b>Table range:</b> ${esc(spanOf(mv))}</p>${mv.note ? `<p><b>Table note:</b> ${esc(mv.note)}</p>` : ''}</div></section>`;
     return html;
@@ -518,6 +555,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   function renderDetail() {
     const p = state.page;
     el.detail.innerHTML = !p ? emptyDetail() : p.kind === 'muscle' ? muscleDetail(p.id) : actionDetail(p.id);
+    $('detail-collapse').hidden = !p;
   }
 
   el.detail.addEventListener('click', (e) => {
@@ -597,14 +635,34 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     if (state.action !== mv) {
       state.action = mv;
       state.playing = false; state.resume = null;
-      // a new action: the muscles hidden from the last one show again, and its focus ends
-      state.focus = null;
+      // a new action (or none): the muscles hidden from the last one show again, and its focus ends
+      if (state.focus && state.focus.kind === 'action') state.focus = null;
       const was = [...actionHidden];
       actionHidden.clear();
       was.forEach(applyShown);
+      // the playback bar starts again with it: the body goes back to rest and the slider to its start
+      if (player.busy) player.reset();
+      state.p = 0;
+      el.scrub.value = 0;
+      el.scrub.style.setProperty('--p', '0%');
+      fitSide();
     }
     renderTransport();
     refreshMuscles();
+  }
+
+  // the side that fires: the one last chosen, if the action allows it; Both otherwise, or (for a
+  // movement to one side) the one side last chosen
+  function fitSide() {
+    const ok = sidesFor(state.action);
+    state.which = ok.includes(state.pick) ? state.pick : ok.includes('both') ? 'both' : state.single;
+  }
+  function chooseSide(side) {
+    state.pick = side;
+    if (side !== 'both') state.single = side;
+    const was = state.which;
+    fitSide();
+    return state.which !== was;
   }
 
   function play() {
@@ -665,10 +723,16 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     el.scrub.disabled = !mv;
     const [a, b] = mv ? rangeEnds(mv) : ['', ''];
     el.from.textContent = a; el.to.textContent = b;
+    const ok = sidesFor(mv);
     el.sides.querySelectorAll('button').forEach((x) => {
       const on = x.dataset.side === state.which;
+      const can = ok.includes(x.dataset.side);
       x.classList.toggle('on', on);
       x.setAttribute('aria-pressed', String(on));
+      x.disabled = !can;
+      x.title = can ? x.dataset.title : x.dataset.side === 'both'
+        ? `${mv.label} goes to one side: choose left or right`
+        : `${mv.label} is one movement of the midline: both sides`;
     });
   }
 
@@ -680,13 +744,14 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     player.scrub(state.action, firing(), el.scrub.value / 1000);
     renderTransport();
   });
+  el.sides.querySelectorAll('button').forEach((x) => { x.dataset.title = x.title; });
   el.sides.addEventListener('click', (e) => {
     const b = e.target.closest('[data-side]');
-    if (!b) return;
-    state.which = b.dataset.side;
+    if (!b || b.disabled) return;
+    chooseSide(b.dataset.side);
     renderTransport();
     refreshMuscles();
-    if (state.page && state.page.kind === 'action') renderDetail();
+    renderDetail();
     // play the pose again on the new side(s)
     if (state.action && state.phase !== 'idle') {
       if (state.playing && !state.resume) player.play(state.action, firing());
@@ -700,8 +765,10 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   function showProgress(info) {
     state.phase = info.phase;
     state.p = info.p;
-    if (document.activeElement !== el.scrub) el.scrub.value = Math.round(info.p * 1000);
-    el.scrub.style.setProperty('--p', `${info.p * 100}%`);
+    // (going home to rest, the slider is already back at its start)
+    const p = info.phase === 'home' || info.phase === 'idle' ? 0 : info.p;
+    if (document.activeElement !== el.scrub) el.scrub.value = Math.round(p * 1000);
+    el.scrub.style.setProperty('--p', `${p * 100}%`);
     if (state.action) {
       el.tpReadout.textContent = info.phase === 'idle' ? 'At rest' : `${describePose(info.pose, info.rest, info.movement && info.movement.joint)} · ${state.which === 'both' ? 'both sides' : `${state.which} side`}`;
     }
@@ -712,16 +779,26 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   }
 
   // ---------- focus ----------
-  // Look at the muscle from the side of the body it lies on.
+  // the sides of a muscle that focus frames: those under Fire (both for Both, or for a muscle of the midline)
+  const focusSides = (m) => (state.which === 'both' || !m.sides[state.which] ? Object.keys(m.sides) : [state.which]);
+
+  // Focus on the muscle that is open: frame the whole muscle, from the side of the body it lies on,
+  // and fade every other muscle and bone. Pressing it again ends the focus; the camera stays put.
   function focus() {
     const id = state.page && state.page.kind === 'muscle' ? state.page.id : null;
     const m = id && byId.get(id);
     if (!m) return;
-    const which = state.which;
-    const sides = which === 'both' || !m.sides[which] ? Object.keys(m.sides) : [which];
+    if (state.focus && state.focus.kind === 'muscle' && state.focus.id === id) {
+      state.focus = null;
+      refreshMuscles(); renderDetail();
+      return;
+    }
+    state.focus = { kind: 'muscle', id };
+    const sides = focusSides(m);
     const box = new THREE.Box3();
     for (const s of sides) for (const p of m.sides[s].parts) {
       p.updateWorldMatrix(true, false);
+      if (!p.geometry.boundingBox) p.geometry.computeBoundingBox();
       box.union(p.geometry.boundingBox.clone().applyMatrix4(p.matrixWorld));
     }
     const target = box.getCenter(new THREE.Vector3());
@@ -734,6 +811,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     out.y = 0.15;
     out.normalize();
     flyTo(target, target.clone().addScaledVector(out, Math.max(0.35, 1.8 * size)));
+    refreshMuscles(); renderDetail();
   }
 
   // Focus on an action: frame the joint where it happens (the side or sides under Fire) and fade
@@ -741,9 +819,9 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   function focusAction(mv) {
     if (!mv) return;
     if (state.action !== mv) setAction(mv);
-    if (state.focus === mv.id) state.focus = null;
+    if (state.focus && state.focus.kind === 'action' && state.focus.id === mv.id) state.focus = null;
     else {
-      state.focus = mv.id;
+      state.focus = { kind: 'action', id: mv.id };
       view.frameJoint(mv, firing());
     }
     refreshMuscles();
@@ -828,7 +906,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     el.searchInput.value = '';
     el.results.hidden = true;
     el.searchInput.blur();
-    open({ kind: h.kind, id: h.id });
+    open({ kind: h.kind, id: h.id }, { from: 'list' });
   }
   el.searchInput.addEventListener('input', () => { active = 0; renderResults(); });
   el.searchInput.addEventListener('focus', renderResults);
@@ -917,8 +995,11 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
   let split = store.get('split', 0.5);
   let detailMin = false;
   function applySplit() {
+    const phone = app.classList.contains('phone');
     main.style.setProperty('--split', `${(split * 100).toFixed(2)}%`);
-    app.classList.toggle('detail-min', detailMin && !app.classList.contains('phone'));
+    // minimised (the tab on the edge opens it again as it was) or closed (nothing to open again)
+    app.classList.toggle('detail-min', (detailMin || state.closed) && !phone);
+    app.classList.toggle('detail-closed', state.closed && !phone);
     requestAnimationFrame(() => view.resize());
   }
   function setDetailMin(v) {
@@ -929,6 +1010,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     applyPane();
   }
   $('detail-tab').addEventListener('click', () => setDetailMin(false));
+  $('detail-collapse').addEventListener('click', () => setDetailMin(true));
   // phone: the button in the model's corner lowers or raises the sheet
   $('expand-btn').addEventListener('click', () => setSheet(sheet.state === 'peek' ? 'half' : 'peek'));
   function renderSheetBtn() {
@@ -959,7 +1041,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
 
   // with room for one pane only (a phone, or a narrow panel), Browse and the detail take turns
   function applyPane() {
-    const single = app.classList.contains('phone') || (!detailMin && el.panel.clientWidth < 520);
+    const single = app.classList.contains('phone') || (!detailMin && !state.closed && el.panel.clientWidth < 520);
     el.panel.classList.toggle('single', single);
     el.panel.dataset.pane = state.page ? state.pane : 'browse';
   }
@@ -1026,10 +1108,9 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     for (const m of all) {
       for (const [side, ms] of Object.entries(m.sides)) {
         if (ms.meshes.includes(mesh)) {
-          if (!state.page || state.page.kind !== 'muscle' || state.page.id !== m.id) open({ kind: 'muscle', id: m.id });
-          if (state.which !== 'both' && state.which !== side && m.sides.left && m.sides.right) {
-            state.which = side;
-            renderTransport(); refreshMuscles();
+          if (!state.page || state.page.kind !== 'muscle' || state.page.id !== m.id) open({ kind: 'muscle', id: m.id }, { from: 'list' });
+          if (state.which !== 'both' && state.which !== side && m.sides.left && m.sides.right && chooseSide(side)) {
+            renderTransport(); refreshMuscles(); renderDetail();
           }
           return;
         }

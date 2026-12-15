@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=31';
+import { createUI } from './ui.js?v=32';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
 import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=29';
 import { createPlayer, movementsFrom } from './movements.js?v=31';
@@ -593,9 +593,10 @@ function frameJoint(mv, sides) {
   flyTo(look, look.clone().addScaledVector(dir, distance));
 }
 
-// fade the bones that take no part in the movement (null: none faded)
+// fade the bones that take no part in the movement (null: none faded; 'all': every bone, for a
+// muscle in focus)
 function fadeBones(mv, sides) {
-  const keep = mv ? bonesOfJoint(mv.joint, sides) : null;
+  const keep = mv === 'all' ? new Set() : mv ? bonesOfJoint(mv.joint, sides) : null;
   for (const obj of pickable) {
     if (obj.userData.kind === 'muscle') continue;
     const faint = !!(keep && !keep.has(obj.userData.id));
@@ -605,68 +606,114 @@ function fadeBones(mv, sides) {
   }
 }
 
-// ---------- the camera height slider ----------
-// It raises or lowers the camera and the point it looks at together, so the view keeps its
-// direction: at the bottom it looks at the feet, at the top at the head. It follows the camera
-// when that moves any other way.
-const heightEl = document.getElementById('height');
-const heightTrack = heightEl.querySelector('.track');
-const heightSpan = () => {
-  const box = skeletonRoot ? new THREE.Box3().setFromObject(skeletonRoot) : null;
-  return box ? [box.min.y + 0.05, box.max.y - 0.08] : [0.05, 1.6];
-};
-let heightRange = null;
-let shownHeight = null;
-function setHeight(v) {
-  if (!skeletonRoot) return;
-  heightRange = heightRange || heightSpan();
-  const [lo, hi] = heightRange;
-  const y = lo + Math.min(1, Math.max(0, v)) * (hi - lo);
-  const dy = y - controls.target.y;
+// ---------- the camera sliders ----------
+// Up and down (vertical) and left and right (horizontal): each moves the camera and the point it
+// looks at together, so the view keeps its direction. Up and down runs from looking at the feet to
+// looking at the head; left and right runs across the body, square to the way the camera looks.
+// Both follow the camera when it moves any other way (an orbit turns the left-right axis with it).
+function cameraSlider(el, { vertical, read, write, text }) {
+  const track = el.querySelector('.track');
+  let shown = null;
+  function sync() {
+    const v = read();
+    if (v === null || (shown !== null && Math.abs(v - shown) < 0.002)) return;
+    shown = v;
+    track.style.setProperty('--h', `${(v * 100).toFixed(1)}%`);
+    el.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+    el.setAttribute('aria-valuetext', text(v));
+  }
+  const set = (v) => write(Math.min(1, Math.max(0, v)));
+  el.addEventListener('pointerdown', (e) => {
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('drag');
+    const at = (ev) => {
+      const r = track.getBoundingClientRect();
+      set(vertical ? (r.bottom - ev.clientY) / r.height : (ev.clientX - r.left) / r.width);
+    };
+    at(e);
+    const up = () => {
+      el.classList.remove('drag');
+      el.removeEventListener('pointermove', at);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', at);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    e.preventDefault();
+  });
+  el.addEventListener('keydown', (e) => {
+    const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 }[e.key];
+    if (e.key === 'Home') set(0);
+    else if (e.key === 'End') set(1);
+    else if (step) set((shown ?? 0.5) + step);
+    else return;
+    e.preventDefault();
+  });
+  el.addEventListener('wheel', (e) => {
+    const d = vertical ? -e.deltaY : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY);
+    set((shown ?? 0.5) + Math.sign(d) * 0.04);
+    e.preventDefault();
+  }, { passive: false });
+  return { sync };
+}
+
+// the body's extent: its height, and its centre and half-width across
+let bodySpan = null;
+function bodyExtent() {
+  if (!bodySpan && skeletonRoot) {
+    const box = new THREE.Box3().setFromObject(skeletonRoot);
+    const size = box.getSize(new THREE.Vector3());
+    bodySpan = { lo: box.min.y + 0.05, hi: box.max.y - 0.08, centre: box.getCenter(new THREE.Vector3()), half: Math.max(size.x, size.z) / 2 + 0.1 };
+  }
+  return bodySpan;
+}
+// shift the camera and its target together
+function shiftCamera(d) {
   tween = null;
-  controls.target.y += dy;
-  camera.position.y += dy;
+  controls.target.add(d);
+  camera.position.add(d);
   controls.update();
 }
-function syncHeight() {
-  if (!skeletonRoot) return;
-  heightRange = heightRange || heightSpan();
-  const [lo, hi] = heightRange;
-  const v = Math.min(1, Math.max(0, (controls.target.y - lo) / (hi - lo)));
-  if (shownHeight !== null && Math.abs(v - shownHeight) < 0.002) return;
-  shownHeight = v;
-  heightTrack.style.setProperty('--h', `${(v * 100).toFixed(1)}%`);
-  heightEl.setAttribute('aria-valuenow', String(Math.round(v * 100)));
-  heightEl.setAttribute('aria-valuetext', v < 0.2 ? 'Feet' : v > 0.85 ? 'Head' : `${Math.round(v * 100)}%`);
+// the camera's left-to-right direction, level with the floor
+const across = new THREE.Vector3();
+function acrossAxis() {
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements;
+  across.set(e[0], 0, e[2]);
+  if (across.lengthSq() < 1e-8) across.set(1, 0, 0);
+  return across.normalize();
 }
-heightEl.addEventListener('pointerdown', (e) => {
-  heightEl.setPointerCapture(e.pointerId);
-  heightEl.classList.add('drag');
-  const at = (ev) => {
-    const r = heightTrack.getBoundingClientRect();
-    setHeight((r.bottom - ev.clientY) / r.height);
-  };
-  at(e);
-  const up = () => {
-    heightEl.classList.remove('drag');
-    heightEl.removeEventListener('pointermove', at);
-    heightEl.removeEventListener('pointerup', up);
-    heightEl.removeEventListener('pointercancel', up);
-  };
-  heightEl.addEventListener('pointermove', at);
-  heightEl.addEventListener('pointerup', up);
-  heightEl.addEventListener('pointercancel', up);
-  e.preventDefault();
+
+const heightSlider = cameraSlider(document.getElementById('height'), {
+  vertical: true,
+  read: () => {
+    const b = bodyExtent();
+    return b ? Math.min(1, Math.max(0, (controls.target.y - b.lo) / (b.hi - b.lo))) : null;
+  },
+  write: (v) => {
+    const b = bodyExtent();
+    if (b) shiftCamera(new THREE.Vector3(0, b.lo + v * (b.hi - b.lo) - controls.target.y, 0));
+  },
+  text: (v) => (v < 0.2 ? 'Down, at the feet' : v > 0.85 ? 'Up, at the head' : `${Math.round(v * 100)}%`),
 });
-heightEl.addEventListener('keydown', (e) => {
-  const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 }[e.key];
-  if (e.key === 'Home') setHeight(0);
-  else if (e.key === 'End') setHeight(1);
-  else if (step) setHeight((shownHeight ?? 0.5) + step);
-  else return;
-  e.preventDefault();
+const panSlider = cameraSlider(document.getElementById('pan'), {
+  vertical: false,
+  read: () => {
+    const b = bodyExtent();
+    if (!b) return null;
+    const x = new THREE.Vector3().subVectors(controls.target, b.centre).dot(acrossAxis());
+    return Math.min(1, Math.max(0, (x / b.half + 1) / 2));
+  },
+  write: (v) => {
+    const b = bodyExtent();
+    if (!b) return;
+    const axis = acrossAxis();
+    const x = new THREE.Vector3().subVectors(controls.target, b.centre).dot(axis);
+    shiftCamera(axis.clone().multiplyScalar((v * 2 - 1) * b.half - x));
+  },
+  text: (v) => (Math.abs(v - 0.5) < 0.03 ? 'Centre' : v < 0.5 ? `${Math.round((0.5 - v) * 200)}% left` : `${Math.round((v - 0.5) * 200)}% right`),
 });
-heightEl.addEventListener('wheel', (e) => { setHeight((shownHeight ?? 0.5) - Math.sign(e.deltaY) * 0.04); e.preventDefault(); }, { passive: false });
 
 // ---------- loop ----------
 function resize() {
@@ -713,7 +760,8 @@ renderer.setAnimationLoop((now) => {
   stepTween(now);
   controls.update();
   updateHover();
-  syncHeight();
+  heightSlider.sync();
+  panSlider.sync();
   renderer.render(scene, camera);
   stepFps(now);
 });

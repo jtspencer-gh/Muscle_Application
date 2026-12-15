@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=31">
+  <link rel="stylesheet" href="style.css?v=32">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E">
   <script type="importmap">
     {
@@ -38,6 +38,7 @@
       <div class="results" id="search-results" role="listbox" hidden></div>
     </div>
     <div class="tb-right">
+      <div class="fps" id="fps" hidden></div>
       <button class="iconbtn" id="theme-btn" aria-label="Switch theme"></button>
       <button class="iconbtn" data-menu="more-menu" aria-label="More" title="More">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
@@ -70,6 +71,9 @@
       <button class="detail-tab" id="detail-tab" aria-label="Open the detail" title="Open the detail">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </button>
+      <button class="detail-collapse" id="detail-collapse" aria-label="Minimise the detail" title="Minimise the detail">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+      </button>
     </section>
 
     <div class="handle" id="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize the panels" tabindex="0"><i></i></div>
@@ -79,6 +83,12 @@
 
       <div class="float tools-float">
         <div class="tools-row">
+          <div class="pan pill" id="pan" role="slider" tabindex="0" aria-orientation="horizontal" aria-label="Camera left and right"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="Move the camera left or right, still looking the same way">
+            <span class="cap" aria-hidden="true">Left</span>
+            <span class="track" aria-hidden="true"><i class="fill"></i><i class="thumb"></i></span>
+            <span class="cap" aria-hidden="true">Right</span>
+          </div>
           <div class="pill">
             <button class="iconbtn" data-menu="layers-menu" aria-label="Layers" title="Layers">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
@@ -93,12 +103,11 @@
             <button class="mi" role="menuitemcheckbox" data-layer="grid">Floor grid<span class="sw"></span></button>
           </div>
         </div>
-        <div class="fps" id="fps" hidden></div>
-        <div class="height pill" id="height" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Camera height"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="Camera height: drag up to look at the head, down to look at the feet">
-          <span class="cap" aria-hidden="true">Head</span>
+        <div class="height pill" id="height" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Camera up and down"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" title="Move the camera up or down, still looking the same way">
+          <span class="cap" aria-hidden="true">Up</span>
           <span class="track" aria-hidden="true"><i class="fill"></i><i class="thumb"></i></span>
-          <span class="cap" aria-hidden="true">Feet</span>
+          <span class="cap" aria-hidden="true">Down</span>
         </div>
       </div>
 
@@ -150,11 +159,11 @@
     <dl class="keys">
       <dt><span class="kbd">/</span></dt><dd>Search muscles and actions</dd>
       <dt><span class="kbd">Space</span></dt><dd>Play or pause</dd>
-      <dt><span class="kbd">F</span></dt><dd>Focus on the muscle, or on the action's joint</dd>
+      <dt><span class="kbd">F</span></dt><dd>Focus on the muscle, or on the action's joint (again to end it)</dd>
       <dt><span class="kbd">Backspace</span></dt><dd>Back</dd>
       <dt><span class="kbd">Esc</span></dt><dd>Close search and menus</dd>
     </dl>
-    <p class="muted">Model: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan, the slider on the right to raise or lower the camera. Click a muscle to open it, or a bone to name it.</p>
+    <p class="muted">Model: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan, the sliders at the top right to move the camera up and down or left and right. Click a muscle to open it, or a bone to name it.</p>
     <form method="dialog"><button class="btn">Close</button></form>
   </dialog>
 </div>
@@ -162,6 +171,6 @@
 <!-- ?v=… makes a browser fetch the new scripts after a release instead of mixing cached old ones
      with new ones. Bump it (here and in the imports) whenever a file changes; files that didn't
      change keep their version. -->
-<script type="module" src="js/main.js?v=31"></script>
+<script type="module" src="js/main.js?v=32"></script>
 </body>
 </html>

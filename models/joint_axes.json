@@ -1,15 +1,17 @@
 {
   "units": "metres, +Y up, the body faces +Z (see README)",
   "side": "right; the viewer mirrors X for the left",
-  "source": "Fitted to the Z-Anatomy bone meshes by tools/build_muscles.py at commit 9797498 (the earlier animated version): a surface of revolution fitted to the humeral articular surface (capitulum and trochlea) for the elbow, and to the radial head and the ulnar head for the forearm.",
-  "fit": { "elbow_fit_rms_mm": 0.69, "radial_head_fit_rms_mm": 0.78, "ulnar_head_fit_rms_mm": 0.16, "capitulum_radius_mm": 11.9, "trochlea_radius_mm": 13.6 },
+  "source": "Fitted to the Z-Anatomy bone meshes by tools/build_muscles.py at commit 9797498 (the earlier animated version): a surface of revolution fitted to the humeral articular surface (capitulum and trochlea) for the elbow, and to the radial head and the ulnar head for the forearm. The axis the forearm turns about (pronation) is fitted by tools/fit_forearm_axis.py, through the centres of the radial head and the ulnar head.",
+  "fit": { "elbow_fit_rms_mm": 0.69, "radial_head_fit_rms_mm": 0.78, "ulnar_head_fit_rms_mm": 0.16, "capitulum_radius_mm": 11.9, "trochlea_radius_mm": 13.6, "pronation_radial_head_radius_mm": 11.2, "pronation_radial_head_rms_mm": 0.24, "pronation_ulnar_head_radius_mm": 6.1, "pronation_ulnar_head_rms_mm": 0.73 },
   "arm": {
     "shoulder_centre": [-0.1688, 1.3823, -0.0265],
     "elbow_point": [-0.237644, 1.108947, -0.039951],
     "elbow_axis": [-0.936153, 0.235407, -0.261152],
     "forearm_point": [-0.232808, 1.106472, -0.033102],
     "forearm_axis": [-0.060445, -0.979303, 0.193161],
-    "ulnar_head": [-0.247623, 0.86645, 0.014241]
+    "ulnar_head": [-0.247623, 0.86645, 0.014241],
+    "pronation_point": [-0.238444, 1.086089, -0.03092],
+    "pronation_axis": [-0.037718, -0.978338, 0.203549]
   },
   "hand": {
     "source": "Fitted to the bones in models/skeleton.glb by tools/fit_hand_axes.py (see its notes).",

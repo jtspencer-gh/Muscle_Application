@@ -41,9 +41,8 @@ import * as THREE from 'three';
 //     and each other.
 //   * Tendons keep their length; the fleshy belly takes up all of the change in length.
 //   * Each cross-section is carried along the curve with a frame that starts as the origin
-//     bone's and is turned about the curve to end as the insertion bone's, so a muscle that
-//     crosses the forearm's turning axis winds and unwinds. Beyond its ends, the muscle rides
-//     rigidly on the end's bone.
+//     bone's and is turned about the curve to end as the insertion bone's. Beyond its ends,
+//     the muscle rides rigidly on the end's bone.
 //   * A working muscle's belly thickens as it shortens (muscle keeps its volume) and a little
 //     with the effort itself. The growth is about the deep side of each cross-section (the side
 //     toward the bone), so the belly rises away from the bone instead of sinking into it.
@@ -55,8 +54,15 @@ import * as THREE from 'three';
 //     the head of the capitate. So the tendons keep their distance from the wrist's centre and
 //     wrap round it, as the retinacula hold them, instead of cutting across the bend; those on
 //     the outside of the bend lengthen and those on the inside shorten, and the belly takes it.
-//   * The pronator quadratus and the supinator only wind round the forearm's turning axis: each
-//     point turns about the axis by how much nearer it lies to the radius than to the ulna.
+//   * A muscle whose insertion turns with the radius (on the radius, or past the wrist on the
+//     hand) is shaped as if the forearm were fully supinated, then wound round the forearm's
+//     turning axis (setUpTwist): each vertex turns about the axis by its own share of the
+//     radius' turn, so it keeps its distance from the axis and spirals round the ulna instead
+//     of cutting across the forearm. The share is none at the origin and all at the insertion;
+//     in between, what lies on the humerus or the ulna stays with them, and what lies clear of
+//     them wrings evenly from the head of the radius to the wrist. The belly takes the change in
+//     length: the wound path's, or, for a muscle pulled straight between its attachments
+//     (TAUT), the change in their distance.
 // With the bones at rest and the muscle at rest, the shape is exactly the source mesh (but for the
 // carrying angle's turn at the elbow, which the rest pose has).
 
@@ -67,6 +73,9 @@ const HEAD_CLEAR = 0.03;      // how far from the centre of the humeral head suc
 const ELBOW_ZONE = 0.025;     // half the length of the stretch of a muscle that bends round the elbow
 const ELBOW_INSIDE_ZONE = 0.045;   // the same, on the inside of the bend
 const ORIGIN_ZONE = 0.015;    // the stretch over which a muscle from an epicondyle turns
+const TWIST_TOUCH = 0.006;    // how quickly a bone's hold on the forearm's soft parts fades with distance (twist)
+const TWIST_FREE = 0.012;     // the distance at which the forearm's even wring counts as much as a bone's hold
+const TWIST_END = 0.02;       // the stretch at each end of a forearm muscle over which it comes to ride on its bone
 const ELBOW_SIDE = 0.004;     // nearer the elbow's axis than this, a muscle turns round it on neither side
 const CARRY = 12;             // the carrying angle with the elbow straight, degrees
 const CARRY_FADE = 120;       // the elbow angle by which it has eased back to the source's
@@ -104,6 +113,12 @@ export const ATTACHMENTS = {
   extensor_indicis: ['Ulna', 'Second metacarpal bone', 'digits'],
 };
 
+// The muscles that pull straight between the humerus or the ulna and the radius as the forearm
+// turns: their length, as the forearm turns, is their attachments' distance (the radius carries
+// the insertion round the turning axis), not the wound path's (the forearm's turn shortens the
+// pronator teres and the pronator quadratus in pronation and the biceps in supination; it
+// carries the brachioradialis' insertion round, the styloid, from either end toward mid-way).
+export const TAUT = new Set(['pronator_teres', 'pronator_quadratus', 'biceps_brachii', 'brachioradialis']);
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -125,8 +140,12 @@ export class ArmRig {
     this.shoulder = v(axes.shoulder_centre);
     this.elbowPoint = v(axes.elbow_point);
     this.elbowAxis = v(axes.elbow_axis).normalize();
-    this.forearmPoint = v(axes.forearm_point);
-    this.forearmAxis = v(axes.forearm_axis).normalize();
+    // the axis the radius turns about, through the centres of the radial head and the ulnar head
+    // (tools/fit_forearm_axis.py); the forearm's long line, for the wrist's axes (below), is the
+    // first fit's
+    this.forearmPoint = v(axes.pronation_point || axes.forearm_point);
+    this.forearmAxis = v(axes.pronation_axis || axes.forearm_axis).normalize();
+    const forearmLine = v(axes.forearm_axis).normalize();
     this.ulnarHead = v(axes.ulnar_head);
     const s = side === 'right' ? 'r' : 'l';
     this.humerus = bones.get(`Humerus.${s}`);
@@ -163,7 +182,7 @@ export class ArmRig {
     const at = (id) => bones.get(`${id}.${s}`).getWorldPosition(new THREE.Vector3());
     this.wristPoint = at('Capitate bone');
     this.handTip = at('Proximal phalanx of third finger of hand');   // head of the third metacarpal
-    const down = this.forearmAxis.clone().multiplyScalar(this.forearmAxis.y > 0 ? -1 : 1);   // toward the hand
+    const down = forearmLine.clone().multiplyScalar(forearmLine.y > 0 ? -1 : 1);   // toward the hand
     this.forearmDown = down;
     const across = at('Fifth metacarpal bone').sub(at('Second metacarpal bone'));
     this.flexAxis = across.addScaledVector(down, -across.dot(down)).normalize();
@@ -401,11 +420,12 @@ export class ArmRig {
   // axis it turns about now and the signed angle it has turned through, for following the
   // wind of a muscle round the forearm past half a turn.
   // skipElbow: leave out the elbow (for a path found as if it had not turned; bendAtElbow).
-  jointsBetween(originBone, insertBone, skipElbow = false) {
+  // skipForearm: leave out the forearm's turn (for a muscle wound round it after; MuscleDeformer.twist).
+  jointsBetween(originBone, insertBone, skipElbow = false, skipForearm = false) {
     const out = [];
     for (const [node, axis, point, angle] of [
       ...(skipElbow ? [] : [[this.elbow, this.elbowAxis, this.elbowPoint, this.sgnE * (this.pose.elbow - this.restElbow) * DEG]]),
-      [this.forearm, this.forearmAxis, this.forearmPoint, this.sgnP * this.pose.pron * DEG],
+      ...(skipForearm ? [] : [[this.forearm, this.forearmAxis, this.forearmPoint, this.sgnP * this.pose.pron * DEG]]),
       [this.wristFlex, this.flexAxis, this.wristPoint, this.sgnF * this.pose.flex * DEG],
       [this.wristDev, this.devAxis, this.wristPoint, this.sgnD * this.pose.dev * DEG],
     ]) {
@@ -414,6 +434,15 @@ export class ArmRig {
       out.push([w, angle, node.getWorldPosition(new THREE.Vector3())]);
     }
     return out;
+  }
+
+  // The forearm's turn now (pronation from full supination): the turning axis in the world, a point
+  // on it, the angle (radians, about that axis), and U, the world turn that undoes it.
+  forearmTurn() {
+    const axis = this.forearmAxis.clone().transformDirection(this.forearm.parent.matrixWorld);
+    const point = this.forearm.getWorldPosition(new THREE.Vector3());
+    const angle = this.sgnP * this.pose.pron * DEG;
+    return { axis, point, angle, U: rotAbout(point, axis, -angle) };
   }
 
   // The bones' long axes at rest, to tell which side of a muscle faces the bone.
@@ -799,6 +828,47 @@ function boneWorldPoints(bone, rest, box) {
   return out;
 }
 
+// The distance from each point of P to the nearest of the points Q (both flat x, y, z), found
+// through a grid of 1 cm cells; capped at 10 cm.
+function nearestDistances(P, Q, box) {
+  const n = P.length / 3, out = new Float32Array(n).fill(0.1);
+  if (!Q.length) return out;
+  const C = 0.01, o = box.min;
+  const nx = Math.ceil((box.max.x - o.x) / C) + 1, ny = Math.ceil((box.max.y - o.y) / C) + 1, nz = Math.ceil((box.max.z - o.z) / C) + 1;
+  const cell = (x, y, z) => {
+    const i = Math.min(nx - 1, Math.max(0, Math.floor((x - o.x) / C))), j = Math.min(ny - 1, Math.max(0, Math.floor((y - o.y) / C))), k = Math.min(nz - 1, Math.max(0, Math.floor((z - o.z) / C)));
+    return [i, j, k];
+  };
+  const grid = new Map();
+  for (let q = 0; q < Q.length; q += 3) {
+    const [i, j, k] = cell(Q[q], Q[q + 1], Q[q + 2]);
+    const key = i + nx * (j + ny * k);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(q);
+  }
+  for (let v = 0; v < n; v++) {
+    const x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
+    const [ci, cj, ck] = cell(x, y, z);
+    let best = Infinity;
+    for (let r = 0; r <= 10; r++) {
+      if (best < ((r - 1) * C) ** 2) break;
+      for (let k = ck - r; k <= ck + r; k++) for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj), Math.abs(k - ck)) !== r) continue;
+        if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
+        const list = grid.get(i + nx * (j + ny * k));
+        if (!list) continue;
+        for (const q of list) {
+          const dx = x - Q[q], dy = y - Q[q + 1], dz = z - Q[q + 2];
+          const d = dx * dx + dy * dy + dz * dz;
+          if (d < best) best = d;
+        }
+      }
+    }
+    if (best < Infinity) out[v] = Math.min(0.1, Math.sqrt(best));
+  }
+  return out;
+}
+
 // Centre of the part of the muscle that lies on the bone: the vertices within 4 mm of the
 // closest approach to the bone.
 function contactCentre(P, bonePts) {
@@ -855,7 +925,7 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null, hipBlend = null }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, taut = false, beyondId = null, joins = false, shoulder = null, partW = null, hipBlend = null }) {
     this.mesh = mesh;
     this.rig = rig;
     // A muscle from the scapula (the biceps, the triceps' long head) crosses the shoulder joint
@@ -910,14 +980,12 @@ export class MuscleDeformer {
     // bone nearest the muscle.
     const ic = joins ? nearestOnBone(P, boneWorldPoints(this.insertBone, restWorld.get(insertId), EVERYWHERE)) : contactCentre(P, boneWorldPoints(this.insertBone, restWorld.get(insertId), box));
     this.gaps = [oc.gap, ic.gap];
-    this.wrap = wrap;
-    if (wrap) {
-      // how far each vertex goes round with the insertion bone: by how much nearer to it it
-      // lies than to the origin bone, eased over the surface
-      const w = new Float32Array(n);
-      for (let i = 0; i < n; i++) w[i] = oc.d[i] / Math.max(1e-6, oc.d[i] + ic.d[i]);
-      this.wrapW = relax(w, geo.index.array, 20);
-    }
+    // A muscle whose insertion turns with the radius (onto the radius, or past the wrist onto the
+    // hand) is shaped as if the forearm were fully supinated, and then wound round the forearm's
+    // turning axis (twist): each vertex turns about the axis by its own share of the radius' turn.
+    this.twist = rig.forearm && isAncestor(rig.forearm, this.insertBone)
+      ? this.setUpTwist(P, geo.index.array, rig, bones, restWorld, box, oc, ic, wrap) : null;
+    if (this.twist) this.twist.taut = taut;
     this.O = oc.centre;
     this.I = ic.centre;
     this.L = this.O.distanceTo(this.I);
@@ -1033,6 +1101,21 @@ export class MuscleDeformer {
       this.g[3 * i] = this.perp[3 * i] - a.x;
       this.g[3 * i + 1] = this.perp[3 * i + 1] - a.y;
       this.g[3 * i + 2] = this.perp[3 * i + 2] - a.z;
+    }
+    // the twist's share along the path (path()'s samples): the mean share of each stretch's
+    // vertices, so the path's length counts the wind (and the belly takes it up)
+    if (this.twist) {
+      const S = 48, sw = new Float64Array(S + 1), sc = new Float64Array(S + 1);
+      for (let i = 0; i < n; i++) {
+        if (this.u[i] < 0 || this.u[i] > L) continue;
+        const j = Math.round((this.u[i] / L) * S);
+        sw[j] += this.twist.share[i]; sc[j]++;
+      }
+      let last = -1;
+      for (let j = 0; j <= S; j++) if (sc[j]) { sw[j] /= sc[j]; if (last < 0) for (let k = 0; k < j; k++) sw[k] = sw[j]; last = j; }
+      else if (last >= 0) { let nx = j + 1; while (nx <= S && !sc[nx]) nx++; sw[j] = nx <= S ? sw[last] + ((j - last) / (nx - last)) * (sw[nx] / sc[nx] - sw[last]) : sw[last]; }
+      for (let k = 0; k < 4; k++) smoothNums(sw);
+      this.twist.path = sw;
     }
     // How far the path leaves each end along its bone before it turns toward the other: the
     // share of the muscle on that side of the elbow (most of the brachioradialis lies along the
@@ -1183,6 +1266,59 @@ export class MuscleDeformer {
     this.lengthRatio = 1;
   }
 
+  // Each vertex's share of the forearm's turn (0: stays with the humerus and the ulna; 1: goes
+  // round with the radius and the hand). The pronator quadratus and the supinator, which lie
+  // between the ulna and the radius ('wrap'), go by how much nearer each vertex lies to the radius
+  // than to the ulna, eased over the surface. A muscle from the radius (flexor pollicis longus,
+  // extensor pollicis brevis) turns with it whole. Every other muscle:
+  //   * what lies on the humerus, the ulna or the scapula stays with them (the flexor carpi
+  //     ulnaris, the extensor carpi ulnaris and the flexor digitorum profundus along the ulna);
+  //   * what lies clear of them (the bellies of the flexors and extensors, held in the forearm's
+  //     fascia, and those that only slide over the radius, as the brachioradialis does) takes a
+  //     share that grows evenly from none at the head of the radius to all at the wrist, as the
+  //     forearm's soft parts wring; the two blend by the distance from those bones (TWIST_TOUCH,
+  //     TWIST_FREE). It is one smooth field, so neighbours that touch turn alike and don't part;
+  //   * nothing above the head of the radius turns (the biceps' belly stays put while its tendon
+  //     winds round the radius' neck), and everything past the wrist turns with the hand;
+  //   * the attachments ride on their bones: none of the turn over the first TWIST_END of the
+  //     muscle's line, all of it over the last.
+  setUpTwist(P, index, rig, bones, restWorld, box, oc, ic, wrap) {
+    const n = P.length / 3;
+    let share = new Float32Array(n);
+    if (isAncestor(rig.forearm, this.originBone)) return { share: share.fill(1) };
+    if (wrap) {
+      for (let i = 0; i < n; i++) share[i] = oc.d[i] / Math.max(1e-6, oc.d[i] + ic.d[i]);
+      return { share: relax(share, index, 20) };
+    }
+    const s = rig.side === 'right' ? 'r' : 'l';
+    const pts = (list) => {
+      const out = [];
+      for (const b of list) if (b && b.userData.id && restWorld.get(b.userData.id)) out.push(...boneWorldPoints(b, restWorld.get(b.userData.id), box));
+      return out;
+    };
+    const big = box.clone().expandByScalar(0.03);
+    const dA = nearestDistances(P, pts(['Humerus', 'Ulna', 'Scapula'].map((id) => bones.get(`${id}.${s}`))), big);
+    // t: how far down the forearm, from the centre of the radial head
+    const tW = rig.wristPoint.clone().sub(rig.forearmPoint).dot(rig.forearmDown);
+    const p = new THREE.Vector3(), w0 = Math.exp(-TWIST_FREE / TWIST_TOUCH);
+    for (let i = 0; i < n; i++) {
+      const t = p.fromArray(P, 3 * i).sub(rig.forearmPoint).dot(rig.forearmDown);
+      const ramp = Math.min(1, Math.max(0, t / Math.max(0.05, tW - 0.02)));
+      const wA = Math.exp(-dA[i] / TWIST_TOUCH);
+      share[i] = Math.max(((w0 * ramp) / (wA + w0)) * smooth(-0.02, 0, t), smooth(tW - 0.01, tW + 0.01, t));
+    }
+    // the attachments ride on their bones: none of the turn at the origin, all of it at the insertion
+    const O = oc.centre, d0 = ic.centre.clone().sub(O), L = d0.length();
+    d0.normalize();
+    const end = Math.min(TWIST_END, 0.25 * L);
+    for (let i = 0; i < n; i++) {
+      const u = p.fromArray(P, 3 * i).sub(O).dot(d0);
+      share[i] = Math.max(share[i] * smooth(0, end, u), smooth(L - end, L, u));
+    }
+    share = relax(share, index, 10);
+    return { share };
+  }
+
   // per-vertex effort: the parts named in the movement at their effort, the rest at the whole's
   vertexActivity(i, a, parts) {
     if (!this.partW || !parts) return a;
@@ -1285,13 +1421,22 @@ export class MuscleDeformer {
     const DH = shoulderMoved ? this.humerus.matrixWorld.clone().multiply(this.humerusRestInv) : null;
     if (DH) DO = DH;
     // a muscle that crosses the wrist is carried to the hand; its slips in the digits are shaped after
-    const DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
+    let DI = this.crossWrist ? this.rig.handDelta() : this.insertBone.matrixWorld.clone().multiply(this.insertRestInv);
     // the insertion as if the wrist were straight
     // (or the knee straight, or the ankle at rest)
-    const DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv)
+    let DS = this.crossWrist ? this.rig.radius.matrixWorld.clone().multiply(this.radiusRestInv)
       : this.kneeBend ? this.rig.femurDelta() : this.ankleBend ? this.rig.tibiaDelta() : DI;
+    // a muscle wound round the forearm's axis: shaped as if the forearm were fully supinated (U undoes
+    // the radius' turn), and wound after (TW)
+    let TW = this.twist ? this.rig.forearmTurn() : null;
+    if (TW && Math.abs(TW.angle) < 1e-9) TW = null;
+    if (TW) {
+      TW.chord = this.O.clone().applyMatrix4(DO).distanceTo(this.I.clone().applyMatrix4(DI));
+      DI = TW.U.clone().multiply(DI);
+      DS = this.crossWrist ? TW.U.clone().multiply(DS) : DI;
+      if (isAncestor(this.rig.forearm, this.originBone)) DO = TW.U.clone().multiply(DO);
+    }
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
-    if (this.wrap) { this.updateWrap(DO, toLocal, activity); return; }
     // a muscle that crosses the elbow: the path as if the elbow had not turned, bent round it after
     const EL = this.crossElbow ? this.rig.elbowDelta() : null;
     const ELi = EL ? EL.clone().invert() : null;
@@ -1313,6 +1458,9 @@ export class MuscleDeformer {
       this.rig.bendSubtalar(path, this.st.share);
       Est = this.rig.subtalarStretch(this.st.course.pts, this.st.course.share) - (path.len[path.S] - before);
     }
+    // the wind round the forearm's axis lengthens or shortens the path: its length is the wound
+    // path's (each sample turned by its stretch's share), so the belly takes the change
+    if (TW) this.windLength(path, TW, DO, DI);
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
@@ -1408,6 +1556,16 @@ export class MuscleDeformer {
     }
     // the rectus femoris bends round the hip
     if (hipMoved) this.hipBlend.apply(arr);
+    // wound round the forearm's axis, each vertex by its share of the radius' turn
+    if (TW) {
+      const sh = this.twist.share, q = new THREE.Quaternion(), v = new THREE.Vector3(), C = TW.point;
+      for (let i = 0, n = sh.length; i < n; i++) {
+        if (sh[i] === 0) continue;
+        q.setFromAxisAngle(TW.axis, TW.angle * sh[i]);
+        v.set(arr[3 * i] - C.x, arr[3 * i + 1] - C.y, arr[3 * i + 2] - C.z).applyQuaternion(q);
+        arr[3 * i] = C.x + v.x; arr[3 * i + 1] = C.y + v.y; arr[3 * i + 2] = C.z + v.z;
+      }
+    }
     // into the mesh's own frame (it hangs on its bone)
     const l = toLocal.elements;
     for (let i = 0; i < arr.length; i += 3) {
@@ -1461,7 +1619,7 @@ export class MuscleDeformer {
     // the wrist's, the knee's and the ankle's own turns come after (bendAtWrist, LegRig.bendPath,
     // LegRig.bendAnkle)
     const twistTo = this.crossWrist ? this.rig.radius : this.kneeBend ? this.rig.femur : this.ankleBend ? this.rig.tibia : this.insertBone;
-    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo, this.crossElbow)) est += angle * axis.dot(chord);
+    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo, this.crossElbow, !!this.twist)) est += angle * axis.dot(chord);
     psi += 2 * Math.PI * Math.round((est - psi) / (2 * Math.PI));
     const R = [];
     const m = new THREE.Matrix3(), tw = new THREE.Quaternion();
@@ -1665,26 +1823,26 @@ export class MuscleDeformer {
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
   }
 
-  // A muscle that only winds round the turning axis: each vertex is carried with the origin
-  // bone and then turned about the axis by its share of the turn. It keeps its distance from
-  // the axis, so it wraps instead of cutting across. Working, it swells a little.
-  updateWrap(DO, toLocal, activity) {
-    const arr = this.pos.array, rest = this.rest, w = this.wrapW;
-    const joints = this.rig.jointsBetween(this.originBone, this.insertBone);
-    const m = new THREE.Matrix4(), v = new THREE.Vector3();
-    const swell = 1 + 0.05 * activity;
-    const c = this.O.clone().lerp(this.I, 0.5).applyMatrix4(DO);
-    for (let i = 0, n = w.length; i < n; i++) {
-      v.fromArray(rest, 3 * i);
-      if (swell !== 1) v.applyMatrix4(DO).sub(c).multiplyScalar(swell).add(c);
-      else v.applyMatrix4(DO);
-      for (const [axis, angle, point] of joints) {
-        m.copy(rotAbout(point, axis, angle * w[i]));
-        v.applyMatrix4(m);
-      }
-      v.applyMatrix4(toLocal).toArray(arr, 3 * i);
+  // The length of the path once wound round the forearm's axis (TW: rig.forearmTurn()): each sample
+  // turned about the axis by its stretch's share of the turn. Written into path.len, so the
+  // vertices are laid out along the wound length (the tendons keep theirs) and wound after. A
+  // muscle pulled straight between its attachments (TAUT) takes, instead, the path's length times
+  // the change the turn makes to its attachments' distance (TW.chord, with the radius turned; DO,
+  // DI: with it unturned).
+  windLength(path, TW, DO, DI) {
+    const { S, P, len } = path, C = TW.point;
+    if (this.twist.taut) {
+      const r = TW.chord / Math.max(1e-6, this.O.clone().applyMatrix4(DO).distanceTo(this.I.clone().applyMatrix4(DI)));
+      for (let j = 0; j <= S; j++) len[j] *= r;
+      return;
     }
-    this.finish();
+    const w = this.twist.path, q = new THREE.Quaternion(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let j = 0; j <= S; j++) {
+      q.setFromAxisAngle(TW.axis, TW.angle * w[j]);
+      b.set(P[3 * j] - C.x, P[3 * j + 1] - C.y, P[3 * j + 2] - C.z).applyQuaternion(q);
+      if (j) len[j] = len[j - 1] + a.distanceTo(b);
+      a.copy(b);
+    }
   }
 
   // (stamp counts the reshapes, so the elbow's contact pass can tell a fresh shape; elbow-contact.js)

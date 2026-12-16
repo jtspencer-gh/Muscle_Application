@@ -6,8 +6,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // that file changes. The model's files haven't changed since v29.
 import { createUI } from './ui.js?v=32';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=30';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=9';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS, TAUT } from './joint-rig.js?v=31';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=10';
 import { createPlayer, movementsFrom } from './movements.js?v=32';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
 import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=30';
@@ -289,7 +289,7 @@ function shapeMuscles(list, restWorld) {
           ? thighHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : null;
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
-          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
+          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits', taut: !leg && TAUT.has(m.id),
           beyondId: ends[3] ? `${ends[3]}.${s}` : null, joins: ends[2] === 'joins',
           shoulder: leg ? rigs[side].hip : rigs[side].shoulder,
           partW: ends[0] === 'Scapula' ? armHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : heads ? heads.partW : null,

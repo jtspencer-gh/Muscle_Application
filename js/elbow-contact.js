@@ -250,7 +250,9 @@ export class ElbowContact {
     }
     // the creases the bend and the pushes make, smoothed away as the elbow moves, each round
     // before the pushes (so the smoothing doesn't carry a muscle back into another)
-    const gate = smooth(2, 10, Math.abs(this.rig.pose.elbow - this.rig.restPose.elbow));
+    // (and as the forearm turns, which winds its muscles round its axis)
+    const gate = Math.max(smooth(2, 10, Math.abs(this.rig.pose.elbow - this.rig.restPose.elbow)),
+      smooth(2, 10, Math.abs(this.rig.pose.pron - this.rig.restPose.pron)));
     const gap = GAP * gate;
     for (let round = 0; round < ROUNDS; round++) {
       if (gate > 0) for (const P of this.parts) if (!P.fixed) smoothCreases(P, gate);

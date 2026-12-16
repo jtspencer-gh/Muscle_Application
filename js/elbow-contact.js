@@ -24,9 +24,10 @@ import * as THREE from 'three';
 //   * Each move is spread over the neighbouring surface (SPREAD rings, falling off), so a muscle
 //     is pressed in as a whole, without dents, and slides over the bone instead of creasing.
 //     The pass runs ROUNDS times, since moving out of one muscle can move into another.
-//   * With the elbow bent (from 5 to 35 degrees past its rest angle, eased in), smooth surfaces
+//   * With the elbow away from its rest angle (fully from 10 degrees either way), smooth surfaces
 //     come before exact bulges: each round first smooths the folds the bend and the pushes have
-//     made (smoothCreases), and two muscles are kept GAP apart, not just touching, so their
+//     made (smoothCreases), and once more after the last round, so no push is left standing as
+//     a spike or a pit; and two muscles are kept GAP apart, not just touching, so their
 //     coarse surfaces don't cut through each other between vertices.
 
 const BONE_CLEAR = 0.0005;   // the least distance a muscle keeps from a bone
@@ -36,6 +37,7 @@ const FALLOFF = 0.8;         // the share of a move that reaches the next ring
 const ROUNDS = 3;
 const GAP = 0.001;           // the gap kept between two muscles with the elbow bent
 const CREASE_ITERS = 6;        // passes of the crease smoothing, each round
+const FINAL_ITERS = 2;        // passes of it after the last round (a spike goes in one or two)
 const CREASE_STEP = 0.5;      // how far a fold's vertex moves toward its neighbours' middle, a pass
 const CREASE_SLACK = 1.15;     // a vertex may stand this many times as far out as at rest...
 const CREASE_FREE = 0.0002;   // ...and this much more (m), before it counts as a fold
@@ -104,6 +106,7 @@ class Part {
       for (let i = 0; i < this.n; i++) this.nb.set([...sets[i]], this.nbStart[i]);
       this.move = new Float32Array(3 * this.n);
       this.tmp = new Float32Array(3 * this.n);
+      this.give = new Float32Array(this.n);   // how far each vertex gives way to a fixed muscle
       // how far each vertex lies from the middle of its neighbours at rest (the mesh's own
       // creases and the unevenness of its triangles, which the smoothing leaves alone)
       this.restLap = lapLengths(this, this.rest, new Float32Array(this.n));
@@ -245,13 +248,13 @@ export class ElbowContact {
       if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; } else arr.set(P.raw);
       toWorld(P);
     }
-    // the creases the bend and the pushes make, smoothed away as the elbow bends, each round
+    // the creases the bend and the pushes make, smoothed away as the elbow moves, each round
     // before the pushes (so the smoothing doesn't carry a muscle back into another)
-    const gate = smooth(this.rig.restPose.elbow + 5, this.rig.restPose.elbow + 35, this.rig.pose.elbow);
+    const gate = smooth(2, 10, Math.abs(this.rig.pose.elbow - this.rig.restPose.elbow));
     const gap = GAP * gate;
     for (let round = 0; round < ROUNDS; round++) {
       if (gate > 0) for (const P of this.parts) if (!P.fixed) smoothCreases(P, gate);
-      for (const P of this.parts) if (!P.fixed) P.move.fill(0);
+      for (const P of this.parts) if (!P.fixed) { P.move.fill(0); P.give.fill(0); }
       // out of each other: where two muscles of the elbow meet each gives way by half; a fixed
       // one not at all
       for (const P of this.parts) computeNormals(P);
@@ -264,16 +267,30 @@ export class ElbowContact {
         if (s >= need) return;
         const NB = B.N;
         if (A.fixed) {
-          // a vertex of a fixed muscle inside one that moves: the other's nearest vertex gives way
-          const amount = need - s, M = B.move;
-          M[3 * q] -= amount * NB[3 * q]; M[3 * q + 1] -= amount * NB[3 * q + 1]; M[3 * q + 2] -= amount * NB[3 * q + 2];
+          // a vertex of a fixed muscle inside one that moves: the other's nearest vertex gives way,
+          // by the deepest of the fixed vertices nearest it (not their sum, which would pull it
+          // out to a spike where many of them crowd onto one vertex)
+          if (need - s > B.give[q]) B.give[q] = need - s;
           return;
         }
         const amount = (need - s) * (B.fixed ? 1 : 0.5), M = A.move;
         M[3 * i] += amount * NB[3 * q]; M[3 * i + 1] += amount * NB[3 * q + 1]; M[3 * i + 2] += amount * NB[3 * q + 2];
       });
+      for (const P of this.parts) {
+        if (P.fixed) continue;
+        const M = P.move, N = P.N, G = P.give;
+        for (let q = 0; q < P.n; q++) {
+          if (!G[q]) continue;
+          M[3 * q] -= G[q] * N[3 * q]; M[3 * q + 1] -= G[q] * N[3 * q + 1]; M[3 * q + 2] -= G[q] * N[3 * q + 2];
+        }
+      }
       this.apply();
       // then out of bone, last, so the bones (which don't give) win
+      this.outOfBone(bm);
+    }
+    // and once more after the last pushes, so none of them is left standing as a spike or a pit
+    if (gate > 0) {
+      for (const P of this.parts) if (!P.fixed) smoothCreases(P, gate, FINAL_ITERS);
       this.outOfBone(bm);
     }
     for (const P of this.parts) if (!P.fixed) toLocal(P);
@@ -375,9 +392,9 @@ function lapLengths(P, X, len, L = null) {
 // than at rest (a fold the bend or a push has made), it is drawn toward that middle, by more the
 // sharper the fold, and its neighbours with it. Where the surface is as smooth as at rest nothing
 // moves, so the muscle keeps its shape and its bulge. gate: 0 to 1, how far it applies.
-function smoothCreases(P, gate) {
+function smoothCreases(P, gate, iters = CREASE_ITERS) {
   const W = P.W, L = P.tmp, len = P.crease, w = new Float32Array(P.n), st = P.nbStart, nb = P.nb;
-  for (let it = 0; it < CREASE_ITERS; it++) {
+  for (let it = 0; it < iters; it++) {
     lapLengths(P, W, len, L);
     for (let i = 0; i < P.n; i++) {
       const excess = len[i] - CREASE_SLACK * P.restLap[i] - CREASE_FREE;

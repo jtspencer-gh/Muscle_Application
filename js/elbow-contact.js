@@ -1,0 +1,356 @@
+import * as THREE from 'three';
+
+// Contact at the elbow: keeps the muscles of the elbow and the forearm out of the bones and out of
+// one another as the elbow moves.
+//
+// Each muscle is shaped on its own first (MuscleDeformer in joint-rig.js), so nothing there keeps
+// it from passing into a bone or a neighbour. After every muscle of one arm is shaped, this pass
+// moves their surfaces out of each other, starting each time from the shapes as their deformers
+// left them, so the result depends only on the joints' angles (a pose plays back the same).
+//
+//   * Out of bone. Each of the humerus, the ulna and the radius has a distance field (a grid every
+//     2 mm of the signed distance to its surface, built by tools/build_elbow_sdf.py), read in the
+//     bone's own frame wherever it has moved to. A muscle's vertex is kept at least BONE_CLEAR from
+//     each bone, or as close as the source model has it at rest (where a muscle arises from a
+//     bone its surface lies on it, or a little inside the coarse bone), and is moved out along
+//     the field's gradient, away from the bone.
+//   * Out of each other. A vertex of one muscle that has gone into another is moved back to that
+//     muscle's surface, along the surface's normal there (from the nearest vertex of the other
+//     muscle, within NEAR). Where two muscles of the elbow meet, each gives way by half, so where
+//     the forearm's muscles meet the biceps at the end of flexion both flatten. The deltoid and
+//     the coracobrachialis, which the elbow doesn't move, give way not at all: the arm's muscles
+//     slide under or beside them. Overlaps the source model already has at rest are left as they
+//     are.
+//   * Each move is spread over the neighbouring surface (SPREAD rings, falling off), so a muscle
+//     is pressed in as a whole, without dents, and slides over the bone instead of creasing.
+//     The pass runs ROUNDS times, since moving out of one muscle can move into another.
+
+const BONE_CLEAR = 0.0005;   // the least distance a muscle keeps from a bone
+const NEAR = 0.012;          // how far the nearest vertex of another muscle may be, to judge inside
+const SPREAD = 5;            // rings of neighbours a move is spread over
+const FALLOFF = 0.8;         // the share of a move that reaches the next ring
+const ROUNDS = 3;
+const BONES = ['Humerus', 'Ulna', 'Radius'];
+
+// a bone's distance field, read at a point given in the right arm's rest frame
+class Field {
+  constructor(spec, bytes, step, unit) {
+    this.o = spec.origin; this.n = spec.dims; this.step = step; this.unit = unit;
+    this.d = new Int8Array(bytes, spec.offset, spec.dims[0] * spec.dims[1] * spec.dims[2]);
+  }
+  // distance (metres) at (x, y, z), and its gradient into g; +Infinity outside the grid
+  sample(x, y, z, g) {
+    const [nx, ny, nz] = this.n, s = this.step;
+    const fx = (x - this.o[0]) / s, fy = (y - this.o[1]) / s, fz = (z - this.o[2]) / s;
+    if (fx < 0 || fy < 0 || fz < 0 || fx >= nx - 1 || fy >= ny - 1 || fz >= nz - 1) return Infinity;
+    const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
+    const u = fx - i, v = fy - j, w = fz - k;
+    const d = this.d, sx = 1, sy = nx, sz = nx * ny;
+    const b = i + j * sy + k * sz;
+    const c000 = d[b], c100 = d[b + sx], c010 = d[b + sy], c110 = d[b + sx + sy];
+    const c001 = d[b + sz], c101 = d[b + sx + sz], c011 = d[b + sy + sz], c111 = d[b + sx + sy + sz];
+    const x00 = c000 + u * (c100 - c000), x10 = c010 + u * (c110 - c010);
+    const x01 = c001 + u * (c101 - c001), x11 = c011 + u * (c111 - c011);
+    const y0 = x00 + v * (x10 - x00), y1 = x01 + v * (x11 - x01);
+    if (g) {
+      const gx0 = (c100 - c000) + v * ((c110 - c010) - (c100 - c000));
+      const gx1 = (c101 - c001) + v * ((c111 - c011) - (c101 - c001));
+      const gy0 = (c010 - c000) + u * ((c110 - c100) - (c010 - c000));
+      const gy1 = (c011 - c001) + u * ((c111 - c101) - (c011 - c001));
+      g.set(gx0 + w * (gx1 - gx0), gy0 + w * (gy1 - gy0), y1 - y0);
+      if (g.lengthSq() < 1e-12) g.set(0, 0, 0); else g.normalize();
+    }
+    return (y0 + w * (y1 - y0)) * this.unit;
+  }
+}
+
+// a muscle taking part: its mesh, the deformer that shapes it (or none, for one that only gets in
+// the way), its neighbours on the surface, and what it looks like at rest
+class Part {
+  constructor(id, shaper, fixed) {
+    this.id = id;
+    this.shaper = shaper;
+    this.mesh = shaper.mesh;
+    this.fixed = fixed;
+    const geo = this.mesh.geometry;
+    this.pos = geo.attributes.position;
+    this.n = this.pos.count;
+    this.rest = shaper.rest;      // the source shape, in the rest frame (= world at rest)
+    this.raw = new Float32Array(this.pos.array.length);
+    this.stamp = -1;
+    this.W = new Float32Array(3 * this.n);    // world positions now
+    this.N = new Float32Array(3 * this.n);    // world normals now
+    if (!fixed) {
+      // neighbours on the surface, for spreading a move
+      const sets = Array.from({ length: this.n }, () => new Set());
+      const idx = geo.index.array;
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+        sets[a].add(b); sets[a].add(c); sets[b].add(a); sets[b].add(c); sets[c].add(a); sets[c].add(b);
+      }
+      this.nbStart = new Int32Array(this.n + 1);
+      for (let i = 0; i < this.n; i++) this.nbStart[i + 1] = this.nbStart[i] + sets[i].size;
+      this.nb = new Int32Array(this.nbStart[this.n]);
+      for (let i = 0; i < this.n; i++) this.nb.set([...sets[i]], this.nbStart[i]);
+      this.move = new Float32Array(3 * this.n);
+      this.tmp = new Float32Array(3 * this.n);
+    }
+  }
+}
+
+export class ElbowContact {
+  // sdf: { header, bytes } from models/elbow_sdf.*; rig: the side's ArmRig
+  constructor({ sdf, rig, bones, restWorld, side }) {
+    this.rig = rig;
+    this.side = side;
+    this.mx = side === 'right' ? 1 : -1;   // the fields are the right arm's
+    const s = side === 'right' ? 'r' : 'l';
+    this.bones = BONES.filter((b) => sdf.header.bones[b]).map((b) => ({
+      name: b,
+      field: new Field(sdf.header.bones[b], sdf.bytes, sdf.header.step, sdf.header.unit),
+      bone: bones.get(`${b}.${s}`),
+      restWorld: restWorld.get(`${b}.${s}`),
+    }));
+    for (const b of this.bones) b.restWorldInv = b.restWorld.clone().invert();
+    this.parts = [];
+    this.ready = false;
+    this.key = '';
+  }
+
+  // A muscle of the elbow or the forearm (moved by the contact), or one that only gets in the way
+  // (fixed).
+  add(id, shaper, fixed = false) {
+    if (!shaper || !shaper.mesh || !shaper.rest) return;
+    const part = new Part(id, shaper, fixed);
+    if (!fixed) {
+      // the least distance from each bone: BONE_CLEAR, or the source's own at rest if less
+      part.clear = this.bones.map((b) => {
+        const c = new Float32Array(part.n);
+        for (let i = 0; i < part.n; i++) {
+          const d = b.field.sample(this.mx * part.rest[3 * i], part.rest[3 * i + 1], part.rest[3 * i + 2], null);
+          c[i] = Math.min(BONE_CLEAR, d);
+        }
+        return c;
+      });
+    }
+    this.parts.push(part);
+    this.ready = false;
+    this.key = '';
+  }
+
+  // The overlaps the source model already has at rest: for each muscle, by the vertex and the
+  // muscle it lies inside, how far inside (kept as allowed).
+  setUpRest() {
+    for (const P of this.parts) { P.W.set(P.rest); computeNormals(P); }
+    this.parts.forEach((P) => { P.allow = new Map(); });
+    this.scan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
+    this.ready = true;
+  }
+
+  // For each vertex i of each muscle a that the contact moves, and each other muscle b with a
+  // vertex within NEAR of it, the signed distance s from b's surface (negative inside, along the
+  // normal at b's nearest vertex q): fn(a, i, b, s, q), for s < 0 only.
+  scan(fn) {
+    const parts = this.parts, np = parts.length;
+    // every vertex of every muscle in one grid of cells NEAR across (a counting sort by cell)
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, total = 0;
+    for (const P of parts) {
+      const W = P.W;
+      for (let i = 0; i < W.length; i += 3) {
+        const x = W[i], y = W[i + 1], z = W[i + 2];
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      total += P.n;
+    }
+    const nx = Math.floor((x1 - x0) / NEAR) + 1, ny = Math.floor((y1 - y0) / NEAR) + 1, nz = Math.floor((z1 - z0) / NEAR) + 1;
+    const cellOf = (x, y, z) => Math.floor((x - x0) / NEAR) + nx * (Math.floor((y - y0) / NEAR) + ny * Math.floor((z - z0) / NEAR));
+    const start = new Int32Array(nx * ny * nz + 1), codes = new Int32Array(total), cells = new Int32Array(total);
+    let m = 0;
+    for (let a = 0; a < np; a++) {
+      const W = parts[a].W;
+      for (let i = 0; i < parts[a].n; i++, m++) { cells[m] = cellOf(W[3 * i], W[3 * i + 1], W[3 * i + 2]); start[cells[m] + 1]++; }
+    }
+    for (let c = 0; c < nx * ny * nz; c++) start[c + 1] += start[c];
+    const fill = start.slice(0, nx * ny * nz);
+    m = 0;
+    for (let a = 0; a < np; a++) for (let i = 0; i < parts[a].n; i++, m++) codes[fill[cells[m]]++] = a * 65536 + i;
+    const best = new Float64Array(np), at = new Int32Array(np);
+    const touched = [];
+    for (let a = 0; a < np; a++) {
+      const A = parts[a];
+      const W = A.W;
+      for (let i = 0; i < A.n; i++) {
+        const x = W[3 * i], y = W[3 * i + 1], z = W[3 * i + 2];
+        const ci = Math.floor((x - x0) / NEAR), cj = Math.floor((y - y0) / NEAR), ck = Math.floor((z - z0) / NEAR);
+        touched.length = 0;
+        for (let w = Math.max(0, ck - 1); w <= Math.min(nz - 1, ck + 1); w++) {
+          for (let v = Math.max(0, cj - 1); v <= Math.min(ny - 1, cj + 1); v++) {
+            const row = nx * (v + ny * w);
+            const c0 = row + Math.max(0, ci - 1), c1 = row + Math.min(nx - 1, ci + 1);
+            for (let k = start[c0]; k < start[c1 + 1]; k++) {
+              const code = codes[k], b = code >>> 16;
+              if (b === a) continue;
+              const q = code & 65535, WB = parts[b].W;
+              const dx = x - WB[3 * q], dy = y - WB[3 * q + 1], dz = z - WB[3 * q + 2];
+              const d = dx * dx + dy * dy + dz * dz;
+              if (d > NEAR * NEAR) continue;
+              if (at[b] === 0) { touched.push(b); best[b] = d; at[b] = q + 1; } else if (d < best[b]) { best[b] = d; at[b] = q + 1; }
+            }
+          }
+        }
+        for (const b of touched) {
+          const q = at[b] - 1;
+          at[b] = 0;
+          if (A.fixed && parts[b].fixed) continue;
+          const WB = parts[b].W, NB = parts[b].N;
+          const s = (x - WB[3 * q]) * NB[3 * q] + (y - WB[3 * q + 1]) * NB[3 * q + 1] + (z - WB[3 * q + 2]) * NB[3 * q + 2];
+          if (s < 0) fn(a, i, b, s, q);
+        }
+      }
+    }
+  }
+
+  // Move the muscles out of the bones and each other. Runs after their deformers.
+  resolve() {
+    if (!this.parts.length) return;
+    let key = '';
+    for (const P of this.parts) key += `${P.shaper.stamp || 0},`;
+    if (key === this.key) return;
+    this.key = key;
+    if (!this.ready) this.setUpRest();
+    // start from the shapes as the deformers left them
+    for (const P of this.parts) {
+      const arr = P.pos.array;
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; } else arr.set(P.raw);
+      toWorld(P);
+    }
+    const bm = this.bones.map((b) => {
+      b.bone.updateMatrixWorld();
+      const D = b.bone.matrixWorld.clone().multiply(b.restWorldInv);
+      return { D, Di: D.clone().invert(), R: new THREE.Matrix3().setFromMatrix4(D) };
+    });
+    const p = new THREE.Vector3(), g = new THREE.Vector3();
+    for (let round = 0; round < ROUNDS; round++) {
+      for (const P of this.parts) if (!P.fixed) P.move.fill(0);
+      // out of each other: where two muscles of the elbow meet each gives way by half; a fixed
+      // one not at all
+      for (const P of this.parts) computeNormals(P);
+      this.scan((a, i, b, s, q) => {
+        const A = this.parts[a], B = this.parts[b];
+        const k = b * 65536 + i;
+        const need = A.allow.has(k) ? A.allow.get(k) : 0;
+        if (s >= need) return;
+        const NB = B.N;
+        if (A.fixed) {
+          // a vertex of a fixed muscle inside one that moves: the other's nearest vertex gives way
+          const amount = need - s, M = B.move;
+          M[3 * q] -= amount * NB[3 * q]; M[3 * q + 1] -= amount * NB[3 * q + 1]; M[3 * q + 2] -= amount * NB[3 * q + 2];
+          return;
+        }
+        const amount = (need - s) * (B.fixed ? 1 : 0.5), M = A.move;
+        M[3 * i] += amount * NB[3 * q]; M[3 * i + 1] += amount * NB[3 * q + 1]; M[3 * i + 2] += amount * NB[3 * q + 2];
+      });
+      this.apply();
+      // then out of bone, last, so the bones (which don't give) win
+      for (const P of this.parts) if (!P.fixed) P.move.fill(0);
+      for (const P of this.parts) {
+        if (P.fixed) continue;
+        const W = P.W, M = P.move;
+        this.bones.forEach((b, k) => {
+          const { Di, R } = bm[k], clear = P.clear[k];
+          for (let i = 0; i < P.n; i++) {
+            p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
+            const d = b.field.sample(this.mx * p.x, p.y, p.z, g);
+            if (!(d < clear[i])) continue;
+            g.x *= this.mx;
+            g.applyMatrix3(R);
+            const a = clear[i] - d;
+            M[3 * i] += a * g.x; M[3 * i + 1] += a * g.y; M[3 * i + 2] += a * g.z;
+          }
+        });
+      }
+      this.apply();
+    }
+    for (const P of this.parts) if (!P.fixed) toLocal(P);
+  }
+}
+
+// (each muscle's moves, spread over its surface, applied)
+ElbowContact.prototype.apply = function apply() {
+  for (const P of this.parts) {
+    if (P.fixed) continue;
+    spread(P);
+    const W = P.W, M = P.move;
+    for (let i = 0; i < 3 * P.n; i++) W[i] += M[i];
+  }
+};
+
+// the mesh's positions into world coordinates, and back
+function toWorld(P) {
+  P.mesh.updateMatrixWorld();
+  const e = P.mesh.matrixWorld.elements, a = P.pos.array, W = P.W;
+  for (let i = 0; i < a.length; i += 3) {
+    const x = a[i], y = a[i + 1], z = a[i + 2];
+    W[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
+    W[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+    W[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  }
+}
+function toLocal(P) {
+  const e = P.mesh.matrixWorld.clone().invert().elements, a = P.pos.array, W = P.W;
+  for (let i = 0; i < a.length; i += 3) {
+    const x = W[i], y = W[i + 1], z = W[i + 2];
+    a[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
+    a[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+    a[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  }
+  const geo = P.mesh.geometry;
+  P.pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+}
+
+// area-weighted vertex normals of the world positions
+function computeNormals(P) {
+  const W = P.W, N = P.N, idx = P.mesh.geometry.index.array;
+  N.fill(0);
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = 3 * idx[t], b = 3 * idx[t + 1], c = 3 * idx[t + 2];
+    const ux = W[b] - W[a], uy = W[b + 1] - W[a + 1], uz = W[b + 2] - W[a + 2];
+    const vx = W[c] - W[a], vy = W[c + 1] - W[a + 1], vz = W[c + 2] - W[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    for (const k of [a, b, c]) { N[k] += nx; N[k + 1] += ny; N[k + 2] += nz; }
+  }
+  for (let i = 0; i < N.length; i += 3) {
+    const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1;
+    N[i] /= l; N[i + 1] /= l; N[i + 2] /= l;
+  }
+}
+
+// Spread each vertex's move over its neighbours: a vertex takes the larger of its own move and
+// FALLOFF of its neighbours' mean, SPREAD times.
+function spread(P) {
+  const M = P.move, T = P.tmp, st = P.nbStart, nb = P.nb;
+  for (let r = 0; r < SPREAD; r++) {
+    T.set(M);
+    for (let i = 0; i < P.n; i++) {
+      const a = st[i], b = st[i + 1];
+      if (a === b) continue;
+      let x = 0, y = 0, z = 0;
+      for (let k = a; k < b; k++) { const j = 3 * nb[k]; x += T[j]; y += T[j + 1]; z += T[j + 2]; }
+      const f = FALLOFF / (b - a);
+      x *= f; y *= f; z *= f;
+      const own = T[3 * i] ** 2 + T[3 * i + 1] ** 2 + T[3 * i + 2] ** 2;
+      if (x * x + y * y + z * z > own) { M[3 * i] = x; M[3 * i + 1] = y; M[3 * i + 2] = z; }
+    }
+  }
+}
+
+export async function loadElbowSdf(base) {
+  const [header, bytes] = await Promise.all([
+    fetch(`${base}.json`).then((r) => r.json()),
+    fetch(`${base}.bin`).then((r) => r.arrayBuffer()),
+  ]);
+  return { header, bytes };
+}

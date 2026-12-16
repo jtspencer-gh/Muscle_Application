@@ -8,8 +8,8 @@ import * as THREE from 'three';
 // -------
 // Bones turn about their pivots, but the elbow and the forearm turn about fitted axes
 // (models/joint_axes.json), so the rig adds two nodes per arm and hangs the bones on them:
-//   Humerus ─ Elbow hinge (on the elbow axis) ─ Ulna
-//                                            └─ Forearm rotation (on the radial head to ulnar head axis) ─ Radius
+//   Humerus ─ Elbow hinge (on the elbow axis) ─ Carrying angle (see setUpCarry) ─ Ulna
+//                                                  └─ Forearm rotation (on the radial head to ulnar head axis) ─ Radius
 //                                                 └─ Wrist flexion ─ Wrist deviation (both at the head of the capitate) ─ hand
 // The bones keep their world position when they are hung there, so the rest pose is unchanged.
 // The hand (the scaphoid and the lunate, and every bone hung below them) turns at the wrist as
@@ -34,9 +34,11 @@ import * as THREE from 'three';
 // (u) and its offset across it. When the bones move:
 //   * The line becomes a smooth curve from the moved origin to the moved insertion, that
 //     leaves each end along that bone's own turn of the rest line, for as far as the muscle
-//     lies on that side of the elbow. The brachioradialis, which lies mostly along the radius,
-//     curls round the front of the bent elbow; the biceps leaves the radius at once and
-//     bowstrings across it. At rest the curve is the straight rest line.
+//     lies on that side of the elbow. At rest the curve is the straight rest line. A muscle that
+//     crosses the elbow has its curve found as if the elbow had not turned, then bent round the
+//     elbow (bendAtElbow): wrapped taut over the back of the joint, bowstringing across the front.
+//     The elbow's contact pass (elbow-contact.js) then keeps the muscles of the arm out of the bones
+//     and each other.
 //   * Tendons keep their length; the fleshy belly takes up all of the change in length.
 //   * Each cross-section is carried along the curve with a frame that starts as the origin
 //     bone's and is turned about the curve to end as the insertion bone's, so a muscle that
@@ -55,12 +57,20 @@ import * as THREE from 'three';
 //     the outside of the bend lengthen and those on the inside shorten, and the belly takes it.
 //   * The pronator quadratus and the supinator only wind round the forearm's turning axis: each
 //     point turns about the axis by how much nearer it lies to the radius than to the ulna.
-// With the bones at rest and the muscle at rest, the shape is exactly the source mesh.
+// With the bones at rest and the muscle at rest, the shape is exactly the source mesh (but for the
+// carrying angle's turn at the elbow, which the rest pose has).
 
 const DEG = Math.PI / 180;
 const WRIST_ZONE = 0.02;      // half the length of the stretch of a tendon that bends round the wrist
 const SHOULDER_ZONE = 0.05;   // how far down the humerus a muscle from the scapula bends round its head
 const HEAD_CLEAR = 0.03;      // how far from the centre of the humeral head such a muscle's line keeps
+const ELBOW_ZONE = 0.025;     // half the length of the stretch of a muscle that bends round the elbow
+const ELBOW_INSIDE_ZONE = 0.045;   // the same, on the inside of the bend
+const ORIGIN_ZONE = 0.015;    // the stretch over which a muscle from an epicondyle turns
+const ELBOW_SIDE = 0.004;     // nearer the elbow's axis than this, a muscle turns round it on neither side
+const CARRY = 12;             // the carrying angle with the elbow straight, degrees
+const CARRY_FADE = 120;       // the elbow angle by which it has eased back to the source's
+const CARRY_PIVOT = 0.015;    // how far medial to the hinge's centre the forearm turns for it
 
 // The bones each muscle that crosses the elbow or the forearm joints pulls between. Only
 // these change shape; every other muscle rides rigidly on its bone. 'wrap' marks the two
@@ -129,12 +139,23 @@ export class ArmRig {
     this.elbow.position.copy(local(this.humerus, this.elbowPoint));
     this.humerus.add(this.elbow);
     this.elbow.updateMatrixWorld(true);
+    // The carrying angle (see carryTurn): a small sideways turn of the forearm, between the hinge
+    // and the forearm's bones, about a line from the front of the elbow to the back through the
+    // trochlea (CARRY_PIVOT medial to the hinge's centre), where the ulna's notch sits on it.
+    this.lateral = new THREE.Vector3(side === 'right' ? -1 : 1, 0, 0);
+    this.eLat = this.elbowAxis.clone().multiplyScalar(this.elbowAxis.dot(this.lateral) > 0 ? 1 : -1);
+    this.carryPoint = this.elbowPoint.clone().addScaledVector(this.eLat, -CARRY_PIVOT);
+    this.carry = new THREE.Object3D();
+    this.carry.name = `Elbow carrying angle.${s}`;
+    this.carry.position.copy(local(this.elbow, this.carryPoint));
+    this.elbow.add(this.carry);
+    this.elbow.updateMatrixWorld(true);
     this.forearm = new THREE.Object3D();
     this.forearm.name = `Forearm rotation.${s}`;
-    this.forearm.position.copy(local(this.elbow, this.forearmPoint));
-    this.elbow.add(this.forearm);
+    this.forearm.position.copy(local(this.carry, this.forearmPoint));
+    this.carry.add(this.forearm);
     this.elbow.updateMatrixWorld(true);
-    this.elbow.attach(ulna);       // attach() keeps the world position
+    this.carry.attach(ulna);       // attach() keeps the world position
     this.forearm.attach(radius);
     this.radius = radius;
     // The wrist: at the head of the capitate (its contact with the lunate), with the axes from
@@ -161,6 +182,11 @@ export class ArmRig {
     // the forearm forward (+Z); pronation swings the lateral side of the forearm forward.
     const below = this.elbowPoint.clone().add(new THREE.Vector3(0, -0.1, 0)).applyMatrix4(rotAbout(this.elbowPoint, this.elbowAxis, 0.5));
     this.sgnE = below.z > this.elbowPoint.z ? 1 : -1;
+    // the way the front of the forearm moves as the elbow bends, at right angles to the axis
+    const b0 = this.elbowPoint.clone().add(new THREE.Vector3(0, -0.1, 0));
+    this.flexDir = b0.clone().applyMatrix4(rotAbout(this.elbowPoint, this.elbowAxis, this.sgnE * 0.01)).sub(b0);
+    this.flexDir.addScaledVector(this.elbowAxis, -this.flexDir.dot(this.elbowAxis)).normalize();
+    this.humerusDown = this.elbowPoint.clone().sub(this.shoulder).normalize();
     const lateral = new THREE.Vector3(side === 'right' ? -1 : 1, 0, 0);
     const p0 = this.forearmPoint.clone().addScaledVector(this.forearmAxis, 0.18).addScaledVector(lateral, 0.02);
     const p1 = p0.clone().applyMatrix4(rotAbout(this.forearmPoint, this.forearmAxis, 0.3));
@@ -180,11 +206,79 @@ export class ArmRig {
     this.restElbow = Math.round(10 * this.sgnE * Math.atan2(h.clone().cross(f).dot(this.elbowAxis), h.dot(f)) / DEG) / 10;
     root.updateMatrixWorld(true);
     this.handRestInv = this.wristDev.matrixWorld.clone().invert();
+    this.humerusRestInv = this.humerus.matrixWorld.clone().invert();
+    this.carryRestInv = this.carry.matrixWorld.clone().invert();
     const rest = { elbow: this.restElbow, pron: 0, flex: 0, dev: 0 };
     this.setUpHand(hand, bones, root, v, s, rest);
     this.restPose = Object.freeze(rest);
     this.pose = { ...this.restPose };
+    this.setUpCarry();
+    root.updateMatrixWorld(true);
     this.version = 0;
+  }
+
+  // The carrying angle. With the elbow straight and the palm forward, the forearm angles outward
+  // from the line of the humerus, by about 10 to 15 degrees in adults, and the angle fades as the
+  // elbow bends, so the bent forearm lies over the front of the arm and the hand comes to the
+  // shoulder. The source skeleton's forearm leans a few degrees inward instead (`carrySource`,
+  // measured below), so the forearm is turned outward by the difference, a turn that depends
+  // only on the elbow's angle. It is measured as the angle between the humerus' shaft and the
+  // forearm's line (from the elbow's centre to the head of the capitate), in the arm's frontal
+  // plane (the plane of the shaft and the line across the epicondyles), with the elbow straight.
+  // The turn is about the line at right angles to the forearm's line and the elbow's axis,
+  // through CARRY_PIVOT medial to the hinge's centre: there it rocks the trochlear notch on the
+  // trochlea (within about 1.5 mm) instead of driving it into the humerus.
+  setUpCarry() {
+    const pts = (bone) => {
+      const pos = bone.geometry.attributes.position, p = new THREE.Vector3(), out = [];
+      for (let i = 0; i < pos.count; i++) out.push(p.fromBufferAttribute(pos, i).applyMatrix4(bone.matrixWorld).clone());
+      return out;
+    };
+    const H = pts(this.humerus);
+    const h = shaftAxis(H, 0.3, 0.8);
+    // the epicondyles: the most medial and lateral points of the last 6 cm of the humerus
+    const c = H.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(H.length);
+    const tMax = Math.max(...H.map((p) => p.clone().sub(c).dot(h)));
+    let lat = null, med = null;
+    for (const p of H) {
+      if (p.clone().sub(c).dot(h) < tMax - 0.06) continue;
+      const x = p.dot(this.lateral);
+      if (!lat || x > lat.dot(this.lateral)) lat = p;
+      if (!med || x < med.dot(this.lateral)) med = p;
+    }
+    const epi = lat.clone().sub(med).normalize();
+    const n = h.clone().cross(epi).normalize();
+    // the forearm's line with the elbow straight
+    const f = this.wristPoint.clone().sub(this.elbowPoint).normalize()
+      .applyAxisAngle(this.elbowAxis, -this.sgnE * this.restElbow * DEG);
+    const inPlane = (x) => x.clone().addScaledVector(n, -x.dot(n)).normalize();
+    const hp = inPlane(h), fp = inPlane(f);
+    const toLat = Math.sign(hp.clone().cross(epi).dot(n));
+    this.carrySource = Math.round(10 * toLat * Math.atan2(hp.clone().cross(fp).dot(n), hp.dot(fp)) / DEG) / 10;
+    // the turn's axis: rest frame, a turn by a positive angle takes the forearm outward
+    const fr = this.wristPoint.clone().sub(this.elbowPoint).normalize();
+    this.carryAxis = fr.clone().cross(this.eLat).normalize();
+    this.carry.quaternion.setFromAxisAngle(this.carryAxis, this.carryTurn(this.restPose.elbow));
+  }
+
+  // The carrying angle for an elbow angle (degrees), and the turn that gives it (radians).
+  // From CARRY with the elbow straight it eases back to the source skeleton's own angle by
+  // CARRY_FADE (a few degrees inward, as measured in the body with the elbow bent), so with the
+  // elbow fully bent the bones sit together exactly as the source has them, the coronoid process
+  // in its fossa.
+  carryingAngle(elbow) { return this.carrySource + (CARRY - this.carrySource) * (1 - smooth(0, CARRY_FADE, elbow)); }
+  carryTurn(elbow) { return (this.carryingAngle(elbow) - this.carrySource) * DEG; }
+
+  // How the forearm has turned at the elbow (the hinge and the carrying angle), as a world matrix:
+  // the move of everything below the elbow less the humerus' own.
+  elbowDelta() {
+    const DC = this.carry.matrixWorld.clone().multiply(this.carryRestInv);
+    return DC.multiply(this.humerus.matrixWorld.clone().multiply(this.humerusRestInv).invert());
+  }
+
+  // Whether a muscle from originBone to insertBone crosses the elbow.
+  crossesElbow(originBone, insertBone) {
+    return isAncestor(this.elbow, insertBone) && !isAncestor(this.elbow, originBone);
   }
 
   // The fingers and the thumb: a joint node on each fitted axis (models/joint_axes.json, "hand"),
@@ -273,6 +367,7 @@ export class ArmRig {
     if (same) return false;
     this.pose = p;
     this.elbow.quaternion.setFromAxisAngle(this.elbowAxis, this.sgnE * (p.elbow - this.restElbow) * DEG);
+    this.carry.quaternion.setFromAxisAngle(this.carryAxis, this.carryTurn(p.elbow));
     this.forearm.quaternion.setFromAxisAngle(this.forearmAxis, this.sgnP * p.pron * DEG);
     this.wristFlex.quaternion.setFromAxisAngle(this.flexAxis, this.sgnF * p.flex * DEG);
     this.wristDev.quaternion.setFromAxisAngle(this.devAxis, this.sgnD * p.dev * DEG);
@@ -287,7 +382,9 @@ export class ArmRig {
   // a hand joint's turn from rest, in radians, about its axis
   turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
 
+  // (never, while the carrying angle turns the forearm from where the source skeleton has it)
   isRest() {
+    if (this.carryTurn(this.pose.elbow) !== 0) return false;
     for (const k of Object.keys(this.restPose)) if (this.pose[k] !== this.restPose[k]) return false;
     return true;
   }
@@ -303,10 +400,11 @@ export class ArmRig {
   // The joints between two bones (the origin bone is the nearer the body), each as the world
   // axis it turns about now and the signed angle it has turned through, for following the
   // wind of a muscle round the forearm past half a turn.
-  jointsBetween(originBone, insertBone) {
+  // skipElbow: leave out the elbow (for a path found as if it had not turned; bendAtElbow).
+  jointsBetween(originBone, insertBone, skipElbow = false) {
     const out = [];
     for (const [node, axis, point, angle] of [
-      [this.elbow, this.elbowAxis, this.elbowPoint, this.sgnE * (this.pose.elbow - this.restElbow) * DEG],
+      ...(skipElbow ? [] : [[this.elbow, this.elbowAxis, this.elbowPoint, this.sgnE * (this.pose.elbow - this.restElbow) * DEG]]),
       [this.forearm, this.forearmAxis, this.forearmPoint, this.sgnP * this.pose.pron * DEG],
       [this.wristFlex, this.flexAxis, this.wristPoint, this.sgnF * this.pose.flex * DEG],
       [this.wristDev, this.devAxis, this.wristPoint, this.sgnD * this.pose.dev * DEG],
@@ -322,6 +420,38 @@ export class ArmRig {
   limbSegments() {
     return [[this.shoulder, this.elbowPoint], [this.elbowPoint, this.ulnarHead], [this.wristPoint, this.handTip]];
   }
+}
+
+// The long axis of a bone's shaft, pointing down: a line through the middles of slices across
+// the bone between shares lo and hi of its length.
+function shaftAxis(P, lo, hi) {
+  const c = P.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(P.length);
+  const principal = (Q, m) => {
+    // power iteration on the covariance
+    const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (const p of Q) {
+      const x = p.x - m.x, y = p.y - m.y, z = p.z - m.z;
+      C[0] += x * x; C[1] += x * y; C[2] += x * z; C[4] += y * y; C[5] += y * z; C[8] += z * z;
+    }
+    C[3] = C[1]; C[6] = C[2]; C[7] = C[5];
+    const v = new THREE.Vector3(0, -1, 0);
+    for (let k = 0; k < 60; k++) {
+      v.set(C[0] * v.x + C[1] * v.y + C[2] * v.z, C[3] * v.x + C[4] * v.y + C[5] * v.z, C[6] * v.x + C[7] * v.y + C[8] * v.z).normalize();
+    }
+    return v.y > 0 ? v.negate() : v;
+  };
+  const a = principal(P, c);
+  const t = P.map((p) => p.clone().sub(c).dot(a));
+  const t0 = Math.min(...t), L = Math.max(...t) - t0;
+  const mids = [];
+  for (let k = 0; k < 9; k++) {
+    const x0 = t0 + (lo + ((hi - lo) * k) / 9) * L, x1 = t0 + (lo + ((hi - lo) * (k + 1)) / 9) * L;
+    const m = new THREE.Vector3();
+    let w = 0;
+    P.forEach((p, i) => { if (t[i] > x0 && t[i] < x1) { m.add(p); w++; } });
+    if (w) mids.push(m.divideScalar(w));
+  }
+  return principal(mids, mids.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(mids.length));
 }
 
 export function isAncestor(node, obj) {
@@ -757,6 +887,10 @@ export class MuscleDeformer {
     // (the insertion carried with the radius), then bent round the wrist (see bendAtWrist).
     this.crossWrist = rig.crossesWrist(this.originBone, this.insertBone);
     if (this.crossWrist) this.radiusRestInv = restWorld.get(rig.radius.userData.id).clone().invert();
+    // A muscle that crosses the elbow: its path is found as if the elbow were as the source
+    // skeleton has it (the insertion carried with the humerus), then bent round the elbow
+    // (bendAtElbow).
+    this.crossElbow = rig.crossesElbow ? rig.crossesElbow(this.originBone, this.insertBone) : false;
     // A muscle that crosses the knee is bent round it the same way, by the leg's rig (LegRig.bendPath).
     this.kneeBend = rig.bendKind ? rig.bendKind(this.originBone, this.insertBone) : null;
     // And one that crosses the ankle, round the ankle (LegRig.bendAnkle), after the knee if it
@@ -909,6 +1043,31 @@ export class MuscleDeformer {
     let h1 = Math.min(0.6 * L, Math.max(0.05 * L, L - ue));
     if (h0 + h1 > 0.9 * L) { const k = (0.9 * L) / (h0 + h1); h0 *= k; h1 *= k; }
     this.h0 = h0; this.h1 = h1;
+    // Which side of the elbow's axis the muscle crosses on: where its line passes the elbow, the
+    // middle of the muscle's cross-section there, from the axis, along the way the forearm moves
+    // as the elbow bends (+1 in front, the inside of flexion; -1 behind; 0 on the axis).
+    this.elbowSide = 0;
+    if (this.crossElbow) {
+      const C = rig.elbowPoint, ax = rig.elbowAxis;
+      const ue = Math.min(L, Math.max(0, C.clone().sub(O).dot(d0)));
+      const m = new THREE.Vector3();
+      let w = 0;
+      for (let i = 0; i < n; i++) if (Math.abs(this.u[i] - ue) < 0.01) { m.x += P[3 * i]; m.y += P[3 * i + 1]; m.z += P[3 * i + 2]; w++; }
+      if (w) {
+        m.divideScalar(w).sub(C);
+        m.addScaledVector(ax, -m.dot(ax));
+        const side = m.dot(rig.flexDir);
+        // the line's closest approach to the axis, the radius it is pulled taut round
+        let clear = Infinity;
+        for (let k = 0; k <= 100; k++) {
+          const q = O.clone().addScaledVector(d0, (k / 100) * L).sub(C);
+          q.addScaledVector(ax, -q.dot(ax));
+          clear = Math.min(clear, q.length());
+        }
+        this.elbowClear = clear;
+        this.elbowSide = side > ELBOW_SIDE ? 1 : side < -ELBOW_SIDE ? -1 : 0;
+      }
+    }
     // tendons that run on into the fingers or the thumb
     this.slips = null;
     this.dt = null;
@@ -1133,11 +1292,16 @@ export class MuscleDeformer {
       : this.kneeBend ? this.rig.femurDelta() : this.ankleBend ? this.rig.tibiaDelta() : DI;
     const toLocal = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert();
     if (this.wrap) { this.updateWrap(DO, toLocal, activity); return; }
+    // a muscle that crosses the elbow: the path as if the elbow had not turned, bent round it after
+    const EL = this.crossElbow ? this.rig.elbowDelta() : null;
+    const ELi = EL ? EL.clone().invert() : null;
+    const DSp = EL ? ELi.clone().multiply(DS) : DS, DIp = EL ? ELi.clone().multiply(DI) : DI;
     const qO = new THREE.Quaternion().setFromRotationMatrix(DO);
-    const qI = new THREE.Quaternion().setFromRotationMatrix(DS);
-    const path = this.path(DO, DS, qO, qI);
+    const qI = new THREE.Quaternion().setFromRotationMatrix(DSp);
+    const path = this.path(DO, DSp, qO, qI);
     const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
-    if (this.crossWrist) this.bendAtWrist(path, DS, DI);
+    if (this.crossWrist) this.bendAtWrist(path, DSp, DIp);
+    if (EL) this.bendAtElbow(path, EL);
     if (DH) this.bendAtShoulder(path, DOs, DH);
     if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
@@ -1297,7 +1461,7 @@ export class MuscleDeformer {
     // the wrist's, the knee's and the ankle's own turns come after (bendAtWrist, LegRig.bendPath,
     // LegRig.bendAnkle)
     const twistTo = this.crossWrist ? this.rig.radius : this.kneeBend ? this.rig.femur : this.ankleBend ? this.rig.tibia : this.insertBone;
-    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo)) est += angle * axis.dot(chord);
+    for (const [axis, angle] of this.rig.jointsBetween(this.originBone, twistTo, this.crossElbow)) est += angle * axis.dot(chord);
     psi += 2 * Math.PI * Math.round((est - psi) / (2 * Math.PI));
     const R = [];
     const m = new THREE.Matrix3(), tw = new THREE.Quaternion();
@@ -1312,6 +1476,157 @@ export class MuscleDeformer {
       return lo;
     };
     return { S, P, T, R, len, find };
+  }
+
+  // Bend the path of a muscle that crosses the elbow round the elbow. The path was found as if the
+  // elbow had not turned (the insertion carried with the humerus); the forearm has turned from
+  // there by E, the hinge's turn about its axis and the carrying angle's small turn. The stretch
+  // of the path within ELBOW_ZONE of the elbow, measured down the humerus, turns with the forearm
+  // by degrees (none above it, all of it below), points and cross-sections alike, about the
+  // hinge's centre. The stretch ends at the insertion at the latest, so one that inserts at the
+  // elbow (the triceps, on the olecranon) ends exactly on its bone. A muscle from an epicondyle
+  // (the common flexor and extensor origins, the anconeus) lies wholly on the forearm's side of
+  // the joint, so it turns over only the first ORIGIN_ZONE from its origin, where it leaves the
+  // bone, and goes with the forearm beyond.
+  //   * Behind the hinge in flexion (the triceps, the anconeus), each point keeps its distance from
+  //     the axis, so the tendon wraps over the back of the trochlea and the olecranon as over a
+  //     pulley, and lengthens.
+  //   * In front of it (the brachialis, the biceps, the brachioradialis, the flexors and the long
+  //     radial extensor from above the elbow), turned by degrees the stretch would fold back on
+  //     itself, so it takes a smooth short cut across the crease instead, bowstringing as the
+  //     muscles do in front of a bent elbow (the bones and the other muscles then hold it off;
+  //     see ElbowContact). In extension past the source's pose the sides swap.
+  bendAtElbow(path, E) {
+    const qE = new THREE.Quaternion().setFromRotationMatrix(E);
+    const rig = this.rig;
+    const DH = rig.humerus.matrixWorld.clone().multiply(rig.humerusRestInv);
+    const C = rig.elbowPoint.clone().applyMatrix4(DH);
+    const shift = C.clone().applyMatrix4(E).sub(C);
+    if (Math.abs(qE.w) > 1 - 1e-12 && shift.lengthSq() < 1e-14) return;
+    const a = rig.humerusDown.clone().transformDirection(DH);
+    const { S, P, T, R, len } = path;
+    const tOf = (j) => (P[3 * j] - C.x) * a.x + (P[3 * j + 1] - C.y) * a.y + (P[3 * j + 2] - C.z) * a.z;
+    const t0 = tOf(0), tEnd = tOf(S);
+    // on the inside of the bend (below) the stretch is longer, so the short cut bends no more
+    // sharply than a thick belly can follow without folding into itself
+    const turn = rig.pose.elbow - rig.restElbow;
+    const inside = this.elbowSide * turn > 0 && Math.abs(turn) > 0.5;
+    const Z = inside ? ELBOW_INSIDE_ZONE : ELBOW_ZONE;
+    let hi = Math.min(Z, tEnd), lo = hi - 2 * Z;
+    // a muscle that arises at the elbow (from an epicondyle) lies wholly on the forearm's side of
+    // the joint: it turns with the forearm but for its first ORIGIN_ZONE, where it leaves the bone
+    if (lo < t0) { lo = t0; hi = Math.min(tEnd, t0 + ORIGIN_ZONE); }
+    const q = new THREE.Quaternion(), id = new THREE.Quaternion(), v = new THREE.Vector3();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    const W = new Float64Array(S + 1);
+    for (let j = 0; j <= S; j++) {
+      const j3 = 3 * j;
+      const w = j === 0 ? 0 : j === S ? 1 : smooth(lo, hi, tOf(j));
+      W[j] = w;
+      if (w === 0) continue;
+      q.copy(id).slerp(qE, w);
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(q);
+      P[j3] = C.x + w * shift.x + v.x; P[j3 + 1] = C.y + w * shift.y + v.y; P[j3 + 2] = C.z + w * shift.z + v.z;
+      v.fromArray(T, j3).applyQuaternion(q).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(q));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+    }
+    // on the outside of the bend: pulled taut round the joint (below)
+    if (this.elbowSide * turn < 0 && Math.abs(turn) > 0.5) this.tautRound(path, W, C, qE);
+    // on the inside of the bend: the short cut
+    if (inside) {
+      let ja = 0;
+      while (ja < S && W[ja + 1] === 0) ja++;
+      let jb = ja + 1;
+      while (jb < S && W[jb] < 1) jb++;
+      if (jb - ja > 1) {
+        const A = new THREE.Vector3().fromArray(P, 3 * ja), B = new THREE.Vector3().fromArray(P, 3 * jb);
+        const tA = new THREE.Vector3().fromArray(T, 3 * ja), tB = new THREE.Vector3().fromArray(T, 3 * jb);
+        const mlen = A.distanceTo(B), l0 = len[ja], l1 = len[jb];
+        for (let j = ja + 1; j < jb; j++) {
+          const u = (len[j] - l0) / Math.max(1e-9, l1 - l0), u2 = u * u, u3 = u2 * u;
+          v.set(0, 0, 0).addScaledVector(A, 2 * u3 - 3 * u2 + 1).addScaledVector(tA, (u3 - 2 * u2 + u) * mlen)
+            .addScaledVector(B, -2 * u3 + 3 * u2).addScaledVector(tB, (u3 - u2) * mlen).toArray(P, 3 * j);
+        }
+        for (let j = ja + 1; j < jb; j++) {
+          v.set(P[3 * j + 3] - P[3 * j - 3], P[3 * j + 4] - P[3 * j - 2], P[3 * j + 5] - P[3 * j - 1]).normalize().toArray(T, 3 * j);
+        }
+      }
+    }
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+  }
+
+  // A tendon on the outside of the bend (the triceps' over the back of the elbow in flexion) is
+  // pulled taut round the joint: turned by degrees, each point of the stretch would sweep round the
+  // axis at its own distance, those above the joint further out than the tendon lies, so the
+  // stretch would run long. Instead, seen along the axis, it takes the shortest way from the start
+  // of the stretch to its end that keeps outside a circle about the axis as wide as the muscle's
+  // own closest approach to it at rest (the pulley the trochlea and the olecranon make): straight
+  // on to the circle, round it, and straight off it. Along the axis it moves evenly from one end to
+  // the other. The points keep their order and share of the stretch.
+  tautRound(path, W, C, qE) {
+    const { S, P } = path;
+    const ax = this.rig.elbowAxis.clone().applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(this.rig.humerus.matrixWorld.clone().multiply(this.rig.humerusRestInv)));
+    let ja = 0;
+    while (ja < S && W[ja + 1] === 0) ja++;
+    let jb = ja + 1;
+    while (jb < S && W[jb] < 1) jb++;
+    if (jb - ja < 2) return;
+    // a frame across the axis
+    const e1 = new THREE.Vector3().fromArray(P, 3 * ja).sub(C);
+    e1.addScaledVector(ax, -e1.dot(ax));
+    if (e1.lengthSq() < 1e-10) return;
+    e1.normalize();
+    const e2 = ax.clone().cross(e1);
+    const v = new THREE.Vector3();
+    const polar = (j) => {
+      v.fromArray(P, 3 * j).sub(C);
+      const h = v.dot(ax), x = v.dot(e1), y = v.dot(e2);
+      return { h, r: Math.hypot(x, y), a: Math.atan2(y, x) };
+    };
+    const A = polar(ja), B = polar(jb);
+    // the turn from the start to the end, the way the points went (unwrapped)
+    let da = 0, prev = A.a;
+    for (let j = ja + 1; j <= jb; j++) {
+      const a = polar(j).a;
+      let d = a - prev;
+      d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
+      da += d; prev = a;
+    }
+    const r0 = Math.min(this.elbowClear ?? Infinity, A.r, B.r);
+    // the shortest way round a circle of radius r0 from (A.r, 0) to (B.r, da)
+    const tA = Math.acos(Math.min(1, r0 / A.r)), tB = Math.acos(Math.min(1, r0 / B.r));
+    const sg = Math.sign(da) || 1, span = Math.abs(da);
+    const pts2 = [];
+    if (span <= tA + tB) {
+      // the straight line clears the circle
+      const ax0 = A.r, ay0 = 0, bx = B.r * Math.cos(span), by = B.r * Math.sin(span);
+      pts2.push([ax0, ay0], [bx, by]);
+    } else {
+      const arc = span - tA - tB, n = Math.max(2, Math.ceil(arc / 0.1));
+      pts2.push([A.r, 0]);
+      for (let k = 0; k <= n; k++) { const t = tA + (arc * k) / n; pts2.push([r0 * Math.cos(t), r0 * Math.sin(t)]); }
+      pts2.push([B.r * Math.cos(span), B.r * Math.sin(span)]);
+    }
+    const cum = [0];
+    for (let k = 1; k < pts2.length; k++) cum.push(cum[k - 1] + Math.hypot(pts2[k][0] - pts2[k - 1][0], pts2[k][1] - pts2[k - 1][1]));
+    const total = cum[cum.length - 1];
+    // each point's share of the stretch, by its arc length at rest
+    const l0 = path.len[ja], l1 = path.len[jb];
+    let k = 0;
+    for (let j = ja + 1; j < jb; j++) {
+      const f = (path.len[j] - l0) / Math.max(1e-9, l1 - l0), d = f * total;
+      while (k < cum.length - 2 && cum[k + 1] < d) k++;
+      const g = (d - cum[k]) / Math.max(1e-12, cum[k + 1] - cum[k]);
+      const x = pts2[k][0] + g * (pts2[k + 1][0] - pts2[k][0]), y = sg * (pts2[k][1] + g * (pts2[k + 1][1] - pts2[k][1]));
+      const h = A.h + f * (B.h - A.h);
+      v.copy(C).addScaledVector(e1, x).addScaledVector(e2, y).addScaledVector(ax, h).toArray(P, 3 * j);
+    }
+    const T = path.T;
+    for (let j = ja + 1; j < jb; j++) {
+      v.set(P[3 * j + 3] - P[3 * j - 3], P[3 * j + 4] - P[3 * j - 2], P[3 * j + 5] - P[3 * j - 1]).normalize().toArray(T, 3 * j);
+    }
   }
 
   // Bend the curve of a muscle that crosses the wrist round the wrist. The curve was found as if
@@ -1372,8 +1687,10 @@ export class MuscleDeformer {
     this.finish();
   }
 
+  // (stamp counts the reshapes, so the elbow's contact pass can tell a fresh shape; elbow-contact.js)
   finish() {
     const geo = this.mesh.geometry;
+    this.stamp = (this.stamp || 0) + 1;
     this.pos.needsUpdate = true;
     geo.computeVertexNormals();
     geo.computeBoundingBox();

@@ -539,6 +539,8 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     from: { right: { ...rigs.right.restPose }, left: { ...rigs.left.restPose }, spine: spine ? { ...spine.restPose } : {} },
   };
   const skins = [];
+  // passes run after every muscle is shaped (the elbow's contact pass, elbow-contact.js)
+  const posts = [];
 
   function register(id, side, shaper) {
     if (!muscles.has(id)) muscles.set(id, {});
@@ -627,6 +629,7 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
         shaper.update(a, on && a ? partsOf(state.movement, id) : null);
       }
     }
+    for (const fn of posts) fn();
     // then the trunk in its pose, and its muscles carried with it
     if (spine) {
       spine.toPose();
@@ -666,6 +669,8 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
 
   return {
     register, play, scrub, reset, step, info,
+    addPost: (fn) => { posts.push(fn); fn(); },
+    runPosts: () => { for (const fn of posts) fn(); },
     setSpeed: (s) => { state.speed = s; },
     get busy() { return state.phase !== 'idle'; },
   };

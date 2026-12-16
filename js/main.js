@@ -6,10 +6,11 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // that file changes. The model's files haven't changed since v29.
 import { createUI } from './ui.js?v=32';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=29';
-import { createPlayer, movementsFrom } from './movements.js?v=31';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=30';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=1';
+import { createPlayer, movementsFrom } from './movements.js?v=32';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=29';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=30';
 import { ShoulderRig, armHeads } from './shoulder-rig.js?v=29';
 import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=29';
 import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=29';
@@ -97,6 +98,8 @@ const loader = new GLTFLoader().setDRACOLoader(draco);
 
 // The fitted joint axes and the master muscle action table, needed before the skeleton is set up.
 let jointAxes = null;
+let elbowSdf = null;
+let elbowContacts = null;   // side -> ElbowContact
 let movements = [];
 let actionTable = null;
 let rigs = null;
@@ -108,7 +111,8 @@ let neckField = null;
 const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
-]).then(([axes, table]) => { jointAxes = axes; actionTable = table; movements = movementsFrom(table, axes.girdle); });
+  loadElbowSdf('./models/elbow_sdf'),
+]).then(([axes, table, sdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -162,6 +166,13 @@ ready.then(() => loader.load(
     spine = new SpineRig(bones, restWorld);
     rigs.spine = spine;
     player = createPlayer({ rigs, movements, spine, root: skeletonRoot, onChange: (info) => panel && panel.showProgress(info) });
+    // the elbow's contact pass: keeps the muscles of the elbow and the forearm out of the bones
+    // and each other (elbow-contact.js)
+    elbowContacts = {};
+    for (const side of ['right', 'left']) {
+      elbowContacts[side] = new ElbowContact({ sdf: elbowSdf, rig: arms[side], bones, restWorld, side });
+      player.addPost(() => elbowContacts[side].resolve());
+    }
 
     // The muscles, one data file per region, loaded one after another.
     panel = createUI({ player, movements, table: actionTable, flyTo, bodyCentre, view: viewApi });
@@ -169,7 +180,7 @@ ready.then(() => loader.load(
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -204,6 +215,7 @@ async function loadStaticMuscles(restWorld) {
       staticRegions.push(region);
       for (const m of region.muscles) for (const side of Object.values(m.sides)) side.meshes.forEach((mesh) => { mesh.layers.set(LAYER.muscle); pickable.push(mesh); });
       shapeMuscles(region.muscles, restWorld);
+      player.runPosts();
       panel.addMuscles(region.muscles);
     } catch (error) {
       console.error(`Could not load the ${id} muscles`, error);
@@ -245,6 +257,8 @@ function boneGridFor(restWorld) {
   }
   return boneGrid;
 }
+
+const ELBOW_NEIGHBOURS = new Set(['deltoid', 'coracobrachialis']);
 
 // Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
 // in a movement lights up when it works.
@@ -295,6 +309,10 @@ function shapeMuscles(list, restWorld) {
       if (shaper) {
         mesh.userData.shaper = shaper;   // for looking into from the console
         player.register(m.id, side, shaper);
+        // the muscles of the elbow and the forearm take part in the elbow's contact pass; the
+        // deltoid and the coracobrachialis only get in their way
+        if (ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer) elbowContacts[side].add(m.id, shaper);
+        else if (ELBOW_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) elbowContacts[side].add(m.id, shaper, true);
       }
     }
     m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));

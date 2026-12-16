@@ -7,7 +7,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { createUI } from './ui.js?v=32';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
 import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=30';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=1';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=5';
 import { createPlayer, movementsFrom } from './movements.js?v=32';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
 import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=30';

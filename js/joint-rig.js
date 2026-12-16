@@ -855,8 +855,9 @@ const COLORS = {
 
 export class MuscleDeformer {
   // mesh: the side's mesh (geometry in rest-pose world coordinates, hung on hangBone)
-  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null, hipBlend = null }) {
+  constructor({ mesh, tendon, hangId, originId, insertId, bones, restWorld, rig, wrap = false, digits = false, beyondId = null, joins = false, shoulder = null, partW = null, hipBlend = null, key = null }) {
     this.mesh = mesh;
+    this.key = key;   // the muscle's id
     this.rig = rig;
     // A muscle from the scapula (the biceps, the triceps' long head) crosses the shoulder joint
     // too: its path is found as if the shoulder were at rest (the origin carried with the
@@ -1170,6 +1171,15 @@ export class MuscleDeformer {
       const slips = new DigitSlips(P, rig, TOE_SMOOTHING, geo.index.array);
       if (slips.active) this.slips = slips;
     }
+    // A muscle that crosses the knee to the leg: the tendon between the belly and the insertion
+    // slides by the knee's excursion, as at the subtalar joint (dt).
+    if (this.kneeBend === 'tibia' && !this.dt) {
+      let bB = 0;
+      while (bB < NB && cb[bB] < 0.98 * cb[NB]) bB++;
+      const ctB = ct[bB], ctW = ct[NB];
+      this.dt = new Float32Array(n);
+      for (let i = 0; i < n; i++) this.dt[i] = this.u[i] >= L ? 1 : Math.min(1, Math.max(0, (this.ct[i] - ctB) / Math.max(1e-3, ctW - ctB)));
+    }
     // the shoulder joint's bend: the stretch of the path from the origin to ZONE further down the
     // humerus' long axis turns back with the scapula by degrees (see bendAtShoulder)
     if (this.shoulder) {
@@ -1303,7 +1313,15 @@ export class MuscleDeformer {
     if (this.crossWrist) this.bendAtWrist(path, DSp, DIp);
     if (EL) this.bendAtElbow(path, EL);
     if (DH) this.bendAtShoulder(path, DOs, DH);
-    if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
+    // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle
+    // (kneeExcursion), whatever the length of the bowstring across the back of the knee
+    let Ek = 0;
+    if (this.kneeBend === 'tibia') {
+      const before = path.len[path.S];
+      this.rig.bendKnee(path, DS, this.kneeInfo || (this.kneeInfo = this.rig.kneeSetup(this)));
+      Ek = -this.rig.kneeExcursion(this.kneeInfo) - (path.len[path.S] - before);
+    }
+    else if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
     // the subtalar joint's turn: the path follows it, and the belly takes up the change in the
     // length of the tendon's own course (less the path's, which the path's length counts)
@@ -1316,7 +1334,7 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est;
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
@@ -1328,15 +1346,21 @@ export class MuscleDeformer {
     const passive = k < 1 ? 1 : Math.pow(k, -0.25);
     // a muscle belly can't keep all of its volume in its cross-section when it is very short
     // (it spreads along the bone too), so the thickening is capped at a third
+    // A muscle that crosses the knee is shaped, as the knee flexes, by its length alone, as a
+    // working muscle, whether it is lit or not (bl, from none with the knee straight to all of it a
+    // few degrees on: kneeByLength), so through the knee's movements its shape follows the joints'
+    // angles: it thickens as it shortens and thins a little as it is stretched.
+    const bl = this.kneeBend ? this.rig.kneeByLength() : 0;
     const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * activity);
-    const thickOf = (a) => passive + (working - passive) * a;
+    const byLength = k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive;
+    const thickOf = (a) => bl * byLength + (1 - bl) * (passive + (working - passive) * a);
     const thick0 = thickOf(activity);
     // the rectus femoris' belly also takes up its change in length at the hip (HipBlend)
     const dRF = hipMoved ? this.hipBlend.stretch(this.LB) : 0;
     const thickAt = (kk, a) => {
       kk = Math.max(0.3, kk);
-      const pa = kk < 1 ? 1 : Math.pow(kk, -0.25);
-      return pa + ((kk < 1 ? Math.min(1.3, 1 / Math.sqrt(kk)) : pa) * (1 + 0.05 * a) - pa) * a;
+      const pa = kk < 1 ? 1 : Math.pow(kk, -0.25), wk = kk < 1 ? Math.min(1.3, 1 / Math.sqrt(kk)) : pa;
+      return bl * wk + (1 - bl) * (pa + (wk * (1 + 0.05 * a) - pa) * a);
     };
     if (this.hipBlend) this.partRatio = { rectus_femoris: k + dRF };
 

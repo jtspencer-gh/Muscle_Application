@@ -43,6 +43,8 @@ const CREASE_SLACK = 1.15;     // a vertex may stand this many times as far out 
 const CREASE_FREE = 0.0002;   // ...and this much more (m), before it counts as a fold
 const CREASE_RAMP = 0.001;    // how much further it must stand to be smoothed in full
 const BONES = ['Humerus', 'Ulna', 'Radius'];
+const SOFT_DEPTH = [0.006, 0.012];
+const ZONE_ITERS = 2, ZONE_LAMBDA = 0.5, ZONE_MU = -0.53;   // the knee's smoothing (smoothZone)   // the knee's: how deep in a bone a point is still pushed out (m)
 
 // a bone's distance field, read at a point given in the right arm's rest frame
 class Field {
@@ -73,6 +75,20 @@ class Field {
       if (g.lengthSq() < 1e-12) g.set(0, 0, 0); else g.normalize();
     }
     return (y0 + w * (y1 - y0)) * this.unit;
+  }
+  // the same, with the gradient from central differences of the interpolated distance half a step
+  // either way, so it turns smoothly from one cell to the next (the cell's own is a step function)
+  sampleSmooth(x, y, z, g) {
+    const d = this.sample(x, y, z, null);
+    if (d === Infinity) return d;
+    const h = this.step / 2;
+    const gx = this.sample(x + h, y, z, null) - this.sample(x - h, y, z, null);
+    const gy = this.sample(x, y + h, z, null) - this.sample(x, y - h, z, null);
+    const gz = this.sample(x, y, z + h, null) - this.sample(x, y, z - h, null);
+    if (!isFinite(gx + gy + gz)) return this.sample(x, y, z, g);
+    g.set(gx, gy, gz);
+    if (g.lengthSq() < 1e-16) g.set(0, 0, 0); else g.normalize();
+    return d;
   }
 }
 
@@ -116,13 +132,24 @@ class Part {
 }
 
 export class ElbowContact {
-  // sdf: { header, bytes } from models/elbow_sdf.*; rig: the side's ArmRig
-  constructor({ sdf, rig, bones, restWorld, side }) {
+  // sdf: { header, bytes } from models/elbow_sdf.*; rig: the side's ArmRig. The same pass works
+  // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
+  // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
+  // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null }) {
+    this.soft = soft;
+    this.zone = zone;
+    this.squeeze = squeeze;
+    this.gapMax = gap;
+    this.tol = tolerance;
     this.rig = rig;
     this.side = side;
+    this.angle = angle || (() => Math.abs(rig.pose.elbow - rig.restPose.elbow));
+    this.fade = fade;
+    this.near = near;
     this.mx = side === 'right' ? 1 : -1;   // the fields are the right arm's
     const s = side === 'right' ? 'r' : 'l';
-    this.bones = BONES.filter((b) => sdf.header.bones[b]).map((b) => ({
+    this.bones = boneNames.filter((b) => sdf.header.bones[b]).map((b) => ({
       name: b,
       field: new Field(sdf.header.bones[b], sdf.bytes, sdf.header.step, sdf.header.unit),
       bone: bones.get(`${b}.${s}`),
@@ -139,13 +166,21 @@ export class ElbowContact {
   add(id, shaper, fixed = false) {
     if (!shaper || !shaper.mesh || !shaper.rest) return;
     const part = new Part(id, shaper, fixed);
+    if (!fixed && this.squeeze) part.squeezeW = this.squeeze.weights(part.rest);
+    // (the knee's: how much each point is smoothed, from how near the knee it lies at rest)
+    if (!fixed && this.soft && this.zone) {
+      part.zone = new Float32Array(part.n);
+      for (let i = 0; i < part.n; i++) part.zone[i] = this.zone(part.rest[3 * i], part.rest[3 * i + 1], part.rest[3 * i + 2]);
+    }
     if (!fixed) {
       // the least distance from each bone: BONE_CLEAR, or the source's own at rest if less
       part.clear = this.bones.map((b) => {
         const c = new Float32Array(part.n);
         for (let i = 0; i < part.n; i++) {
           const d = b.field.sample(this.mx * part.rest[3 * i], part.rest[3 * i + 1], part.rest[3 * i + 2], null);
-          c[i] = Math.min(BONE_CLEAR, d);
+          // (the knee's fields cover only the bones near the knee: a point outside one at rest is
+          // left free of that bone, so one sliding into the field isn't pushed out at once)
+          c[i] = this.soft && d === Infinity ? -Infinity : Math.min(BONE_CLEAR, d);
         }
         return c;
       });
@@ -160,7 +195,8 @@ export class ElbowContact {
   setUpRest() {
     for (const P of this.parts) { P.W.set(P.rest); computeNormals(P); }
     this.parts.forEach((P) => { P.allow = new Map(); });
-    this.scan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
+    if (this.soft) this.softScan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
+    else this.scan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
     this.ready = true;
   }
 
@@ -168,7 +204,7 @@ export class ElbowContact {
   // vertex within NEAR of it, the signed distance s from b's surface (negative inside, along the
   // normal at b's nearest vertex q): fn(a, i, b, s, q), for s < 0 only.
   scan(fn) {
-    const parts = this.parts, np = parts.length;
+    const parts = this.parts, np = parts.length, NEAR = this.near;
     // every vertex of every muscle in one grid of cells NEAR across (a counting sort by cell)
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, total = 0;
     for (const P of parts) {
@@ -227,6 +263,84 @@ export class ElbowContact {
     }
   }
 
+  // Like scan, for each vertex i of each muscle a that the contact moves (not the fixed ones) and
+  // each other muscle b with vertices within NEAR of it: the signed distance s from b's surface,
+  // and the way out of it (nx, ny, nz), each the mean of those its vertices within NEAR give,
+  // weighted by how near they are (falling smoothly to none at NEAR). So s and the way out change
+  // smoothly as the muscles move, where the nearest vertex alone would jump from one to the next.
+  softScan(fn) {
+    const parts = this.parts, np = parts.length, NEAR = this.near;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, total = 0;
+    for (const P of parts) {
+      const W = P.W;
+      for (let i = 0; i < W.length; i += 3) {
+        const x = W[i], y = W[i + 1], z = W[i + 2];
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      total += P.n;
+    }
+    const nx = Math.floor((x1 - x0) / NEAR) + 1, ny = Math.floor((y1 - y0) / NEAR) + 1, nz = Math.floor((z1 - z0) / NEAR) + 1;
+    const cellOf = (x, y, z) => Math.floor((x - x0) / NEAR) + nx * (Math.floor((y - y0) / NEAR) + ny * Math.floor((z - z0) / NEAR));
+    const start = new Int32Array(nx * ny * nz + 1), codes = new Int32Array(total), cells = new Int32Array(total);
+    let m = 0;
+    for (let a = 0; a < np; a++) {
+      const W = parts[a].W;
+      for (let i = 0; i < parts[a].n; i++, m++) { cells[m] = cellOf(W[3 * i], W[3 * i + 1], W[3 * i + 2]); start[cells[m] + 1]++; }
+    }
+    for (let c = 0; c < nx * ny * nz; c++) start[c + 1] += start[c];
+    const fill = start.slice(0, nx * ny * nz);
+    m = 0;
+    for (let a = 0; a < np; a++) for (let i = 0; i < parts[a].n; i++, m++) codes[fill[cells[m]]++] = a * 65536 + i;
+    const sw = new Float64Array(np), ss = new Float64Array(np), sn = new Float64Array(3 * np), mark = new Uint8Array(np);
+    const touched = [], N2 = NEAR * NEAR;
+    for (let a = 0; a < np; a++) {
+      const A = parts[a];
+      if (A.fixed) continue;
+      const W = A.W;
+      for (let i = 0; i < A.n; i++) {
+        const x = W[3 * i], y = W[3 * i + 1], z = W[3 * i + 2];
+        const ci = Math.floor((x - x0) / NEAR), cj = Math.floor((y - y0) / NEAR), ck = Math.floor((z - z0) / NEAR);
+        touched.length = 0;
+        for (let w = Math.max(0, ck - 1); w <= Math.min(nz - 1, ck + 1); w++) {
+          for (let v = Math.max(0, cj - 1); v <= Math.min(ny - 1, cj + 1); v++) {
+            const row = nx * (v + ny * w);
+            const c0 = row + Math.max(0, ci - 1), c1 = row + Math.min(nx - 1, ci + 1);
+            for (let k = start[c0]; k < start[c1 + 1]; k++) {
+              const code = codes[k], b = code >>> 16;
+              if (b === a) continue;
+              const q = code & 65535, WB = parts[b].W, NB = parts[b].N;
+              const dx = x - WB[3 * q], dy = y - WB[3 * q + 1], dz = z - WB[3 * q + 2];
+              const d = dx * dx + dy * dy + dz * dz;
+              if (d >= N2) continue;
+              const f = 1 - d / N2, g = f * f;
+              if (!mark[b]) { mark[b] = 1; touched.push(b); sw[b] = 0; ss[b] = 0; sn[3 * b] = 0; sn[3 * b + 1] = 0; sn[3 * b + 2] = 0; }
+              const nqx = NB[3 * q], nqy = NB[3 * q + 1], nqz = NB[3 * q + 2];
+              sw[b] += g; ss[b] += g * (dx * nqx + dy * nqy + dz * nqz);
+              sn[3 * b] += g * nqx; sn[3 * b + 1] += g * nqy; sn[3 * b + 2] += g * nqz;
+            }
+          }
+        }
+        for (const b of touched) {
+          mark[b] = 0;
+          if (sw[b] < 1e-9) continue;
+          const s = ss[b] / sw[b];
+          if (s >= 0) continue;
+          // the way out: between the other's surface's outward normal and back into this muscle
+          // (its own inward normal), steadier than either where a surface is crumpled
+          const lb = Math.hypot(sn[3 * b], sn[3 * b + 1], sn[3 * b + 2]);
+          if (lb < 1e-9) continue;
+          const NA = A.N;
+          sn[3 * b] = sn[3 * b] / lb - NA[3 * i]; sn[3 * b + 1] = sn[3 * b + 1] / lb - NA[3 * i + 1]; sn[3 * b + 2] = sn[3 * b + 2] / lb - NA[3 * i + 2];
+          const l = Math.hypot(sn[3 * b], sn[3 * b + 1], sn[3 * b + 2]);
+          if (l < 1e-6) continue;
+          // (fades in as the first vertex of b comes within NEAR, so a push doesn't start at once)
+          const k = Math.min(1, sw[b]);
+          fn(a, i, b, s * k, sn[3 * b] / l, sn[3 * b + 1] / l, sn[3 * b + 2] / l);
+        }
+      }
+    }
+  }
+
   // Move the muscles out of the bones and each other. Runs after their deformers.
   resolve() {
     if (!this.parts.length) return;
@@ -248,22 +362,48 @@ export class ElbowContact {
       if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; } else arr.set(P.raw);
       toWorld(P);
     }
+    const angle = this.angle();
+    // (at the knee: none of it with the joint straight, all of it from `fade` degrees)
+    const fade = this.fade ? smooth(0, this.fade, angle) : 1;
+    if (fade === 0) {
+      for (const P of this.parts) if (!P.fixed) toLocal(P);
+      return;
+    }
+    if (fade < 1) for (const P of this.parts) if (!P.fixed) (P.W0 || (P.W0 = new Float32Array(P.W.length))).set(P.W);
+    if (this.soft) this.reachOf(bm);
     // the creases the bend and the pushes make, smoothed away as the elbow moves, each round
     // before the pushes (so the smoothing doesn't carry a muscle back into another)
-    const gate = smooth(2, 10, Math.abs(this.rig.pose.elbow - this.rig.restPose.elbow));
-    const gap = GAP * gate;
+    const gate = smooth(2, 10, angle);
+    const gap = this.gapMax * gate;
     for (let round = 0; round < ROUNDS; round++) {
-      if (gate > 0) for (const P of this.parts) if (!P.fixed) smoothCreases(P, gate);
+      if (gate > 0) for (const P of this.parts) if (!P.fixed) { if (this.soft) smoothZone(P, gate); else smoothCreases(P, gate); }
       for (const P of this.parts) if (!P.fixed) { P.move.fill(0); P.give.fill(0); }
       // out of each other: where two muscles of the elbow meet each gives way by half; a fixed
       // one not at all
       for (const P of this.parts) computeNormals(P);
-      this.scan((a, i, b, s, q) => {
+      // (the knee's: the calf and the back of the thigh pressed flat against each other)
+      if (this.squeeze) {
+        const frame = this.squeeze.frame();
+        if (frame) for (const P of this.parts) if (!P.fixed && P.squeezeW) this.squeeze.apply(P.W, P.squeezeW, frame);
+      }
+      if (this.soft) this.softScan((a, i, b, s, nx, ny, nz) => {
+        // (the knee's: out of the other muscle's surface as its nearby vertices give it, so the
+        // push changes smoothly as the muscles move; each gives way by half, a fixed one not at all)
+        const A = this.parts[a], B = this.parts[b];
+        const k = b * 65536 + i;
+        const need = (A.allow.has(k) ? A.allow.get(k) : gap) - this.tol;
+        if (s >= need) return;
+        const amount = (need - s) * (B.fixed ? 1 : 0.5), M = A.move;
+        M[3 * i] += amount * nx; M[3 * i + 1] += amount * ny; M[3 * i + 2] += amount * nz;
+      });
+      else this.scan((a, i, b, s, q) => {
         const A = this.parts[a], B = this.parts[b];
         const k = b * 65536 + i;
         // (with the elbow bent, kept a little apart, so the coarse surfaces don't cut through
         // each other between their vertices)
-        const need = A.allow.has(k) ? A.allow.get(k) : gap;
+        // (at the knee, an overlap within the tolerance is left, hidden, so small ones along the
+        // thigh as its muscles change length aren't pushed into bumps)
+        const need = (A.allow.has(k) ? A.allow.get(k) : gap) - this.tol;
         if (s >= need) return;
         const NB = B.N;
         if (A.fixed) {
@@ -290,10 +430,41 @@ export class ElbowContact {
     }
     // and once more after the last pushes, so none of them is left standing as a spike or a pit
     if (gate > 0) {
-      for (const P of this.parts) if (!P.fixed) smoothCreases(P, gate, FINAL_ITERS);
+      for (const P of this.parts) if (!P.fixed) { if (this.soft) smoothZone(P, gate); else smoothCreases(P, gate, FINAL_ITERS); }
       this.outOfBone(bm);
     }
+    if (fade < 1) {
+      for (const P of this.parts) {
+        if (P.fixed) continue;
+        const W = P.W, W0 = P.W0;
+        for (let i = 0; i < W.length; i++) W[i] = W0[i] + fade * (W[i] - W0[i]);
+      }
+    }
     for (const P of this.parts) if (!P.fixed) toLocal(P);
+  }
+
+  // The knee's: for each muscle and bone, how much of the way out of the bone each point is pushed,
+  // from how deep in it the point lies as its deformer left it (none deeper than SOFT_DEPTH[1]),
+  // and the way out from there; both fixed for the whole pass, so a point can't flip between
+  // staying in and coming out, or between two ways out (between two bones, or over a ridge).
+  reachOf(bm) {
+    const p = new THREE.Vector3();
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      if (!P.reach) { P.reach = this.bones.map(() => new Float32Array(P.n)); P.way = this.bones.map(() => new Float32Array(3 * P.n)); }
+      const g = new THREE.Vector3();
+      this.bones.forEach((b, k) => {
+        const { Di, R } = bm[k], r = P.reach[k], o = P.way[k], W = P.W;
+        for (let i = 0; i < P.n; i++) {
+          p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
+          const d = b.field.sampleSmooth(this.mx * p.x, p.y, p.z, g);
+          r[i] = d === Infinity ? 0 : 1 - smooth(SOFT_DEPTH[0], SOFT_DEPTH[1], -d);
+          g.x *= this.mx;
+          g.applyMatrix3(R);
+          o[3 * i] = g.x; o[3 * i + 1] = g.y; o[3 * i + 2] = g.z;
+        }
+      });
+    }
   }
 
   // every muscle that moves, out of the bones (bm: each bone's move from rest)
@@ -305,13 +476,22 @@ export class ElbowContact {
       const W = P.W, M = P.move;
       this.bones.forEach((b, k) => {
         const { Di, R } = bm[k], clear = P.clear[k];
+        // (the knee's: the way out is fixed for the pass (reachOf), so only the distance is read,
+        // and not at all for a point left free of this bone, or one too deep in it to be pushed)
+        const reach = this.soft ? P.reach[k] : null;
         for (let i = 0; i < P.n; i++) {
+          if (reach && (reach[i] === 0 || clear[i] === -Infinity)) continue;
           p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
-          const d = b.field.sample(this.mx * p.x, p.y, p.z, g);
+          const d = b.field.sample(this.mx * p.x, p.y, p.z, this.soft ? null : g);
           if (!(d < clear[i])) continue;
-          g.x *= this.mx;
-          g.applyMatrix3(R);
-          const a = clear[i] - d;
+          if (this.soft) { const o = P.way[k]; g.set(o[3 * i], o[3 * i + 1], o[3 * i + 2]); } else {
+            g.x *= this.mx;
+            g.applyMatrix3(R);
+          }
+          // (the knee's: a point far inside a bone isn't pushed, as past the middle of a thin part
+          // the way out turns round; reach, from how deep it lay as its deformer left it)
+          const a = (clear[i] - d) * (reach ? reach[i] : 1);
+          if (a === 0) continue;
           M[3 * i] += a * g.x; M[3 * i + 1] += a * g.y; M[3 * i + 2] += a * g.z;
         }
       });
@@ -324,8 +504,12 @@ export class ElbowContact {
 ElbowContact.prototype.apply = function apply() {
   for (const P of this.parts) {
     if (P.fixed) continue;
-    spread(P);
     const W = P.W, M = P.move;
+    // (nothing to spread or add where nothing moved)
+    let any = false;
+    for (let i = 0; i < M.length; i++) if (M[i] !== 0) { any = true; break; }
+    if (!any) continue;
+    spread(P, this.soft);
     for (let i = 0; i < 3 * P.n; i++) W[i] += M[i];
   }
 };
@@ -388,6 +572,26 @@ function lapLengths(P, X, len, L = null) {
   return len;
 }
 
+// The knee's smoothing: a few passes of Taubin smoothing (a step toward the middle of the
+// neighbours, then a slightly larger one away, so the surface loses its folds but not its
+// volume), by how near the knee each point lies (zone) and how far the knee has bent (gate). Its
+// weights don't depend on the shape, so it changes smoothly as the knee moves.
+function smoothZone(P, gate) {
+  const W = P.W, L = P.tmp, z = P.zone, st = P.nbStart, nb = P.nb;
+  if (!z) return;
+  const len = P.crease;
+  for (let it = 0; it < ZONE_ITERS; it++) {
+    for (const k of [ZONE_LAMBDA, ZONE_MU]) {
+      lapLengths(P, W, len, L);
+      for (let i = 0; i < P.n; i++) {
+        const w = k * gate * z[i];
+        if (!w || st[i] === st[i + 1]) continue;
+        W[3 * i] += w * L[3 * i]; W[3 * i + 1] += w * L[3 * i + 1]; W[3 * i + 2] += w * L[3 * i + 2];
+      }
+    }
+  }
+}
+
 // Smooth a muscle's new creases: where a vertex stands further from the middle of its neighbours
 // than at rest (a fold the bend or a push has made), it is drawn toward that middle, by more the
 // sharper the fold, and its neighbours with it. Where the surface is as smooth as at rest nothing
@@ -418,7 +622,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // Spread each vertex's move over its neighbours: a vertex takes the larger of its own move and
 // FALLOFF of its neighbours' mean, SPREAD times.
-function spread(P) {
+function spread(P, soft = false) {
   const M = P.move, T = P.tmp, st = P.nbStart, nb = P.nb;
   for (let r = 0; r < SPREAD; r++) {
     T.set(M);
@@ -430,7 +634,13 @@ function spread(P) {
       const f = FALLOFF / (b - a);
       x *= f; y *= f; z *= f;
       const own = T[3 * i] ** 2 + T[3 * i + 1] ** 2 + T[3 * i + 2] ** 2;
-      if (x * x + y * y + z * z > own) { M[3 * i] = x; M[3 * i + 1] = y; M[3 * i + 2] = z; }
+      if (soft) {
+        // (the knee's: blended in by how much larger the neighbours' move is, so the move
+        // doesn't jump from one direction to another as the two pass each other)
+        const a = Math.sqrt(own), b = Math.sqrt(x * x + y * y + z * z);
+        const w = b > a ? Math.min(1, (4 * (b - a)) / (b + 1e-9)) : 0;
+        if (w > 0) { M[3 * i] += w * (x - T[3 * i]); M[3 * i + 1] += w * (y - T[3 * i + 1]); M[3 * i + 2] += w * (z - T[3 * i + 2]); }
+      } else if (x * x + y * y + z * z > own) { M[3 * i] = x; M[3 * i + 1] = y; M[3 * i + 2] = z; }
     }
   }
 }

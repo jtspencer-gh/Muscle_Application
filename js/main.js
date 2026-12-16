@@ -6,14 +6,14 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // that file changes. The model's files haven't changed since v29.
 import { createUI } from './ui.js?v=32';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=30';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=9';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=31';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=10';
 import { createPlayer, movementsFrom } from './movements.js?v=32';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=29';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=30';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=29';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=29';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=29';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=30';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=31';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=30';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=30';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=30';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -100,6 +100,8 @@ const loader = new GLTFLoader().setDRACOLoader(draco);
 let jointAxes = null;
 let elbowSdf = null;
 let elbowContacts = null;   // side -> ElbowContact
+let kneeSdf = null;
+let kneeContacts = null;    // side -> the knee's contact pass (an ElbowContact on the knee's bones)
 let movements = [];
 let actionTable = null;
 let rigs = null;
@@ -112,7 +114,8 @@ const ready = Promise.all([
   fetch('./models/joint_axes.json', { cache: 'no-cache' }).then((r) => r.json()),
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
   loadElbowSdf('./models/elbow_sdf'),
-]).then(([axes, table, sdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; movements = movementsFrom(table, axes.girdle); });
+  loadElbowSdf('./models/knee_sdf'),
+]).then(([axes, table, sdf, ksdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -173,6 +176,18 @@ ready.then(() => loader.load(
       elbowContacts[side] = new ElbowContact({ sdf: elbowSdf, rig: arms[side], bones, restWorld, side });
       player.addPost(() => elbowContacts[side].resolve());
     }
+    // the knee's: keeps the muscles of the knee out of its bones and each other as it bends
+    kneeContacts = {};
+    for (const side of ['right', 'left']) {
+      const leg = legs[side];
+      kneeContacts[side] = new ElbowContact({
+        sdf: kneeSdf, rig: leg, bones, restWorld, side, boneNames: KNEE_BONES,
+        angle: () => Math.max(0, leg.pose.knee - leg.restPose.knee), fade: KNEE_CONTACT_FADE, near: 0.012, gap: 0, tolerance: 0.0015, soft: true,
+        zone: (x, y, z) => 1 - smoothstep(0.08, 0.14, Math.hypot(x - leg.kneePoint.x, y - leg.kneePoint.y, z - leg.kneePoint.z)),
+        squeeze: { weights: (rest) => leg.squeezeWeights(rest), frame: () => leg.squeezeFrame(), apply: (W, w, f) => leg.squeezeApply(W, w, f) },
+      });
+      player.addPost(() => kneeContacts[side].resolve());
+    }
 
     // The muscles, one data file per region, loaded one after another.
     panel = createUI({ player, movements, table: actionTable, flyTo, bodyCentre, view: viewApi });
@@ -180,7 +195,7 @@ ready.then(() => loader.load(
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -259,6 +274,14 @@ function boneGridFor(restWorld) {
 }
 
 const ELBOW_NEIGHBOURS = new Set(['deltoid', 'coracobrachialis']);
+// The knee's contact pass: its bones; the muscles it moves (those that cross the knee, and the
+// soleus, which the calf presses on the thigh with); the neighbours that only get in their way;
+// and the knee's flexion over which it fades in (degrees).
+const KNEE_BONES = ['Femur', 'Tibia', 'Fibula', 'Patella'];
+const KNEE_MOVED = new Set(['soleus']);
+const KNEE_NEIGHBOURS = new Set(['adductor_magnus', 'adductor_longus', 'fibularis_longus', 'tibialis_anterior', 'extensor_digitorum_longus', 'tibialis_posterior', 'flexor_digitorum_longus', 'flexor_hallucis_longus']);
+const KNEE_CONTACT_FADE = 5;
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
 // in a movement lights up when it works.
@@ -289,7 +312,7 @@ function shapeMuscles(list, restWorld) {
           ? thighHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : null;
         shaper = new MuscleDeformer({
           mesh, tendon: mesh.userData.tendon, rig: leg ? rigs[side].leg : rigs[side].arm, bones, restWorld,
-          hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
+          key: m.id, hangId: mesh.parent.parent.userData.id, originId: `${ends[0]}.${s}`, insertId: `${ends[1]}.${s}`, wrap: ends[2] === 'wrap', digits: ends[2] === 'digits',
           beyondId: ends[3] ? `${ends[3]}.${s}` : null, joins: ends[2] === 'joins',
           shoulder: leg ? rigs[side].hip : rigs[side].shoulder,
           partW: ends[0] === 'Scapula' ? armHeads(m.id, mesh, mesh.userData.tendon, bones, restWorld, side) : heads ? heads.partW : null,
@@ -313,6 +336,9 @@ function shapeMuscles(list, restWorld) {
         // deltoid and the coracobrachialis only get in their way
         if (ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer) elbowContacts[side].add(m.id, shaper);
         else if (ELBOW_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) elbowContacts[side].add(m.id, shaper, true);
+        // and those of the knee in the knee's
+        if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && (shaper.kneeBend || KNEE_MOVED.has(m.id))) kneeContacts[side].add(m.id, shaper);
+        else if (KNEE_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) kneeContacts[side].add(m.id, shaper, true);
       }
     }
     m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=30';
+import { rotAbout, isAncestor } from './joint-rig.js?v=31';
 
 // Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
 // joint and the toes' MTP joints.
@@ -40,6 +40,27 @@ const DEG = Math.PI / 180;
 // the room to turn)
 const KNEE_ABOVE = 0.06, KNEE_BELOW = 0.1;
 const PATELLA_ZONE = 0.035;  // half the stretch of the quadriceps tendon that bends with the patella
+// the screw-home turn (krotOf): the leg turns out by SCREW_HOME degrees over the last SCREW_SPAN
+// degrees of extension
+const SCREW_HOME = 5, SCREW_SPAN = 20;
+// the calf against the thigh (squeezeFrame, squeezeApply): fading in over these degrees of
+// flexion, pressed flat over this much (m)
+const SQUEEZE_FROM = [20, 60], SQUEEZE_SOFT = 0.006;
+// The bend round the knee (kneeSetup, bendKnee): a muscle more than KNEE_INSIDE behind the
+// flexion axis, or with a moment arm of at least KNEE_FLEXOR, bowstrings across the back of the
+// knee; one that starts within KNEE_LEVEL of the axis's level takes its bridge from its origin;
+// a bridge is at least KNEE_BRIDGE long; the corners are rounded off over about KNEE_ROUND (m);
+// and the bend fades in over the first KNEE_FADE degrees.
+const KNEE_BY_LENGTH = 10;   // kneeByLength, degrees
+const KNEE_LEVEL = 0.01, KNEE_INSIDE = 0.004, KNEE_FLEXOR = 0.015, KNEE_BRIDGE = 0.05, KNEE_ROUND = 0.012, KNEE_FADE = 4;
+// The knee flexors' moment arms (m), roughly their typical values about mid-range (Buford and
+// others, 1997; Delp and others, 1990): each one's belly and tendon together shorten by this much
+// for each radian of flexion. The iliotibial tract runs close to the axis and keeps its length.
+// The popliteus's is small: it is mostly a rotator of the knee.
+export const KNEE_ARMS = {
+  semitendinosus: 0.040, semimembranosus: 0.035, biceps_femoris: 0.028, gracilis: 0.035,
+  sartorius: 0.030, gastrocnemius: 0.020, plantaris: 0.020, popliteus: 0.005, tensor_fasciae_latae: 0,
+};
 // Which stretch of a muscle's path turns with the foot at the ankle, by where it lies round the
 // ankle's axis, seen along the axis: the angle from straight up the leg, in degrees. In front,
 // the extensors' tendons go over onto the foot from 45 degrees (well above the joint, under the
@@ -343,13 +364,19 @@ export class LegRig {
     this.subNode.quaternion.setFromAxisAngle(this.subAxis, this.sgnS * p.sub * DEG);
     const flex = p.knee - this.restKnee;   // the table counts from the rest pose
     this.hinge.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * flex * DEG);
-    this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * p.krot * DEG);
+    this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * this.krotOf(p) * DEG);
     this.glide.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * this.tilt * flex * DEG);
     this.glide.position.copy(this.patellaHome).add(this.patellaShift(flex));
     for (const j of this.toeJoints) j.node.quaternion.setFromAxisAngle(j.axis, this.turn(j));
     this.version++;
     return true;
   }
+
+  // The leg's turn about the tibia's long axis, in degrees (medial positive): the pose's, plus the
+  // screw-home turn, which follows the knee's flexion alone. As the knee flexes from straight the
+  // tibia turns medially by SCREW_HOME over the first SCREW_SPAN degrees and then holds; as it
+  // straightens the tibia turns back out, locking the straight knee.
+  krotOf(p) { return p.krot + SCREW_HOME * smooth(0, SCREW_SPAN, p.knee); }
 
   // the patella's shift at `flex` degrees of flexion from rest, from the fitted table (straight
   // on past its ends)
@@ -452,6 +479,221 @@ export class LegRig {
     }
     cutFolds(path);
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+  }
+
+  // How a muscle that crosses the knee to the leg below it bends round the knee (bendKnee), worked
+  // out once from where it lies at rest (m: its MuscleDeformer). A muscle that passes behind the
+  // knee's flexion axis (the inside of the bend: the hamstrings, gracilis, sartorius, the
+  // gastrocnemius, the plantaris, the popliteus) takes a straight short cut across the back of the
+  // knee as it flexes, as a tendon bowstrings, so it shortens. One in front of the axis, or on it (the iliotibial tract), wraps round the knee
+  // instead, keeping its distance from the axis. Its belly takes up its moment arm (KNEE_ARMS)
+  // times the angle (kneeExcursion), whatever the bridge's own length, as the fingers' tendons do.
+  kneeSetup(m) {
+    const n = this.kneeAxis, a = this.thighDown, Ck = this.kneePoint, C = this.rotPoint;
+    // behind: the way a point just below the knee moves as the knee starts to flex
+    const below = Ck.clone().addScaledVector(a, 0.05);
+    const behind = below.clone().applyMatrix4(rotAbout(Ck, n, this.sgnK * 0.01)).sub(below);
+    behind.addScaledVector(n, -behind.dot(n)).addScaledVector(a, -behind.dot(a)).normalize();
+    // the middle of the muscle at the level of the axis, across the axis
+    const P = m.rest, c = new THREE.Vector3(), p = new THREE.Vector3();
+    let cnt = 0;
+    for (const band of [0.012, 0.03, 0.06]) {
+      c.set(0, 0, 0); cnt = 0;
+      for (let i = 0; i < P.length; i += 3) {
+        p.set(P[i], P[i + 1], P[i + 2]).sub(Ck);
+        if (Math.abs(p.dot(a)) < band) { c.add(p); cnt++; }
+      }
+      if (cnt >= 6) break;
+    }
+    if (cnt) c.divideScalar(cnt);
+    c.addScaledVector(n, -c.dot(n));
+    const lies = c.dot(behind);
+    const arm = KNEE_ARMS[m.key] ?? Math.max(0, lies);
+    const O = m.O, d0 = m.d0, L = m.L;
+    const tkOf = (u) => O.clone().addScaledVector(d0, u).sub(C).dot(a);
+    // (a muscle that starts at about the level of the axis, as the popliteus does, takes the
+    // bridge from its origin itself: a straight cord off the femur, rather than a short stretch
+    // that stays on the femur and then turns sharply)
+    const o = tkOf(0);
+    const loMin = o > -KNEE_LEVEL ? o - 0.01 : o + 0.005, hiMax = tkOf(L) - 0.003;
+    let lo = Math.max(-KNEE_ABOVE, loMin), hi = Math.min(KNEE_BELOW, hiMax);
+    // a bridge at least KNEE_BRIDGE long (longer above the knee for a muscle that ends close below it)
+    if (hi - lo < KNEE_BRIDGE) lo = Math.max(loMin, hi - KNEE_BRIDGE);
+    return { inside: arm >= KNEE_FLEXOR || lies > KNEE_INSIDE, arm, lo, hi };
+  }
+
+  // In deep flexion the calf presses on the back of the thigh, and both flatten where they meet
+  // (the knee's contact pass, elbow-contact.js, calls these). The meeting is the plane through the
+  // knee's flexion axis that halves the angle between the thigh and the leg: the part of each
+  // muscle that lies behind the knee and above the axis at rest is kept on the thigh's side of it,
+  // the part below the axis on the leg's, and each is pressed flat against it where it would
+  // cross (smoothly, over SQUEEZE_SOFT). Near the axis (the tendons that cross it) nothing is held.
+  // squeezeWeights: per point at rest, how much it is held to the thigh's side and to the leg's.
+  squeezeWeights(rest) {
+    const n = this.kneeAxis, a = this.thighDown, Ck = this.kneePoint, C = this.rotPoint;
+    const below = Ck.clone().addScaledVector(a, 0.05);
+    const behind = below.clone().applyMatrix4(rotAbout(Ck, n, this.sgnK * 0.01)).sub(below);
+    behind.addScaledVector(n, -behind.dot(n)).addScaledVector(a, -behind.dot(a)).normalize();
+    const w = new Float32Array((rest.length / 3) * 2), p = new THREE.Vector3();
+    let any = false;
+    for (let i = 0; i < rest.length / 3; i++) {
+      p.set(rest[3 * i], rest[3 * i + 1], rest[3 * i + 2]);
+      const back = smooth(0.012, 0.03, p.clone().sub(Ck).dot(behind));
+      const leg = smooth(-0.015, 0.015, p.sub(C).dot(a));
+      w[2 * i] = back * (1 - leg); w[2 * i + 1] = back * leg;
+      if (back > 0) any = true;
+    }
+    return any ? w : null;
+  }
+
+  // The plane now (or null with the knee too straight for it): a point on it, its normal toward the
+  // leg's side, and how much of the squeeze applies (fading in from SQUEEZE_FROM degrees).
+  squeezeFrame() {
+    const flex = this.pose.knee - this.restKnee;
+    const g = smooth(SQUEEZE_FROM[0], SQUEEZE_FROM[1], flex);
+    if (g === 0) return null;
+    const u = this.thighDown.clone().applyAxisAngle(this.kneeAxis, (this.sgnK * flex * DEG) / 2);
+    const DF = this.femurDelta();
+    return { C: this.kneePoint.clone().applyMatrix4(DF), u: u.transformDirection(DF), g };
+  }
+
+  // Press the points of one muscle (W, world x y z in turn; w from squeezeWeights) against the plane.
+  squeezeApply(W, w, { C, u, g }) {
+    const h = SQUEEZE_SOFT;
+    // the distance kept on a side: as it was where it was more than h inside it, none past h beyond
+    // it, and smoothly between
+    const keep = (x) => (x >= h ? x : x <= -h ? 0 : ((x + h) * (x + h)) / (4 * h));
+    for (let i = 0, n = W.length / 3; i < n; i++) {
+      const wt = w[2 * i], wl = w[2 * i + 1];
+      if (wt === 0 && wl === 0) continue;
+      const d = (W[3 * i] - C.x) * u.x + (W[3 * i + 1] - C.y) * u.y + (W[3 * i + 2] - C.z) * u.z;
+      // (toward the thigh's side for the one, the leg's for the other)
+      const m = g * (wl * (keep(d) - d) - wt * (keep(-d) + d));
+      if (m === 0) continue;
+      W[3 * i] += m * u.x; W[3 * i + 1] += m * u.y; W[3 * i + 2] += m * u.z;
+    }
+  }
+
+  // How far a muscle that crosses the knee is shaped by its length alone (MuscleDeformer.update):
+  // none with the knee straight (so the knee's muscles are as they were in the other joints'
+  // movements), all of it from KNEE_BY_LENGTH degrees of flexion.
+  kneeByLength() {
+    return smooth(0, KNEE_BY_LENGTH, this.pose.knee - Math.max(0, this.restKnee));
+  }
+
+  // How much a muscle that crosses the knee to the leg (kneeSetup's info) is shortened by the
+  // knee's flexion from straight, in metres: its moment arm times the angle.
+  kneeExcursion(info) {
+    return info.arm * Math.max(0, this.pose.knee - Math.max(0, this.restKnee)) * DEG;
+  }
+
+  // Bend a muscle's path, found as if the knee were straight (DS carries the insertion with the
+  // femur), round the knee (a muscle from the thigh or the hip bone to the leg below the knee; its
+  // setup from kneeSetup). The stretch of the path above the bridge stays with the thigh, the
+  // stretch below it turns with the leg, and the bridge joins them:
+  //   inside (behind the axis): a straight line between the bridge's ends, the bowstring;
+  //   outside: the same line, pushed out from the axis to where the path would be if it turned
+  //     with the leg by degrees (so it keeps its distance from the axis and wraps round the knee).
+  // The corners where the bridge meets the thigh and the leg are rounded off (KNEE_ROUND), and the
+  // cross-sections turn with the leg by degrees along the bridge, then are turned to follow the
+  // path. Everything follows the knee's angle continuously (nothing switches on or off), and at
+  // a small angle the bend fades into the turn by degrees, which is the path itself when straight.
+  bendKnee(path, DS, info) {
+    const { S, P, T, R, len } = path;
+    const DSi = DS.clone().invert();
+    const qS = new THREE.Quaternion().setFromRotationMatrix(DS);
+    const W = this.tibia.matrixWorld.clone().multiply(this.tibiaRestInv).multiply(DSi);
+    const q = new THREE.Quaternion().setFromRotationMatrix(W);
+    if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    if (q.w > 1 - 1e-12) return;
+    const angle = 2 * Math.acos(Math.min(1, q.w));
+    const a = this.thighDown.clone().applyQuaternion(qS);
+    const n = this.kneeAxis.clone().applyQuaternion(qS);
+    const C = this.rotPoint.clone().applyMatrix4(DS);
+    const Ck = this.kneePoint.clone().applyMatrix4(DS);
+    const { lo, hi, inside } = info;
+    const tk = new Float64Array(S + 1);
+    for (let j = 0; j <= S; j++) tk[j] = (P[3 * j] - C.x) * a.x + (P[3 * j + 1] - C.y) * a.y + (P[3 * j + 2] - C.z) * a.z;
+    // the bridge's ends on the path as it is (straight knee), the lower one turned with the leg
+    const pointAt = (t) => {
+      let j = 0;
+      while (j < S - 1 && tk[j + 1] < t) j++;
+      const f = Math.min(1, Math.max(0, (t - tk[j]) / Math.max(1e-9, tk[j + 1] - tk[j])));
+      return new THREE.Vector3(P[3 * j] + f * (P[3 * j + 3] - P[3 * j]), P[3 * j + 1] + f * (P[3 * j + 4] - P[3 * j + 1]), P[3 * j + 2] + f * (P[3 * j + 5] - P[3 * j + 2]));
+    };
+    const A = pointAt(lo);
+    const B = pointAt(hi).sub(C).applyQuaternion(q).add(C);
+    const gate = smooth(0, KNEE_FADE, angle / DEG);
+    const id = new THREE.Quaternion(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), X = new THREE.Vector3();
+    const y2 = new THREE.Vector3(), x2 = new THREE.Vector3();
+    const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    const Told = new Float64Array(T);
+    for (let j = 0; j <= S; j++) {
+      const j3 = 3 * j;
+      const w = smooth(lo, hi, tk[j]);
+      if (w === 0) continue;
+      qq.copy(id).slerp(q, w);
+      // turned by degrees
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(qq).add(C);
+      if (tk[j] > lo && tk[j] < hi) {
+        const t = (tk[j] - lo) / (hi - lo);
+        X.copy(A).lerp(B, t);
+        if (!inside) {
+          // pushed out from the axis to the turned path's distance from it
+          y2.copy(v).sub(Ck); y2.addScaledVector(n, -y2.dot(n));
+          const ry = y2.length();
+          if (ry > 1e-6) {
+            y2.divideScalar(ry);
+            x2.copy(X).sub(Ck);
+            const d = x2.dot(y2);
+            if (d < ry) X.addScaledVector(y2, ry - d);
+          }
+        }
+        v.lerp(X, gate);
+      }
+      P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
+      v.fromArray(T, j3).applyQuaternion(qq).toArray(T, j3);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
+      mr.fromArray(R[j]);
+      R[j] = mq.multiply(mr).elements.slice();
+    }
+    // round off the corners: the path near the bridge, smoothed along its length (by the length
+    // at the straight knee, so the smoothing doesn't change with the angle but by the shape)
+    const sig = KNEE_ROUND, out = new Float64Array(P);
+    for (let j = 1; j < S; j++) {
+      const dist = Math.max(lo - tk[j], tk[j] - hi, 0);
+      const mask = gate * (1 - smooth(1.5 * sig, 3 * sig, dist));
+      if (mask === 0) continue;
+      let x = 0, y = 0, z = 0, wsum = 0;
+      for (let k = 0; k <= S; k++) {
+        const g = Math.exp(-0.5 * ((len[k] - len[j]) / sig) ** 2);
+        if (g < 1e-4) continue;
+        x += g * P[3 * k]; y += g * P[3 * k + 1]; z += g * P[3 * k + 2]; wsum += g;
+      }
+      // (near the ends of the path the smoothing fades, so they stay on their bones)
+      const m = mask * smooth(0, 2 * sig, Math.min(len[j], len[S] - len[j]));
+      out[3 * j] += m * (x / wsum - P[3 * j]); out[3 * j + 1] += m * (y / wsum - P[3 * j + 1]); out[3 * j + 2] += m * (z / wsum - P[3 * j + 2]);
+    }
+    P.set(out);
+    for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+    // the cross-sections follow the path: each frame turned from the tangent it was turned to
+    // onto the path's own tangent there (where the path has moved off the turned one)
+    const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), rq = new THREE.Quaternion();
+    for (let j = 0; j <= S; j++) {
+      const jl = Math.max(0, j - 1), jh = Math.min(S, j + 1);
+      t1.set(P[3 * jh] - P[3 * jl], P[3 * jh + 1] - P[3 * jl + 1], P[3 * jh + 2] - P[3 * jl + 2]);
+      if (t1.lengthSq() < 1e-14) continue;
+      t1.normalize();
+      t0.fromArray(T, 3 * j);
+      const dist = Math.max(lo - tk[j], tk[j] - hi, 0);
+      const m = gate * (1 - smooth(1.5 * sig, 3 * sig, dist));
+      if (m === 0) continue;
+      rq.setFromUnitVectors(t0, t1);
+      qq.copy(id).slerp(rq, m);
+      t0.applyQuaternion(qq).toArray(T, 3 * j);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
+      R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
+    }
   }
 
   // Bend a muscle's path, found as if the ankle were at rest (DT carries its insertion with the
@@ -602,7 +844,7 @@ export class LegRig {
     const out = [];
     for (const [node, axis, angle] of [
       [this.hinge, this.kneeAxis, this.sgnK * (this.pose.knee - this.restKnee) * DEG],
-      [this.rot, this.tibAxis, this.sgnR * this.pose.krot * DEG],
+      [this.rot, this.tibAxis, this.sgnR * this.krotOf(this.pose) * DEG],
       [this.ankleNode, this.ankleAxis, this.sgnA * (this.pose.ankle - this.restAnkle) * DEG],
       [this.subNode, this.subAxis, this.sgnS * this.pose.sub * DEG],
     ]) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=31';
+import { rotAbout, isAncestor } from './joint-rig.js?v=32';
 
 // Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
 // joint and the toes' MTP joints.
@@ -69,6 +69,28 @@ export const KNEE_ARMS = {
 // the calcaneus, from 90 degrees (level with the axis) to 135.
 const ANKLE_FRONT = [45, 100], ANKLE_BACK = [60, 110];
 const ANKLE_EASE = 0.01;   // the share is eased along the path over about this much (m)
+// The ankle's moment arms (m), typical values about mid-range (Maganaris and others, 1998-2000;
+// Klein and others, 1996; Spoor and others, 1990): + plantarflexes, - dorsiflexes. Each one's belly
+// and tendon together shorten by this much for each radian of plantarflexion (bendAnkle,
+// ankleExcursion).
+export const ANKLE_ARMS = {
+  gastrocnemius: 0.05, soleus: 0.05, plantaris: 0.045,
+  tibialis_posterior: 0.015, flexor_digitorum_longus: 0.015, flexor_hallucis_longus: 0.018,
+  fibularis_longus: 0.015, fibularis_brevis: 0.015,
+  tibialis_anterior: -0.04, extensor_hallucis_longus: -0.03, extensor_digitorum_longus: -0.028, fibularis_tertius: -0.028,
+};
+// On the inside of the bend, how far the bridge across the ankle goes over to a straight line: the
+// calcaneal tendon wholly (it runs free behind the ankle); the tendons the retinacula hold in front
+// of the ankle and behind the malleoli, by ANKLE_CORD_DEFAULT.
+const ANKLE_CORD = { gastrocnemius: 1, soleus: 1, plantaris: 1 };
+const ANKLE_CORD_DEFAULT = 0.6;
+// the bend fades in over this many degrees; the corners are rounded off over about ANKLE_ROUND (m);
+// the ankle's muscles are shaped by length alone from ANKLE_BY_LENGTH degrees from rest
+const ANKLE_FADE = 4, ANKLE_ROUND = 0.012, ANKLE_BY_LENGTH = 4;
+// the cross-sections keep their bones' frames at the path's very ends, over this much (m)
+const ANKLE_END_FRAME = 0.005;
+// the ankle's companions (subOf, mtpOf), degrees
+const ANKLE_INVERT = 5, ANKLE_EVERT = 3, ANKLE_TOES = 10;
 const ANKLE_END = 0.02;    // the path reaches the foot over this much (m), by its insertion
 // The share of a muscle that turns with the foot below the talus at the subtalar joint is from
 // which bones each part of it lies nearer, eased over about this much (m) either way: the
@@ -348,7 +370,7 @@ export class LegRig {
   }
 
   // a toe joint's turn from rest, in radians, about its axis
-  turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
+  turn(j) { return j.sgn * (this.mtpOf(this.pose, j.key) - j.rest) * DEG; }
 
   // How the foot below the talus has moved from rest, as a world matrix (the toes' tendons are
   // shaped in its rest frame, then carried with it).
@@ -361,7 +383,7 @@ export class LegRig {
     if (Object.keys(p).every((k) => p[k] === this.pose[k])) return false;
     this.pose = p;
     this.ankleNode.quaternion.setFromAxisAngle(this.ankleAxis, this.sgnA * (p.ankle - this.restAnkle) * DEG);
-    this.subNode.quaternion.setFromAxisAngle(this.subAxis, this.sgnS * p.sub * DEG);
+    this.subNode.quaternion.setFromAxisAngle(this.subAxis, this.sgnS * this.subOf(p) * DEG);
     const flex = p.knee - this.restKnee;   // the table counts from the rest pose
     this.hinge.quaternion.setFromAxisAngle(this.kneeAxis, this.sgnK * flex * DEG);
     this.rot.quaternion.setFromAxisAngle(this.tibAxis, this.sgnR * this.krotOf(p) * DEG);
@@ -377,6 +399,20 @@ export class LegRig {
   // tibia turns medially by SCREW_HOME over the first SCREW_SPAN degrees and then holds; as it
   // straightens the tibia turns back out, locking the straight knee.
   krotOf(p) { return p.krot + SCREW_HOME * smooth(0, SCREW_SPAN, p.knee); }
+
+  // The companions of the ankle's turn, which follow the ankle's angle alone (none with the
+  // ankle at rest, so every other movement is as it was): as the foot points down it turns its
+  // sole a little inward at the subtalar joint (up to ANKLE_INVERT degrees), as it comes up a
+  // little outward (up to ANKLE_EVERT); and the toes lift a little at the end of dorsiflexion (up
+  // to ANKLE_TOES degrees of extension at their MTP joints), as the long extensors that help lift
+  // the foot pull on them.
+  subOf(p) {
+    const d = p.ankle - this.restAnkle;
+    return p.sub + ANKLE_INVERT * smooth(0, 50, -d) - ANKLE_EVERT * smooth(0, 20, d);
+  }
+  mtpOf(p, key) {
+    return p[key] - ANKLE_TOES * smooth(0, 20, p.ankle - this.restAnkle);
+  }
 
   // the patella's shift at `flex` degrees of flexion from rest, from the fitted table (straight
   // on past its ends)
@@ -707,10 +743,15 @@ export class LegRig {
   // posterior's, stays with the leg above it), and the path's last 5 mm reach the foot always. A muscle keeps
   // its distance from the axis and wraps round the ankle: the extensors' tendons in front of it
   // as the foot plantarflexes, the calcaneal tendon and the tendons behind the malleoli as it
-  // dorsiflexes. On the inside of the bend (the calcaneal tendon as the foot plantarflexes),
-  // where that would fold the path back on itself, the path takes a short cut instead
-  // (cutFolds).
-  bendAnkle(path, DT, onInsertion = 1) {
+  // dorsiflexes. On the inside of the bend (the bend shortens the muscle, by the sign of its
+  // moment arm, ANKLE_ARMS) the bridge, the stretch from where the path starts to turn to where
+  // it turns wholly, goes over to a straight line between its ends by ANKLE_CORD of the way (the
+  // calcaneal tendon wholly, the tendons held by the retinacula partly), so it never folds back
+  // on itself. The bridge is fixed by the path at rest, the corners are rounded off over
+  // ANKLE_ROUND, the cross-sections follow the path, and the bend fades in over the first
+  // ANKLE_FADE degrees: everything follows the angle continuously, with nothing switching on or
+  // off. key: the muscle's id.
+  bendAnkle(path, DT, onInsertion = 1, key = null) {
     const { S, P, T, R, len } = path;
     const W = this.talus.matrixWorld.clone().multiply(this.talusRestInv).multiply(DT.clone().invert());
     const q = new THREE.Quaternion().setFromRotationMatrix(W);
@@ -735,24 +776,100 @@ export class LegRig {
       const on = Math.min(onInsertion * len[S], len[S] - ANKLE_END);
       w[j] = Math.max(a / b, below[j] * smooth(on - ANKLE_END, on, len[j]), smooth(len[S] - 0.005, len[S], len[j]));
     }
-    const id = new THREE.Quaternion(), qq = new THREE.Quaternion();
+    // (the shares only grow toward the insertion)
+    for (let j = 1; j <= S; j++) w[j] = Math.max(w[j], w[j - 1]);
+    // The bridge: the stretch of the path from where it starts to turn with the foot to where it
+    // turns wholly with it, by length along the path at rest (the same at every angle).
+    const L0 = Float64Array.from(len);
+    let jlo = 0, jhi = S;
+    while (jlo < S && w[jlo + 1] < 0.005) jlo++;
+    while (jhi > 0 && w[jhi - 1] > 0.995) jhi--;
+    if (jhi <= jlo) jhi = Math.min(S, jlo + 1);
+    const lo = L0[jlo], hi = L0[jhi];
+    // On the inside of the bend (the bend shortens the muscle: behind the axis as the foot
+    // plantarflexes, in front of it as the foot dorsiflexes) the bridge takes a straight line
+    // across, by CORD of the way: the calcaneal tendon wholly, the tendons held by retinacula
+    // partly. On the outside it wraps round the joint, turned by degrees.
+    const angle = 2 * Math.acos(Math.min(1, q.w));
+    const dA = this.pose.ankle - this.restAnkle;
+    const arm = ANKLE_ARMS[key] || 0;
+    const inside = arm * dA < 0;
+    const cord = inside ? (ANKLE_CORD[key] ?? ANKLE_CORD_DEFAULT) : 0;
+    const gate = smooth(0, ANKLE_FADE, angle / DEG);
+    const id = new THREE.Quaternion(), qq = new THREE.Quaternion(), X = new THREE.Vector3();
     const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    const A = new THREE.Vector3().fromArray(P, 3 * jlo);
+    const B = new THREE.Vector3().fromArray(P, 3 * jhi).sub(C).applyQuaternion(q).add(C);
     for (let j = 0; j <= S; j++) {
       if (w[j] === 0) continue;
       const j3 = 3 * j;
       qq.copy(id).slerp(q, w[j]);
-      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(qq);
-      P[j3] = C.x + v.x; P[j3 + 1] = C.y + v.y; P[j3 + 2] = C.z + v.z;
+      v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z).applyQuaternion(qq).add(C);
+      if (cord > 0 && L0[j] > lo && L0[j] < hi) {
+        X.copy(A).lerp(B, (L0[j] - lo) / (hi - lo));
+        v.lerp(X, cord * gate);
+      }
+      P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
       v.fromArray(T, j3).applyQuaternion(qq).toArray(T, j3);
       mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
       mr.fromArray(R[j]);
       R[j] = mq.multiply(mr).elements.slice();
     }
-    // the stretch on the insertion bone turns wholly with the foot and isn't cut across
-    let onFoot = S;
-    while (onFoot > 0 && w[onFoot - 1] > 0.999) onFoot--;
-    cutFolds(path, onFoot);
+    // round off the corners: the path near the bridge, smoothed along its length at rest (so the
+    // smoothing doesn't change with the angle), fading out near the path's ends
+    const sig = ANKLE_ROUND, out = new Float64Array(P);
+    for (let j = 1; j < S; j++) {
+      const dist = Math.max(lo - L0[j], L0[j] - hi, 0);
+      const mask = gate * (1 - smooth(1.5 * sig, 3 * sig, dist));
+      if (mask === 0) continue;
+      let x = 0, y = 0, z = 0, wsum = 0;
+      for (let k = 0; k <= S; k++) {
+        const g = Math.exp(-0.5 * ((L0[k] - L0[j]) / sig) ** 2);
+        if (g < 1e-4) continue;
+        x += g * P[3 * k]; y += g * P[3 * k + 1]; z += g * P[3 * k + 2]; wsum += g;
+      }
+      const m = mask * smooth(0, 2 * sig, Math.min(L0[j], L0[S] - L0[j]));
+      out[3 * j] += m * (x / wsum - P[3 * j]); out[3 * j + 1] += m * (y / wsum - P[3 * j + 1]); out[3 * j + 2] += m * (z / wsum - P[3 * j + 2]);
+    }
+    P.set(out);
     for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+    // the cross-sections follow the path: each frame turned from the tangent it was turned to
+    // onto the path's own tangent there
+    const t0 = new THREE.Vector3(), t1 = new THREE.Vector3(), rq = new THREE.Quaternion();
+    for (let j = 0; j <= S; j++) {
+      const dist = Math.max(lo - L0[j], L0[j] - hi, 0);
+      // (fading out near the path's ends, so the ends keep their bones' frames, and the tendon
+      // beyond them, carried with those frames, doesn't swing)
+      const m = gate * (1 - smooth(1.5 * sig, 3 * sig, dist)) * smooth(0, ANKLE_END_FRAME, Math.min(L0[j], L0[S] - L0[j]));
+      if (m === 0) continue;
+      const jl = Math.max(0, j - 1), jh = Math.min(S, j + 1);
+      t1.set(P[3 * jh] - P[3 * jl], P[3 * jh + 1] - P[3 * jl + 1], P[3 * jh + 2] - P[3 * jl + 2]);
+      if (t1.lengthSq() < 1e-14) continue;
+      t1.normalize();
+      t0.fromArray(T, 3 * j);
+      rq.setFromUnitVectors(t0, t1);
+      qq.copy(id).slerp(rq, m);
+      t0.applyQuaternion(qq).toArray(T, 3 * j);
+      mq.setFromMatrix4(m4.makeRotationFromQuaternion(qq));
+      R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
+    }
+  }
+
+  // How far a muscle that crosses the ankle is shaped by its length alone (MuscleDeformer.update):
+  // none with the ankle at rest, all of it from ANKLE_BY_LENGTH degrees either way.
+  ankleByLength() {
+    return smooth(0, ANKLE_BY_LENGTH, Math.abs(this.pose.ankle - this.restAnkle));
+  }
+
+  // Whether a muscle thickens inward as the ankle turns (MuscleDeformer): the soleus, under the
+  // gastrocnemius' aponeurosis.
+  growsInward(key) { return key === 'soleus'; }
+
+  // How much a muscle that crosses the ankle is shortened by the ankle's turn from rest, in
+  // metres: its moment arm (ANKLE_ARMS) times the angle of plantarflexion (negative as it is
+  // stretched).
+  ankleExcursion(key) {
+    return (ANKLE_ARMS[key] || 0) * (this.restAnkle - this.pose.ankle) * DEG;
   }
 
   // Whether a bone turns with the foot at the subtalar joint.
@@ -825,7 +942,7 @@ export class LegRig {
   // foot at the subtalar joint by its share, less its length at rest: how much longer the
   // subtalar joint's turn makes a tendon's course.
   subtalarStretch(pts, share) {
-    const a = this.sgnS * this.pose.sub * DEG;
+    const a = this.sgnS * this.subOf(this.pose) * DEG;
     if (a === 0) return 0;
     const n = pts.length / 3, cur = new THREE.Vector3(), prev = new THREE.Vector3(), r0 = new THREE.Vector3(), r1 = new THREE.Vector3();
     let d = 0;
@@ -846,7 +963,7 @@ export class LegRig {
       [this.hinge, this.kneeAxis, this.sgnK * (this.pose.knee - this.restKnee) * DEG],
       [this.rot, this.tibAxis, this.sgnR * this.krotOf(this.pose) * DEG],
       [this.ankleNode, this.ankleAxis, this.sgnA * (this.pose.ankle - this.restAnkle) * DEG],
-      [this.subNode, this.subAxis, this.sgnS * this.pose.sub * DEG],
+      [this.subNode, this.subAxis, this.sgnS * this.subOf(this.pose) * DEG],
     ]) {
       if (!isAncestor(node, insertBone) || isAncestor(node, originBone)) continue;
       const w = axis.clone().transformDirection(node.parent.matrixWorld);

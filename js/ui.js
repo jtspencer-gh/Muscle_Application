@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=32';
+import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=33';
 
 // The app's shell: the top bar (search, theme, menu), the panel (Browse and the muscle or
 // action detail), the playback bar over the model, the camera and layer controls, and the
@@ -614,7 +614,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
                 : mv.joint === 'knee'
                   ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, 0° being a straight knee, the hip at rest (the leg hangs, so the foot swings back).`
                   : mv.joint === 'ankle'
-                    ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} from neutral (the sole at right angles to the leg); the foot turns as one piece at the ankle joint, the knee nearly straight.`
+                    ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} from neutral (the sole at right angles to the leg); the foot turns as one piece at the ankle joint, the knee nearly straight. As it points down the sole turns a little inward at the subtalar joint (up to 5°), as it comes up a little outward (up to 3°), and the toes lift up to 10° at the end of dorsiflexion.`
                     : mv.joint === 'subtalar'
                       ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} about the subtalar joint's axis, from the rest pose (the sole flat); the foot below the talus turns as one piece, the ankle as the skeleton stands.`
                       : mv.joint === 'toes'

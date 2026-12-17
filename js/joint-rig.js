@@ -1000,6 +1000,21 @@ export class MuscleDeformer {
     }
     const anchor = cen.map((c, b) => c.clone().addScaledVector(deep[b], rDeep[b]));
     for (let k = 0; k < 3; k++) smoothVecs(anchor);
+    // A muscle that lies under another's thin tendon (the soleus, under the gastrocnemius' broad
+    // aponeurosis): as the ankle turns it thickens from its outer side inward, toward the bones
+    // and the deep muscles, so its bulge doesn't come out through the tendon over it.
+    let inward = null;
+    if (rig.growsInward && rig.growsInward(key)) {
+      const rOut = new Float64Array(NB);
+      for (let i = 0; i < n; i++) {
+        if (this.u[i] < 0 || this.u[i] > L) continue;
+        const b = bin(this.u[i]);
+        p.fromArray(this.perp, 3 * i).sub(cen[b]);
+        rOut[b] = Math.max(rOut[b], -p.dot(deep[b]));
+      }
+      inward = cen.map((c, b) => c.clone().addScaledVector(deep[b], -rOut[b]));
+      for (let k = 0; k < 3; k++) smoothVecs(inward);
+    }
     // belly share of each cross-section, eased so the thickening has no steps
     const belly = Array.from(tf, (t) => 1 - t);
     for (let k = 0; k < 3; k++) smoothNums(belly);
@@ -1016,6 +1031,7 @@ export class MuscleDeformer {
     this.cb = new Float32Array(n);
     this.grow = new Float32Array(n);
     this.g = new Float32Array(3 * n);
+    this.gIn = inward ? new Float32Array(3 * n) : null;
     const fade = Math.min(0.02, 0.15 * L);   // no thickening right at the attachments
     for (let i = 0; i < n; i++) {
       const u = this.u[i];
@@ -1034,6 +1050,12 @@ export class MuscleDeformer {
       this.g[3 * i] = this.perp[3 * i] - a.x;
       this.g[3 * i + 1] = this.perp[3 * i + 1] - a.y;
       this.g[3 * i + 2] = this.perp[3 * i + 2] - a.z;
+      if (inward) {
+        const ai = inward[b0].clone().lerp(inward[b0 + 1], fc);
+        this.gIn[3 * i] = this.perp[3 * i] - ai.x;
+        this.gIn[3 * i + 1] = this.perp[3 * i + 1] - ai.y;
+        this.gIn[3 * i + 2] = this.perp[3 * i + 2] - ai.z;
+      }
     }
     // How far the path leaves each end along its bone before it turns toward the other: the
     // share of the muscle on that side of the elbow (most of the brachioradialis lies along the
@@ -1264,7 +1286,10 @@ export class MuscleDeformer {
   }
 
   // Reshape for the current pose of the bones and how hard the muscle works (0 to 1).
-  update(activity, parts = null) {
+  // swell: the share of the 5 % a working muscle swells by (the ankle's movements pass 0: there
+  // the muscles that cross the ankle are shaped by their length alone, so nothing jumps as they
+  // light up or go out; see the player in movements.js)
+  update(activity, parts = null, swell = 1) {
     if (!this.partW) parts = null;
     // every head named, at the same effort (the knee's flexion names both heads of the biceps
     // femoris): the whole muscle works
@@ -1272,7 +1297,7 @@ export class MuscleDeformer {
       const ks = Object.keys(this.partW);
       if (ks.length > 1 && ks.every((k) => parts[k] === parts[ks[0]])) parts = null;
     }
-    const key = `${activity}|${parts ? JSON.stringify(parts) : ''}`;
+    const key = `${activity}|${swell}|${parts ? JSON.stringify(parts) : ''}`;
     const prox = this.shoulder || (this.hipBlend && this.hipBlend.rig);
     const version = this.rig.version + (prox ? 1e6 * prox.version : 0);
     if (this.seen.version === version && this.seen.key === key) return;
@@ -1322,7 +1347,14 @@ export class MuscleDeformer {
       Ek = -this.rig.kneeExcursion(this.kneeInfo) - (path.len[path.S] - before);
     }
     else if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
-    if (this.ankleBend) this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion);
+    // the ankle's turn shortens (or stretches) a muscle that crosses it by its moment arm times
+    // the angle, whatever the length of its path round the ankle
+    let Ea = 0;
+    if (this.ankleBend) {
+      const before = path.len[path.S];
+      this.rig.bendAnkle(path, this.rig.tibiaDelta(), this.onInsertion, this.key);
+      if (this.rig.ankleExcursion) Ea = -this.rig.ankleExcursion(this.key) - (path.len[path.S] - before);
+    }
     // the subtalar joint's turn: the path follows it, and the belly takes up the change in the
     // length of the tendon's own course (less the path's, which the path's length counts)
     let Est = 0;
@@ -1334,7 +1366,7 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek;
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
@@ -1350,8 +1382,8 @@ export class MuscleDeformer {
     // working muscle, whether it is lit or not (bl, from none with the knee straight to all of it a
     // few degrees on: kneeByLength), so through the knee's movements its shape follows the joints'
     // angles: it thickens as it shortens and thins a little as it is stretched.
-    const bl = this.kneeBend ? this.rig.kneeByLength() : 0;
-    const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * activity);
+    const bl = Math.max(this.kneeBend ? this.rig.kneeByLength() : 0, this.ankleBend && this.rig.ankleByLength ? this.rig.ankleByLength() : 0);
+    const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * swell * activity);
     const byLength = k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive;
     const thickOf = (a) => bl * byLength + (1 - bl) * (passive + (working - passive) * a);
     const thick0 = thickOf(activity);
@@ -1360,11 +1392,12 @@ export class MuscleDeformer {
     const thickAt = (kk, a) => {
       kk = Math.max(0.3, kk);
       const pa = kk < 1 ? 1 : Math.pow(kk, -0.25), wk = kk < 1 ? Math.min(1.3, 1 / Math.sqrt(kk)) : pa;
-      return bl * wk + (1 - bl) * (pa + (wk * (1 + 0.05 * a) - pa) * a);
+      return bl * wk + (1 - bl) * (pa + (wk * (1 + 0.05 * swell * a) - pa) * a);
     };
     if (this.hipBlend) this.partRatio = { rectus_femoris: k + dRF };
 
     const L = this.L, u = this.u, perp = this.perp, g = this.g, grow = this.grow;
+    const blIn = this.gIn && this.rig.ankleByLength ? this.rig.ankleByLength() : 0;
     const P = path.P, T = path.T, R = path.R, len = path.len;
     for (let i = 0, n = u.length; i < n; i++) {
       const i3 = 3 * i;
@@ -1378,7 +1411,12 @@ export class MuscleDeformer {
       }
       const ai = this.partW && parts ? this.vertexActivity(i, activity, parts) : activity;
       const gr = ((dRF ? thickAt(k + dRF * this.hipBlend.w[i], ai) : this.partW && parts ? thickOf(ai) : thick0) - 1) * grow[i];
-      const x = perp[i3] + gr * g[i3], y = perp[i3 + 1] + gr * g[i3 + 1], z = perp[i3 + 2] + gr * g[i3 + 2];
+      let x = perp[i3] + gr * g[i3], y = perp[i3 + 1] + gr * g[i3 + 1], z = perp[i3 + 2] + gr * g[i3 + 2];
+      if (blIn) {
+        // (the soleus: thickening inward as the ankle turns)
+        const gi = this.gIn;
+        x += blIn * gr * (gi[i3] - g[i3]); y += blIn * gr * (gi[i3 + 1] - g[i3 + 1]); z += blIn * gr * (gi[i3 + 2] - g[i3 + 2]);
+      }
       const A = R[j], B = R[j + 1], m = 1 - f;
       const j3 = 3 * j, k3 = 3 * (j + 1);
       // offset turned by the frames at both ends of the sample, blended

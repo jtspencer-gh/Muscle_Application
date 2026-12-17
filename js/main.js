@@ -4,12 +4,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=32';
+import { createUI } from './ui.js?v=33';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=31';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=10';
-import { createPlayer, movementsFrom } from './movements.js?v=32';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=30';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=32';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=11';
+import { createPlayer, movementsFrom } from './movements.js?v=33';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=31';
 import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=31';
 import { ShoulderRig, armHeads } from './shoulder-rig.js?v=30';
 import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=30';
@@ -102,6 +102,8 @@ let elbowSdf = null;
 let elbowContacts = null;   // side -> ElbowContact
 let kneeSdf = null;
 let kneeContacts = null;    // side -> the knee's contact pass (an ElbowContact on the knee's bones)
+let ankleSdf = null;
+let ankleContacts = null;   // side -> the ankle's contact pass (an ElbowContact on the ankle's bones)
 let movements = [];
 let actionTable = null;
 let rigs = null;
@@ -115,7 +117,8 @@ const ready = Promise.all([
   fetch('./models/muscle_actions.json', { cache: 'no-cache' }).then((r) => r.json()),
   loadElbowSdf('./models/elbow_sdf'),
   loadElbowSdf('./models/knee_sdf'),
-]).then(([axes, table, sdf, ksdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; movements = movementsFrom(table, axes.girdle); });
+  loadElbowSdf('./models/ankle_sdf'),
+]).then(([axes, table, sdf, ksdf, asdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; ankleSdf = asdf; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -188,6 +191,19 @@ ready.then(() => loader.load(
       });
       player.addPost(() => kneeContacts[side].resolve());
     }
+    // the ankle's: keeps the muscles that cross the ankle out of its bones and each other as it
+    // turns (the calf's bellies too, which press on each other as they shorten), fading in over
+    // the first ANKLE_CONTACT_FADE degrees from rest, so in every other movement it does nothing
+    ankleContacts = {};
+    for (const side of ['right', 'left']) {
+      const leg = legs[side];
+      ankleContacts[side] = new ElbowContact({
+        sdf: ankleSdf, rig: leg, bones, restWorld, side, boneNames: ANKLE_BONES,
+        angle: () => Math.abs(leg.pose.ankle - leg.restPose.ankle), fade: ANKLE_CONTACT_FADE, near: 0.02, gap: 0, tolerance: 0.002, soft: true,
+        yields: (a, b) => (ANKLE_YIELDS[a] && ANKLE_YIELDS[a][b]) || 0, smoothing: false, idleAtRest: true,
+      });
+      player.addPost(() => ankleContacts[side].resolve());
+    }
 
     // The muscles, one data file per region, loaded one after another.
     panel = createUI({ player, movements, table: actionTable, flyTo, bodyCentre, view: viewApi });
@@ -195,7 +211,7 @@ ready.then(() => loader.load(
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts, ankleContacts };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -281,6 +297,19 @@ const KNEE_BONES = ['Femur', 'Tibia', 'Fibula', 'Patella'];
 const KNEE_MOVED = new Set(['soleus']);
 const KNEE_NEIGHBOURS = new Set(['adductor_magnus', 'adductor_longus', 'fibularis_longus', 'tibialis_anterior', 'extensor_digitorum_longus', 'tibialis_posterior', 'flexor_digitorum_longus', 'flexor_hallucis_longus']);
 const KNEE_CONTACT_FADE = 5;
+// The ankle's contact pass: its bones, and the degrees from rest over which it fades in.
+const ANKLE_BONES = ['Tibia', 'Fibula', 'Talus', 'Calcaneus', 'Navicular bone', 'Cuboid bone', 'Medial cuneiform bone', 'Intermediate cuneiform bone', 'Lateral cuneiform bone'];
+const ANKLE_CONTACT_FADE = 5;
+// Which of the ankle's muscles give way to which, and by how much of the way: the calf's layers,
+// the superficial over the deep (the gastrocnemius over the plantaris and the soleus, the
+// plantaris over the soleus), as their bellies thicken; the rest only keep out of the bones.
+const ANKLE_YIELDS = {
+  gastrocnemius: { soleus: 1 },
+  soleus: { fibularis_longus: 0.5, flexor_hallucis_longus: 0.5, flexor_digitorum_longus: 0.5 },
+  fibularis_longus: { soleus: 0.5 },
+  flexor_hallucis_longus: { soleus: 0.5 },
+  flexor_digitorum_longus: { soleus: 0.5 },
+};
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Muscles that cross a joint that moves are reshaped as it moves; every muscle that takes part
@@ -339,6 +368,8 @@ function shapeMuscles(list, restWorld) {
         // and those of the knee in the knee's
         if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && (shaper.kneeBend || KNEE_MOVED.has(m.id))) kneeContacts[side].add(m.id, shaper);
         else if (KNEE_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) kneeContacts[side].add(m.id, shaper, true);
+        // and those that cross the ankle in the ankle's
+        if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && shaper.ankleBend) ankleContacts[side].add(m.id, shaper);
       }
     }
     m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));

@@ -136,8 +136,15 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false }) {
     this.soft = soft;
+    this.idleAtRest = idleAtRest;
+    // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
+    // next; its shapes are smooth as the deformers leave them, and the pushes are small)
+    this.smoothing = smoothing;
+    // (the ankle's: the share of the way out of muscle b that muscle a gives, by their ids; 0 for
+    // none, so only the pairs it names press on each other)
+    this.yields = yields;
     this.zone = zone;
     this.squeeze = squeeze;
     this.gapMax = gap;
@@ -348,6 +355,10 @@ export class ElbowContact {
     for (const P of this.parts) key += `${P.shaper.stamp || 0},`;
     if (key === this.key) return;
     this.key = key;
+    // (the ankle's: with the joint at rest nothing at all, not even the trip through world space,
+    // so the muscles are exactly as their deformers, or the knee's pass, left them; the shapes
+    // are new whenever the angle changes, as the deformers run again)
+    if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
     if (!this.ready) this.setUpRest();
     // the bones' matrices first: updating one updates the muscles hung on it, so a muscle read
     // before (as on loading, before anything is drawn) would be put back where it was not
@@ -376,7 +387,7 @@ export class ElbowContact {
     const gate = smooth(2, 10, angle);
     const gap = this.gapMax * gate;
     for (let round = 0; round < ROUNDS; round++) {
-      if (gate > 0) for (const P of this.parts) if (!P.fixed) { if (this.soft) smoothZone(P, gate); else smoothCreases(P, gate); }
+      if (gate > 0 && this.smoothing) for (const P of this.parts) if (!P.fixed) { if (this.soft) smoothZone(P, gate); else smoothCreases(P, gate); }
       for (const P of this.parts) if (!P.fixed) { P.move.fill(0); P.give.fill(0); }
       // out of each other: where two muscles of the elbow meet each gives way by half; a fixed
       // one not at all
@@ -393,7 +404,11 @@ export class ElbowContact {
         const k = b * 65536 + i;
         const need = (A.allow.has(k) ? A.allow.get(k) : gap) - this.tol;
         if (s >= need) return;
-        const amount = (need - s) * (B.fixed ? 1 : 0.5), M = A.move;
+        // (the ankle's: how much of the way each gives, by the pair, yields(); none for a pair
+        // that is left alone)
+        const share = this.yields ? this.yields(A.id, B.id) : B.fixed ? 1 : 0.5;
+        if (!share) return;
+        const amount = (need - s) * share, M = A.move;
         M[3 * i] += amount * nx; M[3 * i + 1] += amount * ny; M[3 * i + 2] += amount * nz;
       });
       else this.scan((a, i, b, s, q) => {
@@ -429,7 +444,7 @@ export class ElbowContact {
       this.outOfBone(bm);
     }
     // and once more after the last pushes, so none of them is left standing as a spike or a pit
-    if (gate > 0) {
+    if (gate > 0 && this.smoothing) {
       for (const P of this.parts) if (!P.fixed) { if (this.soft) smoothZone(P, gate); else smoothCreases(P, gate, FINAL_ITERS); }
       this.outOfBone(bm);
     }

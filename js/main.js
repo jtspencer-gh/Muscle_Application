@@ -6,14 +6,14 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // that file changes. The model's files haven't changed since v29.
 import { createUI } from './ui.js?v=39';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=38';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=16';
-import { createPlayer, movementsFrom } from './movements.js?v=39';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=39';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=17';
+import { createPlayer, movementsFrom, companionKneeAtJoint } from './movements.js?v=40';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=37';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=37';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=38';
 import { ShoulderRig, armHeads } from './shoulder-rig.js?v=36';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=36';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=36';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=37';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=37';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -101,7 +101,9 @@ let jointAxes = null;
 let elbowSdf = null;
 let elbowContacts = null;   // side -> ElbowContact
 let kneeSdf = null;
+let hipSdf = null;
 let kneeContacts = null;    // side -> the knee's contact pass (an ElbowContact on the knee's bones)
+let hipContacts = null;     // side -> the hip's (on the hip bone and the top of the femur)
 let ankleSdf = null;
 let ankleContacts = null;   // side -> the ankle's contact pass (an ElbowContact on the ankle's bones)
 let wristSdf = null;
@@ -121,7 +123,8 @@ const ready = Promise.all([
   loadElbowSdf('./models/knee_sdf'),
   loadElbowSdf('./models/ankle_sdf'),
   loadElbowSdf('./models/wrist_sdf'),
-]).then(([axes, table, sdf, ksdf, asdf, wsdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; ankleSdf = asdf; wristSdf = wsdf; movements = movementsFrom(table, axes.girdle); });
+  loadElbowSdf('./models/hip_sdf'),
+]).then(([axes, table, sdf, ksdf, asdf, wsdf, hsdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; ankleSdf = asdf; wristSdf = wsdf; hipSdf = hsdf; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -204,6 +207,8 @@ ready.then(() => loader.load(
     }
     // the knee's: keeps the muscles of the knee out of its bones and each other as it bends
     kneeContacts = {};
+    // (degrees between the knee angles the pushes are found at as the thigh flexes or extends)
+    const KNEE_SPIN_GRID = 5;
     for (const side of ['right', 'left']) {
       const leg = legs[side];
       kneeContacts[side] = new ElbowContact({
@@ -216,7 +221,17 @@ ready.then(() => loader.load(
         // run again, which pushed the sartorius, the quadriceps, the hamstrings and gracilis to and
         // fro by 5 to 20 mm from one degree to the next; also with it unrotated while the hip's
         // medial or lateral rotation is played, so the sweep matches its setup and its way home)
-        spin: { shoulder: hips[side], bone: hips[side].femur, key: 'hipRot', on: () => hips[side].pose.hipRot !== 0 || hips[side].turning },
+        // (and as the thigh flexes or extends with the knee bent (hip flexion, which bends the knee
+        // on the way), the same: the pushes found with the hip unflexed and the knee as posed are
+        // carried with the femur, so the pass runs as in knee flexion instead of pushing the
+        // thigh's two-joint muscles to and fro by 3 to 11 mm from one degree to the next; with
+        // the knee straight the pass does nothing either way)
+        spin: {
+          shoulder: hips[side], bone: hips[side].femur, key: ['hipRot', 'hipFlex', 'hipTilt'],
+          on: () => hips[side].pose.hipRot !== 0 || hips[side].turning || (hips[side].jointFlex() !== 0 && leg.pose.knee !== leg.restPose.knee),
+          // (in flexion and extension, the pushes found every few degrees of the knee and blended)
+          grid: () => (hips[side].pose.hipRot === 0 && !hips[side].turning ? KNEE_SPIN_GRID : 0),
+        },
         // (as the leg below the knee turns about the tibia's long axis, the pushes found with it
         // unrotated are turned with it, each point by its share of the turn, instead of the pass
         // being run again; also with it unrotated while the knee's medial or lateral rotation is
@@ -224,6 +239,44 @@ ready.then(() => loader.load(
         twist: { leg, more: () => hips[side].pose, on: () => leg.pose.krot !== 0 || leg.turning },
       });
       player.addPost(() => kneeContacts[side].resolve());
+    }
+    // the hip's: keeps the muscles that cross the hip out of the hip bone, the top of the femur
+    // and each other as the thigh flexes past HIP_CONTACT_FROM degrees or extends, fading in over
+    // HIP_CONTACT_FADE degrees (in extension, two thirds of that), so with the hip flexed no more
+    // than that (abduction, the rotations, adduction at 25 degrees) it does nothing at all
+    hipContacts = {};
+    for (const side of ['right', 'left']) {
+      const hip = hips[side];
+      hipContacts[side] = new ElbowContact({
+        sdf: hipSdf, rig: hip, bones, restWorld, side, boneNames: HIP_BONES,
+        angle: () => { const f = hip.jointFlex(); return f > HIP_CONTACT_FROM ? f - HIP_CONTACT_FROM : f < 0 ? -1.5 * f : 0; },
+        fade: HIP_CONTACT_FADE, near: 0.012, gap: 0, tolerance: 0.0015, soft: true, idleAtRest: true, depth: [0.014, 0.032],
+        zone: (x, y, z) => 1 - smoothstep(0.12, 0.2, Math.hypot(x - hip.C.x * (side === 'right' ? 1 : -1), y - hip.C.y, z - hip.C.z)),
+        // (it reaches deeper into bone than the knee's, depth, as the top of the femur is thick)
+        // (found every HIP_CONTACT_GRID degrees of the hip's own flexion, each node filtered over
+        // half a step either way, and blended, while the
+        // pose keeps to the path of the hip's flexion and extension: the hip neither abducted nor
+        // rotated, and the knee as those movements bend it; see ElbowContact's grid)
+        grid: {
+          step: HIP_CONTACT_GRID,
+          filter: true,
+          on: () => {
+            const p = hip.pose, lg = legs[side];
+            return p.hipAbd === 0 && p.hipRot === 0 && !hip.turning && Math.abs(lg.pose.knee - companionKneeAtJoint(hip.jointFlex(), lg.restPose.knee)) < 1e-6;
+          },
+          value: () => hip.jointFlex(),
+          at: (v) => {
+            const lg = legs[side], saved = { hip: { ...hip.pose }, leg: { ...lg.pose } };
+            hip.setPose({ ...hip.pose, hipFlex: v, hipTilt: 0 });
+            lg.setPose({ ...lg.pose, knee: companionKneeAtJoint(v, lg.restPose.knee) });
+            hip.femur.updateMatrixWorld(true);
+            return saved;
+          },
+          back: (saved) => { hip.setPose(saved.hip); legs[side].setPose(saved.leg); hip.femur.updateMatrixWorld(true); },
+          key: () => JSON.stringify([{ ...legs[side].pose, knee: 0 }]),
+        },
+      });
+      player.addPost(() => hipContacts[side].resolve());
     }
     // the ankle's: keeps the muscles that cross the ankle out of its bones and each other as it
     // turns (the calf's bellies too, which press on each other as they shorten), fading in over
@@ -271,7 +324,7 @@ ready.then(() => loader.load(
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts, ankleContacts, wristContacts };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts, hipContacts, ankleContacts, wristContacts };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -354,6 +407,14 @@ const ELBOW_NEIGHBOURS = new Set(['deltoid', 'coracobrachialis']);
 // soleus, which the calf presses on the thigh with); the neighbours that only get in their way;
 // and the knee's flexion over which it fades in (degrees).
 const KNEE_BONES = ['Femur', 'Tibia', 'Fibula', 'Patella'];
+// the hip's contact pass (main: hipContacts): its bones, the muscles it moves (those that cross the
+// hip) and those that only get in their way (the belly wall and the pelvic floor)
+const HIP_BONES = ['Hip bone', 'Femur'];
+const HIP_MOVED = new Set(['psoas_major', 'iliacus', 'gluteus_maximus', 'gluteus_medius', 'gluteus_minimus', 'piriformis', 'obturator_internus', 'gemellus_superior', 'gemellus_inferior', 'quadratus_femoris', 'obturator_externus', 'pectineus', 'adductor_longus', 'adductor_brevis', 'adductor_magnus', 'gracilis', 'sartorius', 'tensor_fasciae_latae', 'quadriceps_femoris', 'biceps_femoris', 'semitendinosus', 'semimembranosus']);
+const HIP_NEIGHBOURS = new Set(['external_oblique', 'internal_oblique', 'transversus_abdominis', 'rectus_abdominis', 'pyramidalis', 'levator_ani', 'coccygeus', 'external_anal_sphincter']);
+const HIP_CONTACT_FROM = 25;
+const HIP_CONTACT_FADE = 15;
+const HIP_CONTACT_GRID = 5;
 const KNEE_MOVED = new Set(['soleus']);
 const KNEE_NEIGHBOURS = new Set(['adductor_magnus', 'adductor_longus', 'fibularis_longus', 'tibialis_anterior', 'extensor_digitorum_longus', 'tibialis_posterior', 'flexor_digitorum_longus', 'flexor_hallucis_longus']);
 const KNEE_CONTACT_FADE = 5;
@@ -440,6 +501,11 @@ function shapeMuscles(list, restWorld) {
         // and those of the knee in the knee's
         if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && (shaper.kneeBend || KNEE_MOVED.has(m.id))) kneeContacts[side].add(m.id, shaper);
         else if (KNEE_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) kneeContacts[side].add(m.id, shaper, true);
+        // and those that cross the hip in the hip's (the psoas, carried with the trunk, by its own
+        // deformer's shape)
+        const own = shaper.inner || shaper;
+        if (HIP_MOVED.has(m.id) && own.rest && own.mesh) hipContacts[side].add(m.id, own);
+        else if (HIP_NEIGHBOURS.has(m.id) && own.rest && own.mesh) hipContacts[side].add(m.id, own, true);
         // and those that cross the ankle in the ankle's
         if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && shaper.ankleBend) ankleContacts[side].add(m.id, shaper);
         // and those that cross the wrist in the wrist's

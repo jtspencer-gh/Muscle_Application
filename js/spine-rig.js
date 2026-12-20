@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=38';
+import { relax } from './joint-rig.js?v=39';
 
 // The spine: how the thoracic and lumbar vertebrae and the neck turn, how the ribs and the sternum
 // go with them, and how the muscles of the trunk and the neck change shape.
@@ -152,7 +152,12 @@ export class SpineRig {
     }
     // the line of the spine up through the neck, for the muscles of the neck (see spineFrame)
     this.frameLevels = [...this.levels, ...this.neck];
-    this.restPose = Object.freeze({ spFlex: 0, spLat: 0, spRot: 0, nkFlex: 0, nkLat: 0, nkRot: 0, hdFlex: 0, hdLat: 0, hdRot: 0 });
+    // (pvTilt: the pelvis' tilt, in degrees, backward (posterior) positive, about the line through
+    // the centres of the two femoral heads: a companion of hip flexion near the end of its range
+    // and of extension (the player sets it with the hips', HipRig's hipTilt); 0 otherwise)
+    this.restPose = Object.freeze({ spFlex: 0, spLat: 0, spRot: 0, nkFlex: 0, nkLat: 0, nkRot: 0, hdFlex: 0, hdLat: 0, hdRot: 0, pvTilt: 0 });
+    this.sacrum = bones.get('Sacrum');
+    this.hipLine = new THREE.Vector3().setFromMatrixPosition(restWorld.get('Femur.r')).add(new THREE.Vector3().setFromMatrixPosition(restWorld.get('Femur.l'))).multiplyScalar(0.5);
     this.pose = { ...this.restPose };
     this.version = 0;
     this.posed = false;   // whether the bones stand in the pose (true) or at rest (false) now
@@ -200,14 +205,14 @@ export class SpineRig {
     this.sternumTips = centroid(this.sternumRibs.map((r) => r.tip.clone()));
     // the rest local transforms of the nodes the rig sets
     this.restLocal = new Map();
-    for (const b of [this.manubrium, ...this.ribs.map((r) => r.bone), ...this.levels.map((l) => l.bone), ...this.neck.map((l) => l.bone), this.head.bone]) {
+    for (const b of [this.sacrum, this.manubrium, ...this.ribs.map((r) => r.bone), ...this.levels.map((l) => l.bone), ...this.neck.map((l) => l.bone), this.head.bone]) {
       this.restLocal.set(b, { p: b.position.clone(), q: b.quaternion.clone() });
     }
     this.deltas = { pelvis: new THREE.Matrix4() };
     this.computeDeltas();
   }
 
-  isRest() { return this.pose.spFlex === 0 && this.pose.spLat === 0 && this.pose.spRot === 0 && this.neckRest(); }
+  isRest() { return this.pose.spFlex === 0 && this.pose.spLat === 0 && this.pose.spRot === 0 && !this.pose.pvTilt && this.neckRest(); }
 
   // (the neck and the head: the head's joints are at the top of the neck)
   neckRest() {
@@ -253,7 +258,10 @@ export class SpineRig {
   // cartilage's rib end), and the pelvis (still).
   computeDeltas() {
     const D = this.deltas;
-    let acc = new THREE.Matrix4();
+    // the pelvis, tilted about the line through the centres of the femoral heads (backward tilt
+    // turns it as hip flexion turns the thigh), and everything on it
+    D.pelvis = this.pose.pvTilt ? turnAbout(this.hipLine, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -this.pose.pvTilt * DEG)) : new THREE.Matrix4();
+    let acc = D.pelvis.clone();
     this.levelQ = [];
     for (const lv of this.levels) {
       const q = this.localTurn(lv);
@@ -314,6 +322,12 @@ export class SpineRig {
 
   toPose() {
     if (this.isRest()) { this.toRest(); this.bendCartilage(); return; }
+    {
+      // the sacrum (the root): local = (parent's world)^-1 * (its tilt) * (own rest world)
+      const sc = this.sacrum, s = new THREE.Vector3();
+      sc.parent.updateWorldMatrix(true, false);
+      sc.parent.matrixWorld.clone().invert().multiply(this.deltas.pelvis).multiply(this.restWorld.get('Sacrum')).decompose(sc.position, sc.quaternion, s);
+    }
     this.levels.forEach((lv, k) => { lv.bone.quaternion.copy(this.levelQ[k]); });
     // the neck's (each turns about its pivot, which for the atlas is the dens, not the bone's origin)
     this.neck.forEach((lv, k) => {
@@ -858,15 +872,19 @@ export class TrunkSkin {
     if (inner) for (const k of ['lengthRatio', 'partRatio']) Object.defineProperty(this, k, { get: () => inner[k] });
   }
 
-  update(activity, parts = null) {
+  update(activity, parts = null, swell = 1) {
     this.activity = activity;
+    this.swell = swell;
     if (this.skinned) { this.pos.array.set(this.base); this.skinned = false; this.stale = true; }
-    if (this.inner) this.inner.update(activity, parts);
+    if (this.inner) this.inner.update(activity, parts, swell);
     this.base.set(this.pos.array);
   }
 
   skin() {
     const geo = this.mesh.geometry;
+    // (the shape to carry is the one the inner shaper, and any contact pass after it, left: a
+    // contact pass runs after update)
+    if (!this.skinned) this.base.set(this.pos.array);
     // with the neck at rest, a muscle that lies only on the neck and the head rides on its bone
     if (this.spine.isRest() || (this.w.neckOnly && this.spine.neckRest())) {
       if (this.stale) { this.stale = false; this.pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); }
@@ -905,7 +923,11 @@ export class TrunkSkin {
     // gradient of its level, eased over the surface) a working belly thickens to keep its volume
     // (capped at a third) and a resting one goes slack at its own thickness; stretched, it thins
     // a little. It thickens outward from the spine, turned as its bodies turn.
-    const kb = bandStretch(this.restBands || (this.restBands = bandMiddles(B, band)), bandMiddles(arr, band));
+    // (the stretch from the shape its own joints' deformer gave it, not from its rest shape: with a
+    // hip flexed and the trunk moving (the pelvis' tilt in hip flexion), the psoas' and the
+    // iliacus' change in length at the hip is already in that shape, and counting it again made
+    // them jump as the trunk began to move; with the limbs at rest the two are the same)
+    const kb = bandStretch(bandMiddles(B, band), bandMiddles(arr, band));
     const k = this.k || (this.k = new Float32Array(n));
     for (let i = 0; i < n; i++) k[i] = kb[band[i]];
     const ks = relax(k, this.w.index, 6);
@@ -917,7 +939,8 @@ export class TrunkSkin {
       const ki = Math.max(0.3, ks[i]);
       if (gr > 0.5) { kSum += ki; kW++; }
       const passive = ki < 1 ? 1 : Math.pow(ki, -0.25);
-      const working = (ki < 1 ? Math.min(4 / 3, 1 / Math.sqrt(ki)) : passive) * (1 + 0.05 * a);
+      // (swell: 0 in the movements whose muscles are shaped by their length alone, the player's)
+      const working = (ki < 1 ? Math.min(4 / 3, 1 / Math.sqrt(ki)) : passive) * (1 + 0.05 * a * (this.swell === undefined ? 1 : this.swell));
       const thick = passive + (working - passive) * a;
       if (thick === 1) continue;
       const m = (thick - 1) * gr * (1 - this.tendon[i] / 255), L = 9 * i;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=37';
-import { relax } from './joint-rig.js?v=38';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=38';
+import { relax } from './joint-rig.js?v=39';
 
 // The hip joint: how the femur turns on the hip bone, and which muscles cross it.
 //
@@ -39,7 +39,11 @@ export class HipRig {
     // lateral rotation turns the front of the right thigh toward -X
     const front = Z.clone().applyQuaternion(new THREE.Quaternion().setFromAxisAngle(this.shaft, 0.3));
     this.sgnR = front.x < 0 ? 1 : -1;
-    this.restPose = Object.freeze({ hipFlex: 0, hipAbd: 0, hipRot: 0 });
+    // (hipTilt: the pelvis' backward tilt, in degrees, that takes up part of hip flexion near the end
+    // of the range, or forward tilt (negative) near the end of extension: set by the player with
+    // the pelvis' own tilt (SpineRig, pvTilt), so the thigh still points as hipFlex says while the
+    // femur turns on the hip bone only by hipFlex - hipTilt; 0 in every other movement)
+    this.restPose = Object.freeze({ hipFlex: 0, hipAbd: 0, hipRot: 0, hipTilt: 0 });
     this.pose = { ...this.restPose };
     this.version = 0;
     // how a two-joint muscle from the hip bone bends round the joint (MuscleDeformer.bendAtShoulder):
@@ -53,10 +57,18 @@ export class HipRig {
     this.noPush = true;
     this.centreMoves = false;
     this.turning = false;   // (rotation is being played on this side: rotByLength)
+    this.flexing = false;   // (flexion or extension is being played on this side: rotByLength)
     // the muscles' moment arms for rotation (GirdleDeformer, MuscleDeformer), and how far down a
     // two-joint muscle's path from its origin it comes to turn with the femur as the thigh rotates
     this.rotArms = HIP_ROT_ARMS;
     this.rotZone = 0.15;
+    // and for flexion, by the angle (HIP_FLEX_ARMS, flexBlend, flexExcursion)
+    this.flexArms = HIP_FLEX_ARMS;
+    // (the length of tensor fasciae latae's fibres, m: its excursion is taken as a share of it)
+    this.flexFibre = { tensor_fasciae_latae: 0.15 };
+    // muscles whose cross-sections don't turn with the straight line as the hip bends deep
+    // (MuscleDeformer.bendAtShoulder)
+    this.flatSheet = { tensor_fasciae_latae: true };
   }
 
   get limb() { return this.femur; }
@@ -67,7 +79,7 @@ export class HipRig {
   // the femur's turn from rest, for a pose (right leg)
   turn(p) {
     return new THREE.Quaternion().setFromAxisAngle(Z, -p.hipAbd * DEG)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(X, -p.hipFlex * DEG))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(X, -(p.hipFlex - (p.hipTilt || 0)) * DEG))
       .multiply(new THREE.Quaternion().setFromAxisAngle(this.shaft, this.sgnR * p.hipRot * DEG));
   }
 
@@ -90,11 +102,51 @@ export class HipRig {
     return Object.keys(this.restPose).every((k) => this.pose[k] === this.restPose[k]);
   }
 
-  // How far the muscles that rotate the thigh are shaped by their length alone (GirdleDeformer):
-  // all of it while medial or lateral rotation is played on this side (`turning`, set by the
-  // player, from the setup to the way home), so they thicken as they shorten and nothing jumps as
-  // they light up or go out; none otherwise.
-  rotByLength() { return this.turning ? 1 : 0; }
+  // How far the muscles that cross the hip are shaped by their length alone (GirdleDeformer):
+  // all of it while medial or lateral rotation (`turning`), or flexion or extension (`flexing`),
+  // is played on this side (both set by the player, from the setup to the way home), so they
+  // thicken as they shorten and nothing jumps as they light up or go out; none otherwise.
+  rotByLength() { return this.turning || this.flexing ? 1 : 0; }
+
+  // The hip's own flexion now (the thigh's, less the pelvis' tilt), degrees.
+  jointFlex() { return this.pose.hipFlex - (this.pose.hipTilt || 0); }
+
+  // How far the thigh's two-joint muscles are bent round the hip the smooth way (0 to 1,
+  // MuscleDeformer.bendAtShoulder), by the hip's flexion: none from 0 to 25 degrees (abduction and
+  // the rotations are played at 0, adduction at 25), all of it from 40 and in extension from 5.
+  smoothBend() {
+    const f = this.jointFlex();
+    return Math.max(smooth(25, 40, f), smooth(0, -5, f));
+  }
+
+  // How far the muscles listed in HIP_FLEX_ARMS take their change in length from their moment
+  // arms for flexion rather than from their straight lines (0 to 1), by the hip's flexion: none
+  // from 0 to 25 degrees (so abduction, the rotations and adduction, played at 25, are as they
+  // were), all of it from 40, and in extension from 5.
+  flexBlend() {
+    const f = this.jointFlex();
+    return Math.max(smooth(25, 40, f), smooth(0, -5, f));
+  }
+
+  // A muscle's (or its part's) change in length (m) as the hip flexes from 0 to its angle now:
+  // minus its moment arm for flexion summed over the angle (null if it isn't listed).
+  flexExcursion(key, part = null) {
+    let arms = this.flexArms[key];
+    if (arms && !Array.isArray(arms)) arms = part ? arms[part] : null;
+    if (!arms) return null;
+    const f = this.jointFlex(), A = FLEX_ARM_ANGLES;
+    // the arm at angle x (mm), straight between the listed angles and held beyond them
+    const at = (x) => {
+      if (x <= A[0]) return arms[0];
+      for (let k = 1; k < A.length; k++) if (x <= A[k]) return arms[k - 1] + ((arms[k] - arms[k - 1]) * (x - A[k - 1])) / (A[k] - A[k - 1]);
+      return arms[A.length - 1];
+    };
+    // (exact for a straight-line arm: the trapezoids between 0, the listed angles and f)
+    const pts = [0, ...A.filter((x) => (f > 0 ? x > 0 && x < f : x < 0 && x > f)), f].sort((a, b) => a - b);
+    let sum = 0;
+    for (let k = 1; k < pts.length; k++) sum += ((at(pts[k - 1]) + at(pts[k])) / 2) * (pts[k] - pts[k - 1]);
+    return (f >= 0 ? -sum : sum) * DEG * 0.001;
+  }
 
   // the rotation now, medial positive (radians)
   medialRot() { return -this.pose.hipRot * DEG; }
@@ -194,6 +246,34 @@ export const HIP_ROT_ARMS = {
   psoas_major: 0, iliacus: 0,
   tensor_fasciae_latae: 0.01, sartorius: -0.006, gracilis: 0.003, semitendinosus: 0.004, semimembranosus: 0.004,
   biceps_femoris: -0.005, quadriceps_femoris: 0,
+};
+
+// The moment arm of each muscle that crosses the hip for flexion (mm; negative for extension) at
+// the hip's flexion angles FLEX_ARM_ANGLES (degrees, negative for extension): approximate values
+// from published models and cadaver studies (Delp et al. 1990 and 1999, Arnold et al. 2010,
+// Nemeth and Ohlsen 1985), rounded. As the hip flexes beyond 25 degrees or extends (flexBlend),
+// the muscles listed take their change in length from these, summed over the angle, instead of
+// from their straight lines, which cut the corners the iliopsoas and tensor fasciae latae wrap
+// round at the front of the hip (shortening the iliacus by 58 % and tensor fasciae latae by 70 %
+// at the end of flexion), cross the back of the joint near its centre (so the gluteus maximus'
+// upper fibres shortened again in deep flexion) or swing wide round the femoral neck (stretching
+// quadratus femoris to more than twice its length). The arms of adductor longus and brevis and of
+// the pectineus fall through zero in deep flexion, so they shorten early in flexion and lengthen
+// again past about 60 degrees, as in the body.
+const FLEX_ARM_ANGLES = [-20, 0, 30, 60, 90, 120];
+const HIP_FLEX_ARMS = {
+  iliacus: [16, 20, 24, 22, 15, 8],
+  psoas_major: [16, 20, 22, 20, 14, 8],
+  pectineus: [28, 30, 24, 14, 4, -2],
+  adductor_longus: [30, 25, 15, 2, -10, -15],
+  adductor_brevis: [24, 20, 10, 0, -8, -12],
+  adductor_magnus: { hamstring: [-35, -40, -45, -45, -40, -35], adductor: [-5, -10, -15, -20, -20, -20] },
+  gluteus_maximus: { upper: [-25, -30, -32, -32, -28, -24], lower: [-35, -40, -45, -45, -40, -35] },
+  gluteus_medius: { anterior: [10, 10, 8, 5, 2, 0], posterior: [-15, -15, -10, -5, 0, 5] },
+  gluteus_minimus: { anterior: [12, 12, 10, 6, 3, 0], posterior: [-8, -8, -5, -2, 0, 2] },
+  quadratus_femoris: [-5, -6, -10, -12, -12, -10],
+  tensor_fasciae_latae: [35, 38, 35, 28, 20, 12],
+  sartorius: [38, 42, 40, 32, 22, 12],
 };
 
 const smooth = (a, b, x) => {

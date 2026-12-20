@@ -145,7 +145,7 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, apart = true, strict = null, edge = 0 }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, grid = null, apart = true, strict = null, edge = 0, depth = SOFT_DEPTH }) {
     // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
     // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
     this.edge = edge;
@@ -192,6 +192,9 @@ export class ElbowContact {
     // (shRot, hipRot); spin.more(): anything else the pushes depend on. The pushes are found again
     // whenever any joint of the side but the rotation changes)
     this.spin = spin;
+    // (soft: how deep in a bone a point may lie and still be pushed out, fading out between the two;
+    // the hip's reaches deeper, as the top of the femur is thick)
+    this.depth = depth;
     this.spun = null;
     // (the knee's: as the leg below the knee turns about the tibia's long axis (the knee's medial and
     // lateral rotation, with the knee bent), the pass, run again, would push the muscles of the knee
@@ -205,6 +208,17 @@ export class ElbowContact {
     // depend on. The pushes are found again whenever any joint of the side but the rotation changes)
     this.twist = twist;
     this.twisted = null;
+    // (the hip's: run at each degree as the thigh flexes or extends, the pass pushes the muscles
+    // round the hip to and fro by 3 to 9 mm from one degree to the next. So while the pose lies on
+    // the movement's path (grid.on(): nothing but the hip's flexion, with the knee as that
+    // movement bends it), the pushes are found at the hip's angles on a grid grid.step degrees
+    // apart, with every muscle at rest, kept, and blended between those about the angle now
+    // (a Catmull-Rom spline through the four nearest), each muscle's in its own frame, so they
+    // change evenly; grid.value(): the angle now; grid.at(v): put the joints at angle v (and
+    // return what to put back, for grid.back(saved)); grid.key(): anything else they depend on.
+    // Off the path (going into a movement or home from another) the pass runs as usual.)
+    this.grid = grid;
+    this.gridNodes = null;
     this.idleAtRest = idleAtRest;
     // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
     // next; its shapes are smooth as the deformers leave them, and the pushes are small)
@@ -427,6 +441,7 @@ export class ElbowContact {
     // so the muscles are exactly as their deformers, or the knee's pass, left them; the shapes
     // are new whenever the angle changes, as the deformers run again)
     if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
+    if (this.grid && this.grid.on()) { this.useGrid(); return; }
     if (this.spin && this.spin.on()) { this.useSpun(); return; }
     if (this.twist && this.twist.on()) { this.useTwisted(); return; }
     if (this.turn && this.turn.on()) { this.useTurned(); return; }
@@ -669,11 +684,22 @@ export class ElbowContact {
   // the frame of the bone that turns)
   spinKey() {
     const sh = this.spin.shoulder;
-    return JSON.stringify([{ ...sh.pose, [this.spin.key]: 0 }, this.rig.pose, this.spin.more ? this.spin.more() : null, this.parts.length]);
+    return JSON.stringify([this.unspun(sh.pose), this.rig.pose, this.spin.more ? this.spin.more() : null, this.parts.length]);
   }
 
-  findSpun() {
+  // the pose with the turns the pushes are carried through taken out (spin.key: one pose key, or
+  // several)
+  unspun(pose) {
+    const out = { ...pose };
+    for (const k of [].concat(this.spin.key)) out[k] = 0;
+    return out;
+  }
+
+  // (at: the knee's angle to find them at instead of its own, for spin.grid; then they are only
+  // returned, as { spun, way })
+  findSpun(at = null) {
     const sh = this.spin.shoulder, bone = this.spin.bone, pose = { ...sh.pose };
+    const own = at === null ? null : { ...this.rig.pose };
     const args = new Map(this.parts.map((P) => [P, P.shaper.lastArgs || [0, null, 1]]));
     const reshape = (rest) => {
       bone.updateMatrixWorld(true);
@@ -682,11 +708,12 @@ export class ElbowContact {
         if (rest) P.shaper.update(0, null, a[2]); else P.shaper.update(...a);
       }
     };
-    sh.setPose({ ...pose, [this.spin.key]: 0 });
+    sh.setPose(this.unspun(pose));
+    if (own) { this.rig.setPose({ ...own, knee: at }); }
     reshape(true);
     this.pass();
     const moving = this.parts.filter((P) => !P.fixed);
-    this.spunWay = this.waysNow(moving);
+    const way = this.waysNow(moving);
     bone.updateMatrixWorld();
     const Hi = new THREE.Matrix4().extractRotation(bone.matrixWorld).invert().elements;
     const spun = new Map();
@@ -702,14 +729,56 @@ export class ElbowContact {
       spun.set(P, d);
     }
     sh.setPose(pose);
+    if (own) this.rig.setPose(own);
     reshape(false);
+    if (own) return { spun, way };
+    this.spunWay = way;
     this.spun = spun;
     this.spunFor = this.spinKey();
   }
 
+  // (the knee's, as the thigh flexes or extends with the knee bending too (spin.grid() degrees, 0
+  // for none): the pass, run at each angle of the knee, wobbles by a millimetre or two from one
+  // degree to the next, as in knee flexion; so the pushes are found at the knee angles on a grid
+  // that many degrees apart, kept, and blended between those about the knee's angle now, so they
+  // change evenly as it bends. They still depend on the joints' angles alone.)
+  gridSpun(g) {
+    const k = this.rig.pose.knee, k0 = Math.floor(k / g) * g, u = (k - k0) / g;
+    const base = JSON.stringify([this.unspun(this.spin.shoulder.pose), { ...this.rig.pose, knee: 0 }, this.spin.more ? this.spin.more() : null, this.parts.length]);
+    if (!this.gridCache || this.gridCache.base !== base) this.gridCache = { base, nodes: new Map() };
+    const node = (a) => {
+      const key = a.toFixed(6);
+      if (!this.gridCache.nodes.has(key)) this.gridCache.nodes.set(key, this.findSpun(a));
+      return this.gridCache.nodes.get(key);
+    };
+    // (a Catmull-Rom spline through the four nearest, so the pushes change smoothly through each
+    // grid angle as well as between them)
+    const N = [node(k0 - g), node(k0), node(k0 + g), node(k0 + 2 * g)];
+    const u2 = u * u, u3 = u2 * u;
+    const c = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2];
+    const spun = new Map(), way = new Map();
+    for (const P of N[1].spun.keys()) {
+      const a = N.map((n) => n.spun.get(P)), d = new Float32Array(a[1].length);
+      for (let i = 0; i < d.length; i++) d[i] = c[0] * a[0][i] + c[1] * a[1][i] + c[2] * a[2][i] + c[3] * a[3][i];
+      spun.set(P, d);
+    }
+    for (const P of N[1].way.keys()) {
+      const a = N.map((n) => n.way.get(P));
+      way.set(P, a[1].map((x, j) => {
+        const o = new Float32Array(x.length);
+        for (let i = 0; i < o.length; i++) o[i] = c[0] * a[0][j][i] + c[1] * x[i] + c[2] * a[2][j][i] + c[3] * a[3][j][i];
+        return o;
+      }));
+    }
+    this.spun = spun; this.spunWay = way;
+    this.spunFor = null;
+  }
+
   // the deformers' shapes, with the pushes found unrotated, turned with the humerus (or the femur)
   useSpun() {
-    if (!this.spun || this.spunFor !== this.spinKey()) this.findSpun();
+    const g = this.spin.grid ? this.spin.grid() : 0;
+    if (g) this.gridSpun(g);
+    else if (!this.spun || this.spunFor !== this.spinKey()) this.findSpun();
     const H = this.spin.bone;
     H.updateMatrixWorld();
     const He = new THREE.Matrix4().extractRotation(H.matrixWorld).elements;
@@ -730,7 +799,73 @@ export class ElbowContact {
       }
     }
     const moving = this.parts.filter((P) => !P.fixed && this.spun.get(P));
+    // (on the grid the pushes found at the grid's angles keep the muscles out of the bones already,
+    // as the shapes between change smoothly, so they aren't pushed out again: that push, run at
+    // each angle, wobbled by a millimetre or two from one degree to the next)
+    if (g) { for (const P of moving) { const geo = P.mesh.geometry; P.pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere(); } return; }
     this.outAlong(moving, this.spunWay);
+  }
+
+  // (the hip's: the pushes at angle v of the grid (see grid), each muscle's in its own mesh's
+  // frame, found with every muscle at rest; the muscles' shapes are put back as they were)
+  findGrid(v) {
+    const parts = this.parts.filter((P) => !P.fixed);
+    const kept = this.parts.map((P) => Float32Array.from(P.pos.array));
+    const saved = this.grid.at(v);
+    for (const P of this.parts) {
+      const a = P.shaper.lastArgs || [0, null, 1];
+      P.shaper.update(0, null, a[2]);
+    }
+    this.pass();
+    const d = new Map();
+    for (const P of parts) {
+      const arr = P.pos.array, o = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i++) o[i] = arr[i] - P.raw[i];
+      d.set(P, o);
+    }
+    this.grid.back(saved);
+    // (the shapes as they were, and the pass's own copy of them stale, so it takes them afresh)
+    this.parts.forEach((P, k) => { P.pos.array.set(kept[k]); P.stamp = -1; });
+    return d;
+  }
+
+  useGrid() {
+    const g = this.grid.step, v = this.grid.value(), v0 = Math.floor(v / g) * g, u = (v - v0) / g;
+    const key = JSON.stringify([this.grid.key(), this.parts.length]);
+    if (!this.gridNodes || this.gridNodes.key !== key) this.gridNodes = { key, nodes: new Map() };
+    const raw = (a) => {
+      const k = a.toFixed(6);
+      if (!this.gridNodes.nodes.has(k)) this.gridNodes.nodes.set(k, this.findGrid(a));
+      return this.gridNodes.nodes.get(k);
+    };
+    // (grid.filter: each node is the pushes at it and half a step either way, weighted 1:2:1, as
+    // the pass varies by a millimetre or two from one degree to the next where it pushes deep)
+    const node = !this.grid.filter ? raw : (a) => {
+      const k = `f${a.toFixed(6)}`;
+      if (!this.gridNodes.nodes.has(k)) {
+        const l = raw(a - g / 2), m = raw(a), r = raw(a + g / 2), out = new Map();
+        for (const [P, o] of m) {
+          const lo = l.get(P), ro = r.get(P), f = new Float32Array(o.length);
+          for (let i = 0; i < o.length; i++) f[i] = 0.25 * lo[i] + 0.5 * o[i] + 0.25 * ro[i];
+          out.set(P, f);
+        }
+        this.gridNodes.nodes.set(k, out);
+      }
+      return this.gridNodes.nodes.get(k);
+    };
+    const N = [node(v0 - g), node(v0), node(v0 + g), node(v0 + 2 * g)];
+    const u2 = u * u, u3 = u2 * u;
+    const c = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2];
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array;
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; }
+      const a = N.map((n) => n.get(P));
+      for (let i = 0; i < arr.length; i++) arr[i] = P.raw[i] + c[0] * a[0][i] + c[1] * a[1][i] + c[2] * a[2][i] + c[3] * a[3][i];
+      const geo = P.mesh.geometry;
+      P.pos.needsUpdate = true;
+      geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    }
   }
 
   // (the knee's: the pushes for the leg turned about the tibia's long axis (see twist): found with
@@ -895,7 +1030,7 @@ export class ElbowContact {
         for (let i = 0; i < P.n; i++) {
           p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
           const d = b.field.sampleSmooth(this.mx * p.x, p.y, p.z, g);
-          r[i] = d === Infinity ? 0 : 1 - smooth(SOFT_DEPTH[0], SOFT_DEPTH[1], -d);
+          r[i] = d === Infinity ? 0 : 1 - smooth(this.depth[0], this.depth[1], -d);
           g.x *= this.mx;
           g.applyMatrix3(R);
           o[3 * i] = g.x; o[3 * i + 1] = g.y; o[3 * i + 2] = g.z;

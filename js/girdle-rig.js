@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=38';
+import { relax } from './joint-rig.js?v=39';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -732,6 +732,8 @@ export class GirdleDeformer {
     // (a muscle of the shoulder joint, or of the hip: its moment arm for the limb's rotation, by part:
     // SHOULDER_ROT_ARMS, HIP_ROT_ARMS in hip-rig.js)
     this.rotArms = this.fibre && shoulder && shoulder.rotUndo && shoulder.rotArms && spec.key in shoulder.rotArms ? shoulder.rotArms[spec.key] : null;
+    // (the hip's: whether it takes its change in length in flexion from its moment arms, HipRig.flexExcursion)
+    this.flexKey = this.fibre && shoulder && shoulder.flexArms && spec.key in shoulder.flexArms ? spec.key : null;
   }
 
   // the length of a line of action: between the weighted middles of its origin and insertion
@@ -810,7 +812,15 @@ export class GirdleDeformer {
       const U = this.rotArms !== null ? this.shoulder.rotUndo() : null;
       const medial = U ? this.shoulder.medialRot() : 0;
       const arm = (name) => (typeof this.rotArms === 'number' ? this.rotArms : (this.rotArms && this.rotArms[name]) || 0);
-      const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out, U) - L.d0 - arm(L.name) * medial) / fb.belly));
+      // (and at the hip, flexed past 25 degrees or extended, by its moment arms for flexion:
+      // HIP_FLEX_ARMS)
+      const fw = this.flexKey ? this.shoulder.flexBlend() : 0;
+      const kl = fb.lines.map((L) => {
+        let d = this.lineLength(L, out, U) - L.d0;
+        const fe = fw > 0 ? this.shoulder.flexExcursion(this.flexKey, L.name) : null;
+        if (fe !== null) d += fw * (fe - d);
+        return Math.max(0.3, 1 + (d - arm(L.name) * medial) / fb.belly);
+      });
       this.partRatio = Object.fromEntries(fb.lines.map((L, j) => [L.name, kl[j]]));
       for (let i = 0; i < n; i++) {
         if (!this.partW) { k[i] = kl[0]; continue; }

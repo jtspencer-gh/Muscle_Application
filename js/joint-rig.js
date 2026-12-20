@@ -171,6 +171,9 @@ const PRON_FIBRE = { pronator_quadratus: 0.04, supinator: 0.045 };
 // the muscles that do the turning: shaped by their length alone while it is played (pronByLength)
 const PRON_MOVERS = new Set(['pronator_teres', 'pronator_quadratus', 'supinator', 'biceps_brachii', 'brachioradialis']);
 
+// (the soft floor round the centre of the femoral head that a two-joint muscle's straight stretch
+// keeps to, in the hip's flexion and extension: MuscleDeformer.bendAtShoulder)
+const CLEAR_BAND = 0.008;
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -1480,10 +1483,20 @@ export class MuscleDeformer {
     let jE = 0;
     const q = new THREE.Quaternion(), id = new THREE.Quaternion(), v = new THREE.Vector3();
     const mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    // (the hip's, in its flexion and extension: how far the straight stretch below is found the
+    // smooth way, 0 to 1, by the pose: smoothBend)
+    const sw = this.shoulder.smoothBend ? this.shoulder.smoothBend() : 0;
+    let jX = -1, fX = 0;
     for (let j = 0; j <= S; j++) {
       const j3 = 3 * j;
       v.set(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
-      const w = 1 - smooth(lo, hi, v.dot(a));
+      const along = v.dot(a);
+      // (where the path first leaves the stretch that bends, between samples)
+      if (sw > 0 && jX < 0 && j > 0 && along >= hi) {
+        const pv = (P[j3 - 3] - C.x) * a.x + (P[j3 - 2] - C.y) * a.y + (P[j3 - 1] - C.z) * a.z;
+        jX = j; fX = along > pv ? Math.min(1, Math.max(0, (hi - pv) / (along - pv))) : 1;
+      }
+      const w = 1 - smooth(lo, hi, along);
       if (w === 0) continue;
       q.copy(id).slerp(qG, w);
       v.applyQuaternion(q);
@@ -1501,23 +1514,61 @@ export class MuscleDeformer {
     // HEAD_CLEAR from its centre, or its own distance at rest if that is less).
     if (jE > 1 && jE < S) {
       const O = new THREE.Vector3(P[0], P[1], P[2]), E = new THREE.Vector3(P[3 * jE], P[3 * jE + 1], P[3 * jE + 2]);
+      // The smooth way (sw, the hip's flexion and extension): the samples that end the stretch
+      // jump from one along the path to the next as the thigh turns, and so did the line's far end
+      // and its points. Instead the line ends where the path leaves the stretch, between samples,
+      // each point lies on it by its share of the path's length to there, the line eases back into
+      // the path over its last part, and the clearance round the centre of the head is a soft
+      // floor (CLEAR_BAND wide) rather than a sharp one, so nothing jumps as the thigh moves.
+      let Es = null, Ls = 0;
+      const cum = sw > 0 ? new Float64Array(S + 1) : null;
+      if (sw > 0 && jX > 0) {
+        for (let j = 1; j <= S; j++) cum[j] = cum[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+        const j3 = 3 * jX;
+        Es = new THREE.Vector3(P[j3 - 3], P[j3 - 2], P[j3 - 1]).lerp(new THREE.Vector3(P[j3], P[j3 + 1], P[j3 + 2]), fX);
+        Ls = cum[jX - 1] + fX * (cum[jX] - cum[jX - 1]);
+      }
+      const band = Es ? sw * CLEAR_BAND : 0, u = new THREE.Vector3();
       for (let j = 1; j < jE; j++) {
         const j3 = 3 * j;
         const r = Math.hypot(P[j3] - C.x, P[j3 + 1] - C.y, P[j3 + 2] - C.z);
         v.copy(O).lerp(E, j / jE);
+        let back = 0;
+        if (Es) {
+          const t = Math.min(1, cum[j] / Math.max(1e-9, Ls));
+          u.copy(O).lerp(Es, t);
+          v.lerp(u, sw);
+          back = sw * smooth(0.6, 1, t);
+        }
         const d = v.distanceTo(C), rmin = Math.min(r, this.clear);
-        if (d < rmin) v.sub(C).multiplyScalar(rmin / Math.max(1e-6, d)).add(C);
+        if (band > 0) {
+          // (a soft floor: the distance d becomes rmin + band g((d - rmin) / band), where g is
+          // the smooth step from 0 to the identity over -1 to 1)
+          const x = (d - rmin) / band;
+          if (x < 1) {
+            const g = x <= -1 ? 0 : ((1 + x) * (1 + x)) / 4;
+            v.sub(C).multiplyScalar((rmin + band * g) / Math.max(1e-6, d)).add(C);
+          }
+        } else if (d < rmin) v.sub(C).multiplyScalar(rmin / Math.max(1e-6, d)).add(C);
+        if (back > 0) { v.x += back * (P[j3] - v.x); v.y += back * (P[j3 + 1] - v.y); v.z += back * (P[j3 + 2] - v.z); }
         P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
       }
-      const t0 = new THREE.Vector3(), rq = new THREE.Quaternion();
+      const t0 = new THREE.Vector3(), rq = new THREE.Quaternion(), q1 = new THREE.Quaternion();
+      // how far the cross-sections turn with the line: all the way, but the tensor fasciae latae
+      // keeps its own as the hip bends past 25 degrees (HipRig.flatSheet), or its broad sheet over
+      // the greater trochanter rolls into a fat curl at deep flexion
+      const flat = this.shoulder.flatSheet && this.shoulder.flatSheet[this.key] ? sw : 0;
+      const rw = this.shoulder.realign ? 1 - flat : 0;
       for (let j = 0; j < jE; j++) {
         const a = Math.max(0, j - 1), b = j + 1;
         t0.fromArray(T, 3 * j);
         v.set(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]).normalize().toArray(T, 3 * j);
         // the hip's (realign): the cross-sections turn with the straight line too, so a broad
         // tendon of origin (the hamstrings' on the ischial tuberosity) isn't sheared into blades
-        if (this.shoulder.realign) {
-          mq.setFromMatrix4(m4.makeRotationFromQuaternion(rq.setFromUnitVectors(t0, v)));
+        if (rw > 0) {
+          rq.setFromUnitVectors(t0, v);
+          if (rw < 1) rq.slerp(q1, 1 - rw);
+          mq.setFromMatrix4(m4.makeRotationFromQuaternion(rq));
           R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
         }
       }
@@ -1619,6 +1670,8 @@ export class MuscleDeformer {
     }
     // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle
     // (kneeExcursion), whatever the length of the bowstring across the back of the knee
+    // (the path's length as the hip has bent it, before the knee bends it: for flexArms below)
+    const lenHip = path.len[path.S];
     let Ek = 0;
     if (this.kneeBend === 'tibia') {
       const before = path.len[path.S];
@@ -1650,7 +1703,21 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep + Er;
+    // a muscle that crosses the hip, flexed past 25 degrees or extended, takes its change in length
+    // there from its moment arms for flexion (HIP_FLEX_ARMS in hip-rig.js) rather than from its
+    // path round the front of the hip, which cuts the corner (by flexBlend)
+    let Ef = 0;
+    const fk = DH && this.shoulder.flexArms && this.key in this.shoulder.flexArms ? this.shoulder.flexBlend() : 0;
+    if (fk > 0) {
+      // (tensor fasciae latae's belly in the model is the 5 cm by its origin, the rest being the
+      // iliotibial tract, so its excursion is taken as a share of its fibres' length:
+      // HipRig.flexFibre)
+      const fib = this.shoulder.flexFibre && this.shoulder.flexFibre[this.key];
+      const fe = this.shoulder.flexExcursion(this.key) * (fib ? this.LB / fib : 1);
+      this.hipPart = lenHip - this.LT - this.LB;
+      Ef = fk * (fe - this.hipPart);
+    }
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep + Er + Ef;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
@@ -1667,7 +1734,9 @@ export class MuscleDeformer {
     // few degrees on: kneeByLength), so through the knee's movements its shape follows the joints'
     // angles: it thickens as it shortens and thins a little as it is stretched.
     const bl = Math.max(this.kneeBend ? this.rig.kneeByLength() : 0, this.ankleBend && this.rig.ankleByLength ? this.rig.ankleByLength() : 0,
-      this.crossWrist ? this.rig.wristByLength() : 0, PRON_MOVERS.has(this.key) ? this.rig.pronByLength() : 0);
+      this.crossWrist ? this.rig.wristByLength() : 0, PRON_MOVERS.has(this.key) ? this.rig.pronByLength() : 0,
+      // (and one that crosses the hip, while the hip's flexion or extension is played: HipRig.flexing)
+      prox && prox.flexing ? 1 : 0);
     const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * swell * activity);
     const byLength = k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive;
     const thickOf = (a) => bl * byLength + (1 - bl) * (passive + (working - passive) * a);

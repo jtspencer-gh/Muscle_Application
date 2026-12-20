@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=37';
+import { rotAbout, isAncestor } from './joint-rig.js?v=38';
 
 // Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
 // joint and the toes' MTP joints.
@@ -60,6 +60,20 @@ const KNEE_LEVEL = 0.01, KNEE_INSIDE = 0.004, KNEE_FLEXOR = 0.015, KNEE_BRIDGE =
 export const KNEE_ARMS = {
   semitendinosus: 0.040, semimembranosus: 0.035, biceps_femoris: 0.028, gracilis: 0.035,
   sartorius: 0.030, gastrocnemius: 0.020, plantaris: 0.020, popliteus: 0.005, tensor_fasciae_latae: 0,
+};
+// The moment arms of the muscles that cross the knee for medial rotation of the leg about the
+// tibia's long axis (m; negative for lateral rotation), with the knee bent to 90 degrees, as its
+// rotation is played: approximate published cadaver values (Buford and others 1997 and 2001, Delp
+// and others 1990), rounded. The pes anserinus (semitendinosus, gracilis, sartorius) and the
+// semimembranosus turn the leg in, with the popliteus, which lies across the back of the knee
+// from the lateral femoral condyle to the back of the tibia; the biceps femoris, on the fibular
+// head, turns it out, and the iliotibial tract a little. The gastrocnemius, the plantaris and the
+// quadriceps hardly rotate the knee and keep their length. As the leg turns, the belly of each
+// muscle listed shortens (or stretches) by its moment arm times the angle (kneeRotExcursion),
+// whatever the length of its path round the knee: before, the rotation changed no muscle's length.
+export const KNEE_ROT_ARMS = {
+  semitendinosus: 0.02, gracilis: 0.016, sartorius: 0.016, semimembranosus: 0.008, popliteus: 0.008,
+  biceps_femoris: -0.016, tensor_fasciae_latae: -0.005,
 };
 // Which stretch of a muscle's path turns with the foot at the ankle, by where it lies round the
 // ankle's axis, seen along the axis: the angle from straight up the leg, in degrees. In front,
@@ -259,6 +273,10 @@ export class LegRig {
     this.patellaRestInv = patella.matrixWorld.clone().invert();
     this.setUpAnkle(leg.ankle, bones, root, v, s);
     this.setUpSubtalar(leg.subtalar, bones, root, v, s);
+    // (the knee's medial or lateral rotation is being played on this side, from its setup to its
+    // way home: the knee's contact pass then keeps the pushes it finds with the leg unrotated and
+    // turns them with it, ElbowContact's twist)
+    this.turning = false;
     const rest = { knee: this.restKnee, krot: 0, ankle: this.restAnkle, sub: 0 };
     this.setUpToes(leg.toes, bones, root, v, s, rest);
     this.restPose = Object.freeze(rest);
@@ -621,6 +639,13 @@ export class LegRig {
   // knee's flexion from straight, in metres: its moment arm times the angle.
   kneeExcursion(info) {
     return info.arm * Math.max(0, this.pose.knee - Math.max(0, this.restKnee)) * DEG;
+  }
+
+  // How much the knee's rotation shortens a muscle that crosses it (KNEE_ROT_ARMS), in metres: its
+  // moment arm times the angle played (krot, medial positive; the screw-home turn, which comes
+  // with flexion, is in kneeExcursion's moment arms).
+  kneeRotExcursion(key) {
+    return (KNEE_ROT_ARMS[key] || 0) * this.pose.krot * DEG;
   }
 
   // Bend a muscle's path, found as if the knee were straight (DS carries the insertion with the

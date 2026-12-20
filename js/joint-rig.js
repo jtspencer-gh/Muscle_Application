@@ -1623,7 +1623,8 @@ export class MuscleDeformer {
     if (this.kneeBend === 'tibia') {
       const before = path.len[path.S];
       this.rig.bendKnee(path, DS, this.kneeInfo || (this.kneeInfo = this.rig.kneeSetup(this)));
-      Ek = -this.rig.kneeExcursion(this.kneeInfo) - (path.len[path.S] - before);
+      // (and its rotation about the tibia's long axis by its moment arm for rotation times the angle)
+      Ek = -this.rig.kneeExcursion(this.kneeInfo) - this.rig.kneeRotExcursion(this.key) - (path.len[path.S] - before);
     }
     else if (this.kneeBend) this.rig.bendPath(path, DS, this.kneeBend);
     // the ankle's turn shortens (or stretches) a muscle that crosses it by its moment arm times

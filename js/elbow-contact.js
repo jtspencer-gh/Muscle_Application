@@ -36,6 +36,7 @@ const SPREAD = 5;            // rings of neighbours a move is spread over
 const FALLOFF = 0.8;         // the share of a move that reaches the next ring
 const ROUNDS = 3;
 const TURN_ROUNDS = 4;
+const TWIST_PROBE = 10, TWIST_NEAR = 0.01, DEGREE = Math.PI / 180;   // (twist: the leg's probe turn, degrees; the least distance from the axis a share is taken against, m)
 const TURN_EDGE = 0.01;      // ...fading out over this much toward the faces of a bone's field      // rounds out of the bones as the forearm turns (useTurned)
 const GAP = 0.001;           // the gap kept between two muscles with the elbow bent
 const CREASE_ITERS = 6;        // passes of the crease smoothing, each round
@@ -144,7 +145,7 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, apart = true, strict = null, edge = 0 }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, apart = true, strict = null, edge = 0 }) {
     // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
     // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
     this.edge = edge;
@@ -192,6 +193,18 @@ export class ElbowContact {
     // whenever any joint of the side but the rotation changes)
     this.spin = spin;
     this.spun = null;
+    // (the knee's: as the leg below the knee turns about the tibia's long axis (the knee's medial and
+    // lateral rotation, with the knee bent), the pass, run again, would push the muscles of the knee
+    // to and fro a little from one degree to the next, at about 70 ms a frame. Instead each muscle
+    // keeps the pushes the pass gives it with the leg unrotated (krot 0) and every other joint as
+    // posed, with every muscle at rest, and each point's push turns about the tibia's axis by that
+    // point's share of the tibia's turn: how far its deformer turns it with the leg, found once for
+    // each pose by turning the leg a little (none on the thigh, all of it on the leg); then it is
+    // pushed out of the bones along the way it lay from each of them then (outAlong).
+    // twist.on(): when to; twist.leg: the side's LegRig; twist.more(): anything else the pushes
+    // depend on. The pushes are found again whenever any joint of the side but the rotation changes)
+    this.twist = twist;
+    this.twisted = null;
     this.idleAtRest = idleAtRest;
     // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
     // next; its shapes are smooth as the deformers leave them, and the pushes are small)
@@ -415,6 +428,7 @@ export class ElbowContact {
     // are new whenever the angle changes, as the deformers run again)
     if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
     if (this.spin && this.spin.on()) { this.useSpun(); return; }
+    if (this.twist && this.twist.on()) { this.useTwisted(); return; }
     if (this.turn && this.turn.on()) { this.useTurned(); return; }
     if (this.hold && this.held && this.heldFor === this.parts.length && this.hold.on()) { this.useHeld(); return; }
     this.pass();
@@ -717,6 +731,116 @@ export class ElbowContact {
     }
     const moving = this.parts.filter((P) => !P.fixed && this.spun.get(P));
     this.outAlong(moving, this.spunWay);
+  }
+
+  // (the knee's: the pushes for the leg turned about the tibia's long axis (see twist): found with
+  // it unrotated, every other joint as posed and every muscle at rest, in the world (where, but for
+  // the leg below the knee, nothing moves as it turns), with each point's share of the turn)
+  twistKey() {
+    return JSON.stringify([{ ...this.rig.pose, krot: 0 }, this.twist.more ? this.twist.more() : null, this.parts.length]);
+  }
+
+  findTwisted() {
+    const leg = this.twist.leg, pose = { ...leg.pose };
+    const moving = this.parts.filter((P) => !P.fixed);
+    const args = new Map(moving.map((P) => [P, P.shaper.lastArgs || [0, null, 1]]));
+    const reshape = (rest) => {
+      leg.femur.updateMatrixWorld(true);
+      for (const P of moving) {
+        const a = args.get(P);
+        if (rest) P.shaper.update(0, null, a[2]); else P.shaper.update(...a);
+      }
+    };
+    // each point's share of the tibia's turn: how far its deformer turns it about the tibia's axis
+    // as the leg turns medially by TWIST_PROBE from unrotated, over that angle (0 to 1)
+    const worldOf = (P) => {
+      P.mesh.updateWorldMatrix(true, false);
+      const e = P.mesh.matrixWorld.elements, a = P.pos.array, o = new Float64Array(a.length);
+      for (let i = 0; i < a.length; i += 3) {
+        const x = a[i], y = a[i + 1], z = a[i + 2];
+        o[i] = e[0] * x + e[4] * y + e[8] * z + e[12];
+        o[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+        o[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      }
+      return o;
+    };
+    leg.setPose({ ...pose, krot: TWIST_PROBE });
+    reshape(true);
+    const probed = new Map(moving.map((P) => [P, worldOf(P)]));
+    leg.setPose({ ...pose, krot: 0 });
+    reshape(true);
+    leg.tibia.updateMatrixWorld();
+    this.twistTibia = leg.tibia.matrixWorld.clone();
+    const { axis, C } = this.tibiaAxis(leg);
+    const share = new Map(), r = new THREE.Vector3(), t = new THREE.Vector3(), dv = new THREE.Vector3();
+    for (const P of moving) {
+      const A = worldOf(P), B = probed.get(P), sh = new Float32Array(P.n);
+      for (let i = 0; i < P.n; i++) {
+        r.set(A[3 * i] - C.x, A[3 * i + 1] - C.y, A[3 * i + 2] - C.z);
+        r.addScaledVector(axis, -r.dot(axis));
+        t.crossVectors(axis, r);
+        dv.set(B[3 * i] - A[3 * i], B[3 * i + 1] - A[3 * i + 1], B[3 * i + 2] - A[3 * i + 2]);
+        // (the tangent's length is the distance from the axis: points on the axis hardly turn, so
+        // the share there is taken against at least TWIST_NEAR)
+        sh[i] = Math.min(1, Math.max(0, dv.dot(t) / (leg.sgnR * TWIST_PROBE * DEGREE * Math.max(r.lengthSq(), TWIST_NEAR * TWIST_NEAR))));
+      }
+      share.set(P, sh);
+    }
+    this.pass();
+    this.twistWay = this.waysNow(moving);
+    const twisted = new Map();
+    for (const P of moving) {
+      const arr = P.pos.array, e = P.mesh.matrixWorld.elements, d = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i += 3) {
+        const x = arr[i] - P.raw[i], y = arr[i + 1] - P.raw[i + 1], z = arr[i + 2] - P.raw[i + 2];
+        d[i] = e[0] * x + e[4] * y + e[8] * z;
+        d[i + 1] = e[1] * x + e[5] * y + e[9] * z;
+        d[i + 2] = e[2] * x + e[6] * y + e[10] * z;
+      }
+      twisted.set(P, d);
+    }
+    leg.setPose(pose);
+    reshape(false);
+    this.twisted = twisted;
+    this.twistShare = share;
+    this.twistedFor = this.twistKey();
+  }
+
+  // the tibia's long axis in the world now (unit) and a point on it
+  tibiaAxis(leg) {
+    leg.hinge.updateMatrixWorld();
+    const axis = leg.tibAxis.clone().transformDirection(leg.hinge.matrixWorld);
+    const C = new THREE.Vector3().setFromMatrixPosition(leg.rot.matrixWorld);
+    return { axis, C };
+  }
+
+  // the deformers' shapes, with the pushes found with the leg unrotated, turned with it
+  useTwisted() {
+    if (!this.twisted || this.twistedFor !== this.twistKey()) this.findTwisted();
+    const leg = this.twist.leg;
+    leg.tibia.updateMatrixWorld();
+    // the tibia's turn since the pushes were found (about its long axis)
+    const q = new THREE.Quaternion().setFromRotationMatrix(leg.tibia.matrixWorld.clone().multiply(this.twistTibia.clone().invert()));
+    if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+    const angle = 2 * Math.acos(Math.min(1, q.w));
+    const axis = angle > 1e-9 ? new THREE.Vector3(q.x, q.y, q.z).normalize() : null;
+    const qi = new THREE.Quaternion(), v = new THREE.Vector3(), inv = new THREE.Matrix4();
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array, d = this.twisted.get(P), share = this.twistShare.get(P);
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; }
+      if (!d) { arr.set(P.raw); continue; }
+      P.mesh.updateWorldMatrix(true, false);
+      const e = inv.copy(P.mesh.matrixWorld).invert().elements;
+      for (let i = 0; i < P.n; i++) {
+        v.set(d[3 * i], d[3 * i + 1], d[3 * i + 2]);
+        if (axis && share[i]) v.applyQuaternion(qi.setFromAxisAngle(axis, angle * share[i]));
+        arr[3 * i] = P.raw[3 * i] + e[0] * v.x + e[4] * v.y + e[8] * v.z;
+        arr[3 * i + 1] = P.raw[3 * i + 1] + e[1] * v.x + e[5] * v.y + e[9] * v.z;
+        arr[3 * i + 2] = P.raw[3 * i + 2] + e[2] * v.x + e[6] * v.y + e[10] * v.z;
+      }
+    }
+    this.outAlong(this.parts.filter((P) => !P.fixed && this.twisted.get(P)), this.twistWay);
   }
 
   // (the elbow's: the pushes the pass gave each muscle with the whole side at rest, in the

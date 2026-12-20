@@ -1600,16 +1600,21 @@ export class MuscleDeformer {
       // origin and all of it from ROT_ORIGIN along the path on: the long heads' tendons lie over
       // the head of the humerus (the biceps' in its groove) and go round with it, instead of the
       // head turning under them, while the origins stay on the scapula.
+      // (The same at the hip, with the thigh rotated about the femur's long axis: the hamstrings,
+      // sartorius, gracilis and tensor fasciae latae come to turn with the femur over rotZone.)
       const U = this.shoulder.rotUndo ? this.shoulder.rotUndo() : null;
       if (U) {
         turnPath(path, U, null);
         this.bendAtShoulder(path, DOs, U.clone().multiply(DH));
-        const lenU = Float64Array.from(path.len);
-        turnPath(path, U.clone().invert(), (j) => smooth(0, ROT_ORIGIN, lenU[j]));
+        const lenU = Float64Array.from(path.len), zone = this.shoulder.rotZone || ROT_ORIGIN;
+        turnPath(path, U.clone().invert(), (j) => smooth(0, zone, lenU[j]));
         // (and the belly keeps the length it has with the arm unrotated: the long heads' moment
         // arms for rotation are only a few millimetres, where the twist by the origin would
-        // lengthen them by 3 cm either way)
-        Er = lenU[path.S] - path.len[path.S];
+        // lengthen them by 3 cm either way; at the hip, where the thigh's two-joint muscles come
+        // to turn with the femur over rotZone (15 cm) from the origin, they take up their moment
+        // arms times the angle on top: HIP_ROT_ARMS in hip-rig.js)
+        const arms = this.shoulder.rotArms, arm = arms && typeof arms[this.key] === 'number' ? arms[this.key] : 0;
+        Er = lenU[path.S] - path.len[path.S] - arm * this.shoulder.medialRot();
       } else this.bendAtShoulder(path, DOs, DH);
     }
     // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle

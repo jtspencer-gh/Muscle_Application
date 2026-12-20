@@ -184,8 +184,12 @@ export class ElbowContact {
     // they depend on the joints' angles alone), carried in the humerus' frame, so they turn with
     // the arm; then it is pushed out of the bones along the way it lay from each of them then
     // (outAlong), for the stretch of the biceps' and the triceps' long heads by their origins,
-    // which stays with the scapula (MuscleDeformer.update). spin.on(): when to; spin.shoulder: the side's ShoulderRig. The
-    // pushes are found again whenever any joint of the side but the rotation changes)
+    // which stays with the scapula (MuscleDeformer.update). spin.on(): when to; spin.shoulder: the
+    // rig of the joint that rotates (the side's ShoulderRig, or for the knee's pass its HipRig: the
+    // femur, the knee and the leg below turn together as the hip rotates about the femur's long
+    // axis); spin.bone: the bone it turns (the humerus, the femur); spin.key: its pose's rotation
+    // (shRot, hipRot); spin.more(): anything else the pushes depend on. The pushes are found again
+    // whenever any joint of the side but the rotation changes)
     this.spin = spin;
     this.spun = null;
     this.idleAtRest = idleAtRest;
@@ -646,30 +650,31 @@ export class ElbowContact {
     return ways;
   }
 
-  // (the elbow's: the pushes for the arm rotated at the shoulder (see spin): found with the
-  // shoulder unrotated, every other joint as posed and every muscle at rest, in the humerus' frame)
+  // (the elbow's, and the knee's: the pushes for the arm rotated at the shoulder, or the leg at the
+  // hip (see spin): found with it unrotated, every other joint as posed and every muscle at rest, in
+  // the frame of the bone that turns)
   spinKey() {
     const sh = this.spin.shoulder;
-    return JSON.stringify([{ ...sh.pose, shRot: 0 }, this.rig.pose, sh.girdle.pose, this.parts.length]);
+    return JSON.stringify([{ ...sh.pose, [this.spin.key]: 0 }, this.rig.pose, this.spin.more ? this.spin.more() : null, this.parts.length]);
   }
 
   findSpun() {
-    const sh = this.spin.shoulder, pose = { ...sh.pose };
+    const sh = this.spin.shoulder, bone = this.spin.bone, pose = { ...sh.pose };
     const args = new Map(this.parts.map((P) => [P, P.shaper.lastArgs || [0, null, 1]]));
     const reshape = (rest) => {
-      sh.humerus.updateMatrixWorld(true);
+      bone.updateMatrixWorld(true);
       for (const P of this.parts) {
         const a = args.get(P);
         if (rest) P.shaper.update(0, null, a[2]); else P.shaper.update(...a);
       }
     };
-    sh.setPose({ ...pose, shRot: 0 });
+    sh.setPose({ ...pose, [this.spin.key]: 0 });
     reshape(true);
     this.pass();
     const moving = this.parts.filter((P) => !P.fixed);
     this.spunWay = this.waysNow(moving);
-    sh.humerus.updateMatrixWorld();
-    const Hi = new THREE.Matrix4().extractRotation(sh.humerus.matrixWorld).invert().elements;
+    bone.updateMatrixWorld();
+    const Hi = new THREE.Matrix4().extractRotation(bone.matrixWorld).invert().elements;
     const spun = new Map();
     for (const P of moving) {
       const arr = P.pos.array, e = P.mesh.matrixWorld.elements, d = new Float32Array(arr.length);
@@ -688,10 +693,10 @@ export class ElbowContact {
     this.spunFor = this.spinKey();
   }
 
-  // the deformers' shapes, with the pushes found with the shoulder unrotated, turned with the humerus
+  // the deformers' shapes, with the pushes found unrotated, turned with the humerus (or the femur)
   useSpun() {
     if (!this.spun || this.spunFor !== this.spinKey()) this.findSpun();
-    const H = this.spin.shoulder.humerus;
+    const H = this.spin.bone;
     H.updateMatrixWorld();
     const He = new THREE.Matrix4().extractRotation(H.matrixWorld).elements;
     const inv = new THREE.Matrix4();

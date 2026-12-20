@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=37';
+import { createUI } from './ui.js?v=38';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=36';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=14';
-import { createPlayer, movementsFrom } from './movements.js?v=37';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=35';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=35';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=34';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=34';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=34';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=37';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=15';
+import { createPlayer, movementsFrom } from './movements.js?v=38';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=36';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=36';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=35';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=35';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=35';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -198,7 +198,7 @@ ready.then(() => loader.load(
         // (as the arm rotates at the shoulder, the pushes found with it unrotated are turned with
         // the humerus instead; also with it unrotated while medial or lateral rotation is played,
         // so the sweep matches its setup and its way home)
-        spin: { shoulder: shoulders[side], on: () => shoulders[side].pose.shRot !== 0 || shoulders[side].turning },
+        spin: { shoulder: shoulders[side], bone: shoulders[side].humerus, key: 'shRot', more: () => girdles[side].pose, on: () => shoulders[side].pose.shRot !== 0 || shoulders[side].turning },
       });
       player.addPost(() => elbowContacts[side].resolve());
     }
@@ -211,6 +211,12 @@ ready.then(() => loader.load(
         angle: () => Math.max(0, leg.pose.knee - leg.restPose.knee), fade: KNEE_CONTACT_FADE, near: 0.012, gap: 0, tolerance: 0.0015, soft: true,
         zone: (x, y, z) => 1 - smoothstep(0.08, 0.14, Math.hypot(x - leg.kneePoint.x, y - leg.kneePoint.y, z - leg.kneePoint.z)),
         squeeze: { weights: (rest) => leg.squeezeWeights(rest), frame: () => leg.squeezeFrame(), apply: (W, w, f) => leg.squeezeApply(W, w, f) },
+        // (as the leg rotates at the hip, the femur, the knee and the leg below turn together: the
+        // pushes found with the hip unrotated are turned with the femur instead of the pass being
+        // run again, which pushed the sartorius, the quadriceps, the hamstrings and gracilis to and
+        // fro by 5 to 20 mm from one degree to the next; also with it unrotated while the hip's
+        // medial or lateral rotation is played, so the sweep matches its setup and its way home)
+        spin: { shoulder: hips[side], bone: hips[side].femur, key: 'hipRot', on: () => hips[side].pose.hipRot !== 0 || hips[side].turning },
       });
       player.addPost(() => kneeContacts[side].resolve());
     }

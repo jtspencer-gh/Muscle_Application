@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=35';
-import { relax } from './joint-rig.js?v=36';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=36';
+import { relax } from './joint-rig.js?v=37';
 
 // The hip joint: how the femur turns on the hip bone, and which muscles cross it.
 //
@@ -52,6 +52,11 @@ export class HipRig {
     // femoral head stays where it is (the hip bone doesn't move)
     this.noPush = true;
     this.centreMoves = false;
+    this.turning = false;   // (rotation is being played on this side: rotByLength)
+    // the muscles' moment arms for rotation (GirdleDeformer, MuscleDeformer), and how far down a
+    // two-joint muscle's path from its origin it comes to turn with the femur as the thigh rotates
+    this.rotArms = HIP_ROT_ARMS;
+    this.rotZone = 0.15;
   }
 
   get limb() { return this.femur; }
@@ -84,6 +89,31 @@ export class HipRig {
   isRest() {
     return Object.keys(this.restPose).every((k) => this.pose[k] === this.restPose[k]);
   }
+
+  // How far the muscles that rotate the thigh are shaped by their length alone (GirdleDeformer):
+  // all of it while medial or lateral rotation is played on this side (`turning`, set by the
+  // player, from the setup to the way home), so they thicken as they shorten and nothing jumps as
+  // they light up or go out; none otherwise.
+  rotByLength() { return this.turning ? 1 : 0; }
+
+  // the rotation now, medial positive (radians)
+  medialRot() { return -this.pose.hipRot * DEG; }
+
+  // The world turn that takes the femur, as posed now, to where it would be with no rotation about
+  // its long axis (hipRot 0), every other angle the same: a turn about the centre of the femoral
+  // head (null with no rotation). For a muscle's line of action with the rotation taken out (its
+  // belly takes up its moment arm times the angle instead: HIP_ROT_ARMS).
+  rotUndo() {
+    if (!this.pose.hipRot) return null;
+    const f = this.femur;
+    f.updateWorldMatrix(true, false);
+    const p = { ...this.pose, hipRot: 0 };
+    const q = this.isRestPose(p) ? new THREE.Quaternion() : this.sideTurn(p);
+    const W0 = f.parent.matrixWorld.clone().multiply(new THREE.Matrix4().compose(f.position, q, f.scale));
+    return W0.multiply(f.matrixWorld.clone().invert());
+  }
+
+  isRestPose(p) { return Object.keys(this.restPose).every((k) => p[k] === this.restPose[k]); }
 
   // How a fibre from o (on the hip bone) to i (on the femur) changes length as the femur turns by a
   // small pose (both in this side's coordinates): negative if it shortens, so it works in that
@@ -136,6 +166,34 @@ export const HIP_ATTACHMENTS = {
   adductor_longus: hip(['Hip bone.s']),
   adductor_brevis: hip(['Hip bone.s']),
   adductor_magnus: hip(['Hip bone.s'], { parts: { pose: { hipFlex: -5 }, names: ['hamstring', 'adductor'] } }),
+};
+
+// The moment arm of each muscle that crosses the hip for medial rotation about the femur's long
+// axis (m; negative for lateral rotation), with the hip otherwise at rest, as rotation is played:
+// approximate published cadaver and model values (Dostal et al. 1986, Delp et al. 1999, Arnold et
+// al. 2010), rounded. The short lateral rotators behind the joint (quadratus femoris, the obturators
+// and the gemelli, piriformis) and the gluteus maximus turn the thigh out, with the largest arms;
+// the anterior fibres of the gluteus medius and minimus and tensor fasciae latae turn it in, their
+// posterior fibres out. The adductors' arms are small and differ between studies: here they follow
+// the action table (adductor longus assists lateral rotation, the pectineus and the adductor
+// magnus' hamstring part medial). As the thigh rotates, the belly of each muscle listed shortens (or
+// stretches) by its moment arm times the angle, instead of by the change in its straight line of
+// action, which cuts across the femoral neck and the greater trochanter the short rotators wrap
+// round (so it shortened the gemellus superior by two thirds at 45 degrees, and shortened the
+// anterior gluteus medius and minimus, the medial rotators, hardly at all, and tensor fasciae latae
+// not at all, while stretching it either way); the iliopsoas and the rectus femoris hardly rotate
+// the thigh and keep their length. The two-joint muscles (MuscleDeformer) take theirs on top of the
+// length their path has with the thigh unrotated.
+export const HIP_ROT_ARMS = {
+  gluteus_medius: { anterior: 0.012, posterior: -0.012 },
+  gluteus_minimus: { anterior: 0.01, posterior: -0.008 },
+  gluteus_maximus: { upper: -0.015, lower: -0.02 },
+  piriformis: -0.01, obturator_internus: -0.014, gemellus_superior: -0.01, gemellus_inferior: -0.012,
+  quadratus_femoris: -0.016, obturator_externus: -0.012,
+  pectineus: 0.003, adductor_longus: -0.005, adductor_brevis: -0.003, adductor_magnus: { hamstring: 0.005, adductor: -0.003 },
+  psoas_major: 0, iliacus: 0,
+  tensor_fasciae_latae: 0.01, sartorius: -0.006, gracilis: 0.003, semitendinosus: 0.004, semimembranosus: 0.004,
+  biceps_femoris: -0.005, quadriceps_femoris: 0,
 };
 
 const smooth = (a, b, x) => {
@@ -258,7 +316,11 @@ export class HipBlend {
   // the rectus femoris' change in length at the hip, as a share of its belly (lengthBelly)
   stretch(lengthBelly) {
     if (this.rig.isRest()) return 0;
+    // (with the thigh rotated, as if it weren't: the rectus femoris hardly rotates it, and the
+    // chord to the end of the stretch would change with the rotation: HIP_ROT_ARMS)
     const DF = this.rig.femur.matrixWorld.clone().multiply(this.femurRestInv);
+    const U = this.rig.rotUndo();
+    if (U) DF.premultiply(U);
     return (this.O.distanceTo(this.E.clone().applyMatrix4(DF)) - this.d0) / Math.max(0.05, lengthBelly);
   }
 

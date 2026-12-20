@@ -1663,6 +1663,8 @@ export class MuscleDeformer {
     }
     // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle
     // (kneeExcursion), whatever the length of the bowstring across the back of the knee
+    // (the path's length as the hip has bent it, before the knee bends it: for flexArms below)
+    const lenHip = path.len[path.S];
     let Ek = 0;
     if (this.kneeBend === 'tibia') {
       const before = path.len[path.S];
@@ -1694,7 +1696,21 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep + Er;
+    // a muscle that crosses the hip, flexed past 25 degrees or extended, takes its change in length
+    // there from its moment arms for flexion (HIP_FLEX_ARMS in hip-rig.js) rather than from its
+    // path round the front of the hip, which cuts the corner (by flexBlend)
+    let Ef = 0;
+    const fk = DH && this.shoulder.flexArms && this.key in this.shoulder.flexArms ? this.shoulder.flexBlend() : 0;
+    if (fk > 0) {
+      // (tensor fasciae latae's belly in the model is the 5 cm by its origin, the rest being the
+      // iliotibial tract, so its excursion is taken as a share of its fibres' length:
+      // HipRig.flexFibre)
+      const fib = this.shoulder.flexFibre && this.shoulder.flexFibre[this.key];
+      const fe = this.shoulder.flexExcursion(this.key) * (fib ? this.LB / fib : 1);
+      this.hipPart = lenHip - this.LT - this.LB;
+      Ef = fk * (fe - this.hipPart);
+    }
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep + Er + Ef;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides

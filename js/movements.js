@@ -235,6 +235,10 @@ const NOTE_PARTS = {
 const WINDOWS = {
   'radio_ulnar.pronation': { brachioradialis: [0, 0.5] },  // "only from supination to mid-way"
   'radio_ulnar.supination': { brachioradialis: [0, 0.5] }, // "only from pronation to mid-way"
+  // Adductor longus and brevis flex the hip only up to about 60 degrees (their line passes in front
+  // of the joint until then, behind it beyond; HIP_FLEX_ARMS in hip-rig.js): the sweep runs from
+  // 20 degrees of extension to 120 of flexion, so 60 degrees is 80/140 of the way.
+  'hip.flexion': { adductor_longus: [0, 80 / 140], adductor_brevis: [0, 80 / 140] },
 };
 
 // The movement that undoes each one, at the same joint. A movement plays its joint's whole range:

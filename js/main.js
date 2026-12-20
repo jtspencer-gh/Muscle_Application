@@ -204,6 +204,8 @@ ready.then(() => loader.load(
     }
     // the knee's: keeps the muscles of the knee out of its bones and each other as it bends
     kneeContacts = {};
+    // (degrees between the knee angles the pushes are found at as the thigh flexes or extends)
+    const KNEE_SPIN_GRID = 5;
     for (const side of ['right', 'left']) {
       const leg = legs[side];
       kneeContacts[side] = new ElbowContact({
@@ -216,7 +218,17 @@ ready.then(() => loader.load(
         // run again, which pushed the sartorius, the quadriceps, the hamstrings and gracilis to and
         // fro by 5 to 20 mm from one degree to the next; also with it unrotated while the hip's
         // medial or lateral rotation is played, so the sweep matches its setup and its way home)
-        spin: { shoulder: hips[side], bone: hips[side].femur, key: 'hipRot', on: () => hips[side].pose.hipRot !== 0 || hips[side].turning },
+        // (and as the thigh flexes or extends with the knee bent (hip flexion, which bends the knee
+        // on the way), the same: the pushes found with the hip unflexed and the knee as posed are
+        // carried with the femur, so the pass runs as in knee flexion instead of pushing the
+        // thigh's two-joint muscles to and fro by 3 to 11 mm from one degree to the next; with
+        // the knee straight the pass does nothing either way)
+        spin: {
+          shoulder: hips[side], bone: hips[side].femur, key: ['hipRot', 'hipFlex', 'hipTilt'],
+          on: () => hips[side].pose.hipRot !== 0 || hips[side].turning || (hips[side].jointFlex() !== 0 && leg.pose.knee !== leg.restPose.knee),
+          // (in flexion and extension, the pushes found every few degrees of the knee and blended)
+          grid: () => (hips[side].pose.hipRot === 0 && !hips[side].turning ? KNEE_SPIN_GRID : 0),
+        },
         // (as the leg below the knee turns about the tibia's long axis, the pushes found with it
         // unrotated are turned with it, each point by its share of the turn, instead of the pass
         // being run again; also with it unrotated while the knee's medial or lateral rotation is

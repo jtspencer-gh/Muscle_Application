@@ -39,7 +39,11 @@ export class HipRig {
     // lateral rotation turns the front of the right thigh toward -X
     const front = Z.clone().applyQuaternion(new THREE.Quaternion().setFromAxisAngle(this.shaft, 0.3));
     this.sgnR = front.x < 0 ? 1 : -1;
-    this.restPose = Object.freeze({ hipFlex: 0, hipAbd: 0, hipRot: 0 });
+    // (hipTilt: the pelvis' backward tilt, in degrees, that takes up part of hip flexion near the end
+    // of the range, or forward tilt (negative) near the end of extension: set by the player with
+    // the pelvis' own tilt (SpineRig, pvTilt), so the thigh still points as hipFlex says while the
+    // femur turns on the hip bone only by hipFlex - hipTilt; 0 in every other movement)
+    this.restPose = Object.freeze({ hipFlex: 0, hipAbd: 0, hipRot: 0, hipTilt: 0 });
     this.pose = { ...this.restPose };
     this.version = 0;
     // how a two-joint muscle from the hip bone bends round the joint (MuscleDeformer.bendAtShoulder):
@@ -53,6 +57,7 @@ export class HipRig {
     this.noPush = true;
     this.centreMoves = false;
     this.turning = false;   // (rotation is being played on this side: rotByLength)
+    this.flexing = false;   // (flexion or extension is being played on this side: rotByLength)
     // the muscles' moment arms for rotation (GirdleDeformer, MuscleDeformer), and how far down a
     // two-joint muscle's path from its origin it comes to turn with the femur as the thigh rotates
     this.rotArms = HIP_ROT_ARMS;
@@ -67,7 +72,7 @@ export class HipRig {
   // the femur's turn from rest, for a pose (right leg)
   turn(p) {
     return new THREE.Quaternion().setFromAxisAngle(Z, -p.hipAbd * DEG)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(X, -p.hipFlex * DEG))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(X, -(p.hipFlex - (p.hipTilt || 0)) * DEG))
       .multiply(new THREE.Quaternion().setFromAxisAngle(this.shaft, this.sgnR * p.hipRot * DEG));
   }
 
@@ -90,11 +95,22 @@ export class HipRig {
     return Object.keys(this.restPose).every((k) => this.pose[k] === this.restPose[k]);
   }
 
-  // How far the muscles that rotate the thigh are shaped by their length alone (GirdleDeformer):
-  // all of it while medial or lateral rotation is played on this side (`turning`, set by the
-  // player, from the setup to the way home), so they thicken as they shorten and nothing jumps as
-  // they light up or go out; none otherwise.
-  rotByLength() { return this.turning ? 1 : 0; }
+  // How far the muscles that cross the hip are shaped by their length alone (GirdleDeformer):
+  // all of it while medial or lateral rotation (`turning`), or flexion or extension (`flexing`),
+  // is played on this side (both set by the player, from the setup to the way home), so they
+  // thicken as they shorten and nothing jumps as they light up or go out; none otherwise.
+  rotByLength() { return this.turning || this.flexing ? 1 : 0; }
+
+  // The hip's own flexion now (the thigh's, less the pelvis' tilt), degrees.
+  jointFlex() { return this.pose.hipFlex - (this.pose.hipTilt || 0); }
+
+  // How far the thigh's two-joint muscles are bent round the hip the smooth way (0 to 1,
+  // MuscleDeformer.bendAtShoulder), by the hip's flexion: none from 0 to 25 degrees (abduction and
+  // the rotations are played at 0, adduction at 25), all of it from 40 and in extension from 5.
+  smoothBend() {
+    const f = this.jointFlex();
+    return Math.max(smooth(25, 40, f), smooth(0, -5, f));
+  }
 
   // the rotation now, medial positive (radians)
   medialRot() { return -this.pose.hipRot * DEG; }

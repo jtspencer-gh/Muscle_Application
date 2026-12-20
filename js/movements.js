@@ -82,6 +82,28 @@ const FINGERS = [2, 3, 4, 5];
 // A pose names only the joints it sets; the others stay at rest.
 const SHOULDER_ADDUCTION_FLEXION = 30;
 const HIP_FLEXION_KNEE = 90;
+// The companions of hip flexion and extension (createPlayer's apply):
+//   * The knee stays straight through extension, then bends smoothly from HIP_KNEE_BEND[0] degrees
+//     of flexion to HIP_FLEXION_KNEE at HIP_KNEE_BEND[1] (before, it bent at an even rate over the
+//     whole sweep, so it was bent through extension too). (Not faster: the knee's contact pass
+//     wobbles a little from one degree of the knee to the next, as in knee flexion.)
+//   * The pelvis tilts backward from HIP_TILT_FLEX[0] degrees of flexion, by HIP_TILT_FLEX[2]
+//     degrees at HIP_TILT_FLEX[1] (the end of the range), so the hip joint itself stops at 105
+//     degrees, and forward by HIP_TILT_EXT[2] degrees over the last of extension; the lumbar spine
+//     bends the other way by as much (SpineRig: spFlex), so the trunk stays upright, and the other
+//     hip turns back by as much, so the standing leg stays put. A pure function of the thigh's
+//     angle, none from HIP_TILT_EXT[0] to HIP_TILT_FLEX[0], so no other movement (adduction is
+//     played at 25 degrees of flexion) sees it.
+const HIP_KNEE_BEND = [0, 120];
+const HIP_TILT_FLEX = [70, 120, 15];
+const HIP_TILT_EXT = [-5, -20, 5];
+// (C2-smooth, so the knee and the pelvis start and stop moving without a jolt)
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * t * (t * (6 * t - 15) + 10); };
+export function pelvicTilt(hipFlex) {
+  return HIP_TILT_FLEX[2] * smoothstep(HIP_TILT_FLEX[0], HIP_TILT_FLEX[1], hipFlex) - HIP_TILT_EXT[2] * smoothstep(HIP_TILT_EXT[0], HIP_TILT_EXT[1], hipFlex);
+}
+// whether a movement is the hip's flexion or extension
+export const isHipFlexion = (mv) => !!mv && mv.joint === 'hip' && (mv.movement === 'flexion' || mv.movement === 'extension');
 const HIP_ADDUCTION_FLEXION = 25;
 const ANIMATED = {
   spine: (mv) => {
@@ -553,6 +575,9 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
   }
 
   const poseOf = (side) => ({ ...rigs[side].pose });
+  // the trunk's pose but for the pelvis' tilt and the lumbar spine's bend that goes with it (both
+  // follow the hips: apply)
+  const ownSpinePose = () => ({ ...spine.pose, spFlex: spine.pose.spFlex - (spine.pose.pvTilt || 0), pvTilt: 0 });
 
   function play(movement, sides) {
     state.movement = movement;
@@ -561,7 +586,7 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     state.t = 0;
     state.p = 0;
     for (const s of ['right', 'left']) state.from[s] = poseOf(s);
-    if (spine) state.from.spine = { ...spine.pose };
+    if (spine) state.from.spine = ownSpinePose();
   }
 
   // Jump to share p of the sweep (the Motion slider).
@@ -577,7 +602,7 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     state.phase = 'home';
     state.t = 0;
     for (const s of ['right', 'left']) state.from[s] = poseOf(s);
-    if (spine) state.from.spine = { ...spine.pose };
+    if (spine) state.from.spine = ownSpinePose();
   }
 
   // the side a movement of the spine goes toward (lateral flexion, rotation): the one chosen, or the
@@ -610,16 +635,38 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
   }
 
   function apply(setupT = null) {
-    // the trunk at rest while the joints' rigs and the muscles' shapers work
-    const whole = spine && (spine.posed || !spine.isRest() || isSpine());
-    if (spine) { spine.setPose(spineTarget(setupT)); spine.toRest(); }
+    const poses = {};
     for (const s of ['right', 'left']) {
       let pose = target(s);
       if (setupT !== null) {
         const to = state.phase !== 'home' && state.movement && state.sides.includes(s) ? full(s, state.movement.start) : rigs[s].restPose;
         pose = lerpPose(state.from[s], to, ease(setupT));
+      } else if (isHipFlexion(state.movement) && state.sides.includes(s) && pose.knee !== undefined) {
+        // (the knee bends with the hip: HIP_KNEE_BEND)
+        const r = rigs[s].restPose.knee;
+        pose.knee = r + (HIP_FLEXION_KNEE - r) * smoothstep(HIP_KNEE_BEND[0], HIP_KNEE_BEND[1], pose.hipFlex);
       }
-      rigs[s].setPose(pose);
+      poses[s] = pose;
+    }
+    // the pelvis' tilt (HIP_TILT_FLEX, HIP_TILT_EXT): by the thigh that asks for the most
+    let tilt = 0;
+    for (const s of ['right', 'left']) {
+      const t = poses[s].hipFlex === undefined ? 0 : pelvicTilt(poses[s].hipFlex);
+      if (Math.abs(t) > Math.abs(tilt)) tilt = t;
+    }
+    for (const s of ['right', 'left']) if (poses[s].hipTilt !== undefined) poses[s].hipTilt = tilt;
+    // the trunk at rest while the joints' rigs and the muscles' shapers work
+    let whole = spine && (spine.posed || !spine.isRest() || isSpine());
+    if (spine) {
+      const sp = spineTarget(setupT);
+      // (the lumbar spine bends the other way as the pelvis tilts, so the trunk stays upright)
+      if (tilt) { sp.pvTilt = tilt; sp.spFlex = (sp.spFlex || 0) + tilt; } else sp.pvTilt = 0;
+      spine.setPose(sp);
+      if (!spine.isRest()) whole = true;
+      spine.toRest();
+    }
+    for (const s of ['right', 'left']) {
+      rigs[s].setPose(poses[s]);
       if (!whole) rigs[s].updateMatrixWorld();
     }
     if (whole) root.updateMatrixWorld(true);
@@ -653,6 +700,9 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
       if (!hp) continue;
       const t = hipRotating && state.sides.includes(s);
       if (hp.turning !== t) { hp.turning = t; hp.version++; }
+      // (and in its flexion and extension, the muscles that cross the hip)
+      const f = isHipFlexion(mvj) && state.sides.includes(s);
+      if (hp.flexing !== f) { hp.flexing = f; hp.version++; }
     }
     // (and the knee's, for its contact pass: LegRig.turning)
     const kneeRotating = !!mvj && mvj.joint === 'knee' && mvj.movement.includes('rotation');
@@ -660,7 +710,8 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
       const lg = rigs[s].leg;
       if (lg) lg.turning = kneeRotating && state.sides.includes(s);
     }
-    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating || hipRotating) ? 0 : 1;
+    // (and in the hip's flexion and extension)
+    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating || hipRotating || isHipFlexion(mvj)) ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
         const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));

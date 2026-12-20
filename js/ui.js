@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=33';
+import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=34';
 
 // The app's shell: the top bar (search, theme, menu), the panel (Browse and the muscle or
 // action detail), the playback bar over the model, the camera and layer controls, and the
@@ -602,7 +602,7 @@ export function createUI({ player, movements, table, flyTo, bodyCentre, view }) 
     const span = mv.span ? mv.span : mv.joint === 'radio_ulnar'
       ? 'Elbow bent to 90°; the forearm turns the whole way, from full supination to full pronation or back (90° each side of mid-way).'
       : mv.joint === 'wrist'
-        ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, from a straight wrist, the forearm in the anatomical position (palm forward).`
+        ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''}, from a straight wrist, the forearm in the anatomical position (palm forward).${mv.movement === 'flexion' || mv.movement === 'extension' ? ' The relaxed fingers curl a little as the wrist extends and open as it flexes (tenodesis).' : ''}`
         : mv.joint === 'fingers'
           ? `${r.from}° to ${r.to}°${r.approx ? ' (approximate)' : ''} at the knuckles (MCP), all four fingers together, ${fingerJoints(mv)}; the wrist straight.`
           : mv.joint === 'thumb' && mv.movement === 'abduction'

@@ -71,6 +71,25 @@ const ELBOW_SIDE = 0.004;     // nearer the elbow's axis than this, a muscle tur
 const CARRY = 12;             // the carrying angle with the elbow straight, degrees
 const CARRY_FADE = 120;       // the elbow angle by which it has eased back to the source's
 const CARRY_PIVOT = 0.015;    // how far medial to the hinge's centre the forearm turns for it
+// The moment arm of each muscle that crosses the wrist for its flexion (m; negative for the
+// extensors), near the neutral wrist, from published cadaver measurements (approximate: Horii et
+// al. 1993, Gonzalez et al. 1997, Loren et al. 1996). Through the wrist's flexion and extension
+// each belly shortens (or stretches) by its moment arm times the angle (wristExcursion), whatever
+// the length of its path round the wrist; the tendons keep their length and slide.
+export const WRIST_ARMS = {
+  flexor_carpi_radialis: 0.015, flexor_carpi_ulnaris: 0.016, palmaris_longus: 0.016,
+  flexor_digitorum_superficialis: 0.014, flexor_digitorum_profundus: 0.012, flexor_pollicis_longus: 0.01,
+  abductor_pollicis_longus: 0.004, extensor_pollicis_brevis: 0.002,
+  extensor_carpi_radialis_longus: -0.008, extensor_carpi_radialis_brevis: -0.013, extensor_carpi_ulnaris: -0.006,
+  extensor_digitorum: -0.011, extensor_digiti_minimi: -0.009, extensor_indicis: -0.009, extensor_pollicis_longus: -0.008,
+};
+// the wrist's muscles are shaped by length alone from this many degrees of flexion or extension
+const WRIST_BY_LENGTH = 4;
+// The fingers' companion of the wrist's turn (tenodesis), degrees at each joint, at the end of the
+// range: as the wrist extends the long flexors' tendons tighten and curl the relaxed fingers; as
+// it flexes the long extensors' tighten and open them (no further than straight).
+const TENODESIS_CURL = { mcp: 20, pip: 25, dip: 12 }, TENODESIS_CURL_AT = 70;
+const TENODESIS_OPEN = { mcp: 10, pip: 12, dip: 6 }, TENODESIS_OPEN_AT = 80;
 
 // The bones each muscle that crosses the elbow or the forearm joints pulls between. Only
 // these change shape; every other muscle rides rigidly on its bone. 'wrap' marks the two
@@ -380,7 +399,26 @@ export class ArmRig {
   get hingePoint() { return this.elbowPoint; }
 
   // a hand joint's turn from rest, in radians, about its axis
-  turn(j) { return j.sgn * (this.pose[j.key] - j.rest) * DEG; }
+  turn(j) { return j.sgn * (this.pose[j.key] + this.tenodesis(j.key) - j.rest) * DEG; }
+
+  // The fingers' companion of the wrist's flexion and extension (none with the wrist straight, so
+  // every other movement is as it was): the joints of the four fingers curl as the wrist extends
+  // (up to TENODESIS_CURL) and open as it flexes (up to TENODESIS_OPEN, but not past straight).
+  tenodesis(key) {
+    const f = this.pose.flex;
+    if (!f || key.length !== 4 || key[0] === 'c' || key[3] === '1') return 0;
+    const kind = key.slice(0, 3);
+    if (f < 0) return TENODESIS_CURL[kind] * smooth(0, TENODESIS_CURL_AT, -f);
+    return -Math.min(Math.max(0, this.pose[key]), TENODESIS_OPEN[kind] * smooth(0, TENODESIS_OPEN_AT, f));
+  }
+
+  // How much a muscle that crosses the wrist is shortened by the wrist's flexion from straight
+  // (negative: stretched), m.
+  wristExcursion(key) { return (WRIST_ARMS[key] || 0) * this.pose.flex * DEG; }
+
+  // From none with the wrist straight to all of it WRIST_BY_LENGTH degrees on: how far the muscles
+  // that cross the wrist are shaped by their length alone (MuscleDeformer.update).
+  wristByLength() { return smooth(0, WRIST_BY_LENGTH, Math.abs(this.pose.flex)); }
 
   // (never, while the carrying angle turns the forearm from where the source skeleton has it)
   isRest() {
@@ -1335,7 +1373,15 @@ export class MuscleDeformer {
     const qI = new THREE.Quaternion().setFromRotationMatrix(DSp);
     const path = this.path(DO, DSp, qO, qI);
     const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
-    if (this.crossWrist) this.bendAtWrist(path, DSp, DIp);
+    // the wrist's flexion shortens (or stretches) a muscle that crosses it by its moment arm times
+    // the angle (wristExcursion); its deviation leaves the length its path round the wrist gives
+    let Ew = 0;
+    if (this.crossWrist) {
+      const before = path.len[path.S];
+      this.bendAtWrist(path, DSp, DIp);
+      const f = Math.abs(this.rig.pose.flex), d = Math.abs(this.rig.pose.dev);
+      if (f) Ew = -this.rig.wristExcursion(this.key) - (path.len[path.S] - before) * (f / (f + d));
+    }
     if (EL) this.bendAtElbow(path, EL);
     if (DH) this.bendAtShoulder(path, DOs, DH);
     // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle
@@ -1366,7 +1412,7 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea;
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides
@@ -1382,7 +1428,8 @@ export class MuscleDeformer {
     // working muscle, whether it is lit or not (bl, from none with the knee straight to all of it a
     // few degrees on: kneeByLength), so through the knee's movements its shape follows the joints'
     // angles: it thickens as it shortens and thins a little as it is stretched.
-    const bl = Math.max(this.kneeBend ? this.rig.kneeByLength() : 0, this.ankleBend && this.rig.ankleByLength ? this.rig.ankleByLength() : 0);
+    const bl = Math.max(this.kneeBend ? this.rig.kneeByLength() : 0, this.ankleBend && this.rig.ankleByLength ? this.rig.ankleByLength() : 0,
+      this.crossWrist ? this.rig.wristByLength() : 0);
     const working = (k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive) * (1 + 0.05 * swell * activity);
     const byLength = k < 1 ? Math.min(1.3, 1 / Math.sqrt(k)) : passive;
     const thickOf = (a) => bl * byLength + (1 - bl) * (passive + (working - passive) * a);

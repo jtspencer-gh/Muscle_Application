@@ -622,11 +622,19 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     if (whole) root.updateMatrixWorld(true);
     const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
     const sp = isSpine(), tw = toward();
-    // In the ankle's and the wrist's movements the muscles keep no swell
+    // In the ankle's, the wrist's and the forearm's movements the muscles keep no swell
     // of their own as they light up: their shape follows the joints' angles alone (they thicken
     // as they shorten), so nothing jumps as the sweep starts or as they go out on the way home.
     const mvj = state.movement;
-    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist') ? 0 : 1;
+    // (and while the forearm's are played, from the setup to the way home, the muscles that turn
+    // it are shaped by their length alone on the sides that play it: ArmRig.pronByLength)
+    for (const s of ['right', 'left']) {
+      const arm = rigs[s].arm;
+      if (!arm) continue;
+      const t = !!mvj && mvj.joint === 'radio_ulnar' && state.sides.includes(s);
+      if (arm.turning !== t) { arm.turning = t; arm.version++; }
+    }
+    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar') ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
         const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));
@@ -674,6 +682,7 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
 
   return {
     register, play, scrub, reset, step, info,
+    state: () => ({ movement: state.movement, phase: state.phase, sides: state.sides }),
     addPost: (fn) => { posts.push(fn); fn(); },
     runPosts: () => { for (const fn of posts) fn(); },
     setSpeed: (s) => { state.speed = s; },

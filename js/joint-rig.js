@@ -83,7 +83,20 @@ export const WRIST_ARMS = {
   extensor_carpi_radialis_longus: -0.008, extensor_carpi_radialis_brevis: -0.013, extensor_carpi_ulnaris: -0.006,
   extensor_digitorum: -0.011, extensor_digiti_minimi: -0.009, extensor_indicis: -0.009, extensor_pollicis_longus: -0.008,
 };
-// the wrist's muscles are shaped by length alone from this many degrees of flexion or extension
+// The moment arm of each muscle that crosses the wrist for its radial deviation (m; negative for
+// those that deviate it to the ulnar side), near the neutral wrist with the palm forward, from the
+// same published cadaver measurements (approximate: Horii et al. 1993, Gonzalez et al. 1997, as in
+// Holzbaur et al. 2005). Through radial and ulnar deviation each belly shortens (or stretches) by
+// its moment arm times the angle, whatever the length of its path round the wrist.
+export const WRIST_DEV_ARMS = {
+  flexor_carpi_radialis: 0.009, flexor_carpi_ulnaris: -0.016, palmaris_longus: 0.001,
+  flexor_digitorum_superficialis: -0.002, flexor_digitorum_profundus: -0.003, flexor_pollicis_longus: 0.006,
+  abductor_pollicis_longus: 0.014, extensor_pollicis_brevis: 0.013,
+  extensor_carpi_radialis_longus: 0.015, extensor_carpi_radialis_brevis: 0.01, extensor_carpi_ulnaris: -0.018,
+  extensor_digitorum: -0.002, extensor_digiti_minimi: -0.008, extensor_indicis: -0.001, extensor_pollicis_longus: 0.006,
+};
+// the wrist's muscles are shaped by length alone from this many degrees of flexion, extension or
+// deviation
 const WRIST_BY_LENGTH = 4;
 // The fingers' companion of the wrist's turn (tenodesis), degrees at each joint, at the end of the
 // range: as the wrist extends the long flexors' tendons tighten and curl the relaxed fingers; as
@@ -412,13 +425,13 @@ export class ArmRig {
     return -Math.min(Math.max(0, this.pose[key]), TENODESIS_OPEN[kind] * smooth(0, TENODESIS_OPEN_AT, f));
   }
 
-  // How much a muscle that crosses the wrist is shortened by the wrist's flexion from straight
-  // (negative: stretched), m.
-  wristExcursion(key) { return (WRIST_ARMS[key] || 0) * this.pose.flex * DEG; }
+  // How much a muscle that crosses the wrist is shortened by the wrist's flexion and deviation from
+  // straight (negative: stretched), m. (dev is positive to the ulnar side.)
+  wristExcursion(key) { return ((WRIST_ARMS[key] || 0) * this.pose.flex - (WRIST_DEV_ARMS[key] || 0) * this.pose.dev) * DEG; }
 
   // From none with the wrist straight to all of it WRIST_BY_LENGTH degrees on: how far the muscles
   // that cross the wrist are shaped by their length alone (MuscleDeformer.update).
-  wristByLength() { return smooth(0, WRIST_BY_LENGTH, Math.abs(this.pose.flex)); }
+  wristByLength() { return smooth(0, WRIST_BY_LENGTH, Math.max(Math.abs(this.pose.flex), Math.abs(this.pose.dev))); }
 
   // (never, while the carrying angle turns the forearm from where the source skeleton has it)
   isRest() {
@@ -1373,14 +1386,13 @@ export class MuscleDeformer {
     const qI = new THREE.Quaternion().setFromRotationMatrix(DSp);
     const path = this.path(DO, DSp, qO, qI);
     const DB = this.beyond ? this.beyond.bone.matrixWorld.clone().multiply(this.beyond.restInv) : null;
-    // the wrist's flexion shortens (or stretches) a muscle that crosses it by its moment arm times
-    // the angle (wristExcursion); its deviation leaves the length its path round the wrist gives
+    // the wrist's flexion and deviation shorten (or stretch) a muscle that crosses it by its moment
+    // arms times the angles (wristExcursion), whatever the length of its path round the wrist
     let Ew = 0;
     if (this.crossWrist) {
       const before = path.len[path.S];
       this.bendAtWrist(path, DSp, DIp);
-      const f = Math.abs(this.rig.pose.flex), d = Math.abs(this.rig.pose.dev);
-      if (f) Ew = -this.rig.wristExcursion(this.key) - (path.len[path.S] - before) * (f / (f + d));
+      if (this.rig.pose.flex || this.rig.pose.dev) Ew = -this.rig.wristExcursion(this.key) - (path.len[path.S] - before);
     }
     if (EL) this.bendAtElbow(path, EL);
     if (DH) this.bendAtShoulder(path, DOs, DH);

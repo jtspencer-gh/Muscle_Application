@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=34';
+import { createUI } from './ui.js?v=35';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=33';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=34';
 import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=12';
-import { createPlayer, movementsFrom } from './movements.js?v=34';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=32';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=32';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=31';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=31';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=31';
+import { createPlayer, movementsFrom } from './movements.js?v=35';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=33';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=33';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=32';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=32';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=32';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -179,15 +179,15 @@ ready.then(() => loader.load(
     // and each other (elbow-contact.js)
     elbowContacts = {};
     for (const side of ['right', 'left']) {
-      // (as the wrist alone flexes or extends, the muscles keep the pushes it gave them with the
+      // (as the wrist alone flexes, extends or deviates, the muscles keep the pushes it gave them with the
       // side at rest instead of running it, so the forearm's sliding bellies aren't pushed to and
       // fro; the wrist's pass works there; see stillBut)
       const arm = arms[side], wp = arm.wristPoint, down = arm.forearmDown;
       elbowContacts[side] = new ElbowContact({
         sdf: elbowSdf, rig: arm, bones, restWorld, side,
         hold: {
-          still: () => stillBut(side, null), on: () => stillBut(side, 'flex'),
-          ease: () => smoothstep(0, WRIST_HOLD_EASE, Math.abs(arm.pose.flex)),
+          still: () => stillBut(side, []), on: () => stillBut(side, ['flex', 'dev']),
+          ease: () => smoothstep(0, WRIST_HOLD_EASE, wristAngle(arm)),
           // (kept whole from WRIST_HOLD[1] up the forearm from the wrist, none below WRIST_HOLD[0])
           keep: (x, y, z) => smoothstep(WRIST_HOLD[0], WRIST_HOLD[1], -((x - wp.x) * down.x + (y - wp.y) * down.y + (z - wp.z) * down.z)),
         },
@@ -219,11 +219,11 @@ ready.then(() => loader.load(
       });
       player.addPost(() => ankleContacts[side].resolve());
     }
-    // Whether every joint of the side (and the trunk) is at rest, but for `but` (a pose key).
+    // Whether every joint of the side (and the trunk) is at rest, but for those in `but` (pose keys).
     function stillBut(side, but) {
       if (spine && !spine.isRest()) return false;
       const rig = rigs[side], p = rig.pose, r = rig.restPose;
-      for (const k of Object.keys(r)) if (k !== but && p[k] !== r[k]) return false;
+      for (const k of Object.keys(r)) if (!but.includes(k) && p[k] !== r[k]) return false;
       return true;
     }
     // the wrist's: keeps the tendons that cross the wrist out of its bones (the lower radius and
@@ -235,7 +235,7 @@ ready.then(() => loader.load(
       const arm = arms[side];
       wristContacts[side] = new ElbowContact({
         sdf: wristSdf, rig: arm, bones, restWorld, side, boneNames: WRIST_BONES,
-        angle: () => Math.abs(arm.pose.flex), fade: WRIST_CONTACT_FADE, near: 0.01, gap: 0, tolerance: 0.001, soft: true,
+        angle: () => wristAngle(arm), fade: WRIST_CONTACT_FADE, near: 0.01, gap: 0, tolerance: 0.001, soft: true,
         apart: false, strict: new Set(WRIST_BONES.slice(2)), edge: 0.01, smoothing: false, idleAtRest: true,
       });
       player.addPost(() => wristContacts[side].resolve());
@@ -336,7 +336,7 @@ const KNEE_CONTACT_FADE = 5;
 // The ankle's contact pass: its bones, and the degrees from rest over which it fades in.
 const ANKLE_BONES = ['Tibia', 'Fibula', 'Talus', 'Calcaneus', 'Navicular bone', 'Cuboid bone', 'Medial cuneiform bone', 'Intermediate cuneiform bone', 'Lateral cuneiform bone'];
 const ANKLE_CONTACT_FADE = 5;
-// The wrist's contact pass: its bones, and the degrees of flexion or extension over which it fades
+// The wrist's contact pass: its bones, and the degrees of flexion, extension or deviation over which it fades
 // in (and the elbow's fades out).
 const WRIST_BONES = ['Radius', 'Ulna', 'Scaphoid bone', 'Lunate bone', 'Triquetrum bone', 'Pisiform bone', 'Trapezium bone', 'Trapezoid bone', 'Capitate bone', 'Hamate bone',
   'First metacarpal bone', 'Second metacarpal bone', 'Third metacarpal bone', 'Fourth metacarpal bone', 'Fifth metacarpal bone'];
@@ -345,6 +345,9 @@ const WRIST_CONTACT_FADE = 4;
 // out as the wrist turns (m): the tendons there bend with the hand
 const WRIST_HOLD = [0.02, 0.05];
 const WRIST_HOLD_EASE = 12;   // ...over this many degrees
+// how far the wrist is from straight, degrees: the larger of its flexion (or extension) and its
+// deviation
+const wristAngle = (arm) => Math.max(Math.abs(arm.pose.flex), Math.abs(arm.pose.dev));
 // Which of the ankle's muscles give way to which, and by how much of the way: the calf's layers,
 // the superficial over the deep (the gastrocnemius over the plantaris and the soleus, the
 // plantaris over the soleus), as their bellies thicken; the rest only keep out of the bones.

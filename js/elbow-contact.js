@@ -145,7 +145,7 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, grid = null, apart = true, strict = null, edge = 0 }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, grid = null, apart = true, strict = null, edge = 0, depth = SOFT_DEPTH }) {
     // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
     // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
     this.edge = edge;
@@ -192,6 +192,9 @@ export class ElbowContact {
     // (shRot, hipRot); spin.more(): anything else the pushes depend on. The pushes are found again
     // whenever any joint of the side but the rotation changes)
     this.spin = spin;
+    // (soft: how deep in a bone a point may lie and still be pushed out, fading out between the two;
+    // the hip's reaches deeper, as the top of the femur is thick)
+    this.depth = depth;
     this.spun = null;
     // (the knee's: as the leg below the knee turns about the tibia's long axis (the knee's medial and
     // lateral rotation, with the knee bent), the pass, run again, would push the muscles of the knee
@@ -830,9 +833,24 @@ export class ElbowContact {
     const g = this.grid.step, v = this.grid.value(), v0 = Math.floor(v / g) * g, u = (v - v0) / g;
     const key = JSON.stringify([this.grid.key(), this.parts.length]);
     if (!this.gridNodes || this.gridNodes.key !== key) this.gridNodes = { key, nodes: new Map() };
-    const node = (a) => {
+    const raw = (a) => {
       const k = a.toFixed(6);
       if (!this.gridNodes.nodes.has(k)) this.gridNodes.nodes.set(k, this.findGrid(a));
+      return this.gridNodes.nodes.get(k);
+    };
+    // (grid.filter: each node is the pushes at it and half a step either way, weighted 1:2:1, as
+    // the pass varies by a millimetre or two from one degree to the next where it pushes deep)
+    const node = !this.grid.filter ? raw : (a) => {
+      const k = `f${a.toFixed(6)}`;
+      if (!this.gridNodes.nodes.has(k)) {
+        const l = raw(a - g / 2), m = raw(a), r = raw(a + g / 2), out = new Map();
+        for (const [P, o] of m) {
+          const lo = l.get(P), ro = r.get(P), f = new Float32Array(o.length);
+          for (let i = 0; i < o.length; i++) f[i] = 0.25 * lo[i] + 0.5 * o[i] + 0.25 * ro[i];
+          out.set(P, f);
+        }
+        this.gridNodes.nodes.set(k, out);
+      }
       return this.gridNodes.nodes.get(k);
     };
     const N = [node(v0 - g), node(v0), node(v0 + g), node(v0 + 2 * g)];
@@ -1012,7 +1030,7 @@ export class ElbowContact {
         for (let i = 0; i < P.n; i++) {
           p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
           const d = b.field.sampleSmooth(this.mx * p.x, p.y, p.z, g);
-          r[i] = d === Infinity ? 0 : 1 - smooth(SOFT_DEPTH[0], SOFT_DEPTH[1], -d);
+          r[i] = d === Infinity ? 0 : 1 - smooth(this.depth[0], this.depth[1], -d);
           g.x *= this.mx;
           g.applyMatrix3(R);
           o[3 * i] = g.x; o[3 * i + 1] = g.y; o[3 * i + 2] = g.z;

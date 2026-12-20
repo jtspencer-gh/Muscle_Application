@@ -6,14 +6,14 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // that file changes. The model's files haven't changed since v29.
 import { createUI } from './ui.js?v=39';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=38';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=16';
-import { createPlayer, movementsFrom, companionKneeAtJoint } from './movements.js?v=39';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=39';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=17';
+import { createPlayer, movementsFrom, companionKneeAtJoint } from './movements.js?v=40';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=37';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=37';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=38';
 import { ShoulderRig, armHeads } from './shoulder-rig.js?v=36';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=36';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=36';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=37';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=37';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -250,13 +250,16 @@ ready.then(() => loader.load(
       hipContacts[side] = new ElbowContact({
         sdf: hipSdf, rig: hip, bones, restWorld, side, boneNames: HIP_BONES,
         angle: () => { const f = hip.jointFlex(); return f > HIP_CONTACT_FROM ? f - HIP_CONTACT_FROM : f < 0 ? -1.5 * f : 0; },
-        fade: HIP_CONTACT_FADE, near: 0.012, gap: 0, tolerance: 0.0015, soft: true, idleAtRest: true,
+        fade: HIP_CONTACT_FADE, near: 0.012, gap: 0, tolerance: 0.0015, soft: true, idleAtRest: true, depth: [0.014, 0.032],
         zone: (x, y, z) => 1 - smoothstep(0.12, 0.2, Math.hypot(x - hip.C.x * (side === 'right' ? 1 : -1), y - hip.C.y, z - hip.C.z)),
-        // (found every HIP_CONTACT_GRID degrees of the hip's own flexion and blended, while the
+        // (it reaches deeper into bone than the knee's, depth, as the top of the femur is thick)
+        // (found every HIP_CONTACT_GRID degrees of the hip's own flexion, each node filtered over
+        // half a step either way, and blended, while the
         // pose keeps to the path of the hip's flexion and extension: the hip neither abducted nor
         // rotated, and the knee as those movements bend it; see ElbowContact's grid)
         grid: {
           step: HIP_CONTACT_GRID,
+          filter: true,
           on: () => {
             const p = hip.pose, lg = legs[side];
             return p.hipAbd === 0 && p.hipRot === 0 && !hip.turning && Math.abs(lg.pose.knee - companionKneeAtJoint(hip.jointFlex(), lg.restPose.knee)) < 1e-6;

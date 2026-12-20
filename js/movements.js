@@ -85,8 +85,8 @@ const HIP_FLEXION_KNEE = 90;
 // The companions of hip flexion and extension (createPlayer's apply):
 //   * The knee stays straight through extension, then bends smoothly from HIP_KNEE_BEND[0] degrees
 //     of flexion to HIP_FLEXION_KNEE at HIP_KNEE_BEND[1] (before, it bent at an even rate over the
-//     whole sweep, so it was bent through extension too). (Not faster: the knee's contact pass
-//     wobbles a little from one degree of the knee to the next, as in knee flexion.)
+//     whole sweep, so it was bent through extension too; the knee's contact pass is found on a grid
+//     of the knee's angle here, so it doesn't wobble as the knee bends: main.js).
 //   * The pelvis tilts backward from HIP_TILT_FLEX[0] degrees of flexion, by HIP_TILT_FLEX[2]
 //     degrees at HIP_TILT_FLEX[1] (the end of the range), so the hip joint itself stops at 105
 //     degrees, and forward by HIP_TILT_EXT[2] degrees over the last of extension; the lumbar spine

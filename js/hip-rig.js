@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=37';
-import { relax } from './joint-rig.js?v=38';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=38';
+import { relax } from './joint-rig.js?v=39';
 
 // The hip joint: how the femur turns on the hip bone, and which muscles cross it.
 //

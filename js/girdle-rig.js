@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=38';
+import { relax } from './joint-rig.js?v=39';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //

@@ -145,7 +145,7 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, apart = true, strict = null, edge = 0 }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, spin = null, twist = null, grid = null, apart = true, strict = null, edge = 0 }) {
     // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
     // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
     this.edge = edge;
@@ -205,6 +205,17 @@ export class ElbowContact {
     // depend on. The pushes are found again whenever any joint of the side but the rotation changes)
     this.twist = twist;
     this.twisted = null;
+    // (the hip's: run at each degree as the thigh flexes or extends, the pass pushes the muscles
+    // round the hip to and fro by 3 to 9 mm from one degree to the next. So while the pose lies on
+    // the movement's path (grid.on(): nothing but the hip's flexion, with the knee as that
+    // movement bends it), the pushes are found at the hip's angles on a grid grid.step degrees
+    // apart, with every muscle at rest, kept, and blended between those about the angle now
+    // (a Catmull-Rom spline through the four nearest), each muscle's in its own frame, so they
+    // change evenly; grid.value(): the angle now; grid.at(v): put the joints at angle v (and
+    // return what to put back, for grid.back(saved)); grid.key(): anything else they depend on.
+    // Off the path (going into a movement or home from another) the pass runs as usual.)
+    this.grid = grid;
+    this.gridNodes = null;
     this.idleAtRest = idleAtRest;
     // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
     // next; its shapes are smooth as the deformers leave them, and the pushes are small)
@@ -427,6 +438,7 @@ export class ElbowContact {
     // so the muscles are exactly as their deformers, or the knee's pass, left them; the shapes
     // are new whenever the angle changes, as the deformers run again)
     if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
+    if (this.grid && this.grid.on()) { this.useGrid(); return; }
     if (this.spin && this.spin.on()) { this.useSpun(); return; }
     if (this.twist && this.twist.on()) { this.useTwisted(); return; }
     if (this.turn && this.turn.on()) { this.useTurned(); return; }
@@ -789,6 +801,53 @@ export class ElbowContact {
     // each angle, wobbled by a millimetre or two from one degree to the next)
     if (g) { for (const P of moving) { const geo = P.mesh.geometry; P.pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere(); } return; }
     this.outAlong(moving, this.spunWay);
+  }
+
+  // (the hip's: the pushes at angle v of the grid (see grid), each muscle's in its own mesh's
+  // frame, found with every muscle at rest; the muscles' shapes are put back as they were)
+  findGrid(v) {
+    const parts = this.parts.filter((P) => !P.fixed);
+    const kept = this.parts.map((P) => Float32Array.from(P.pos.array));
+    const saved = this.grid.at(v);
+    for (const P of this.parts) {
+      const a = P.shaper.lastArgs || [0, null, 1];
+      P.shaper.update(0, null, a[2]);
+    }
+    this.pass();
+    const d = new Map();
+    for (const P of parts) {
+      const arr = P.pos.array, o = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i++) o[i] = arr[i] - P.raw[i];
+      d.set(P, o);
+    }
+    this.grid.back(saved);
+    // (the shapes as they were, and the pass's own copy of them stale, so it takes them afresh)
+    this.parts.forEach((P, k) => { P.pos.array.set(kept[k]); P.stamp = -1; });
+    return d;
+  }
+
+  useGrid() {
+    const g = this.grid.step, v = this.grid.value(), v0 = Math.floor(v / g) * g, u = (v - v0) / g;
+    const key = JSON.stringify([this.grid.key(), this.parts.length]);
+    if (!this.gridNodes || this.gridNodes.key !== key) this.gridNodes = { key, nodes: new Map() };
+    const node = (a) => {
+      const k = a.toFixed(6);
+      if (!this.gridNodes.nodes.has(k)) this.gridNodes.nodes.set(k, this.findGrid(a));
+      return this.gridNodes.nodes.get(k);
+    };
+    const N = [node(v0 - g), node(v0), node(v0 + g), node(v0 + 2 * g)];
+    const u2 = u * u, u3 = u2 * u;
+    const c = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2];
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array;
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; }
+      const a = N.map((n) => n.get(P));
+      for (let i = 0; i < arr.length; i++) arr[i] = P.raw[i] + c[0] * a[0][i] + c[1] * a[1][i] + c[2] * a[2][i] + c[3] * a[3][i];
+      const geo = P.mesh.geometry;
+      P.pos.needsUpdate = true;
+      geo.computeVertexNormals(); geo.computeBoundingBox(); geo.computeBoundingSphere();
+    }
   }
 
   // (the knee's: the pushes for the leg turned about the tibia's long axis (see twist): found with

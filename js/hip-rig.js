@@ -66,6 +66,9 @@ export class HipRig {
     this.flexArms = HIP_FLEX_ARMS;
     // (the length of tensor fasciae latae's fibres, m: its excursion is taken as a share of it)
     this.flexFibre = { tensor_fasciae_latae: 0.15 };
+    // muscles whose cross-sections don't turn with the straight line as the hip bends deep
+    // (MuscleDeformer.bendAtShoulder)
+    this.flatSheet = { tensor_fasciae_latae: true };
   }
 
   get limb() { return this.femur; }

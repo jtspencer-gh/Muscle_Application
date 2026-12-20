@@ -1553,15 +1553,22 @@ export class MuscleDeformer {
         if (back > 0) { v.x += back * (P[j3] - v.x); v.y += back * (P[j3 + 1] - v.y); v.z += back * (P[j3 + 2] - v.z); }
         P[j3] = v.x; P[j3 + 1] = v.y; P[j3 + 2] = v.z;
       }
-      const t0 = new THREE.Vector3(), rq = new THREE.Quaternion();
+      const t0 = new THREE.Vector3(), rq = new THREE.Quaternion(), q1 = new THREE.Quaternion();
+      // how far the cross-sections turn with the line: all the way, but the tensor fasciae latae
+      // keeps its own as the hip bends past 25 degrees (HipRig.flatSheet), or its broad sheet over
+      // the greater trochanter rolls into a fat curl at deep flexion
+      const flat = this.shoulder.flatSheet && this.shoulder.flatSheet[this.key] ? sw : 0;
+      const rw = this.shoulder.realign ? 1 - flat : 0;
       for (let j = 0; j < jE; j++) {
         const a = Math.max(0, j - 1), b = j + 1;
         t0.fromArray(T, 3 * j);
         v.set(P[3 * b] - P[3 * a], P[3 * b + 1] - P[3 * a + 1], P[3 * b + 2] - P[3 * a + 2]).normalize().toArray(T, 3 * j);
         // the hip's (realign): the cross-sections turn with the straight line too, so a broad
         // tendon of origin (the hamstrings' on the ischial tuberosity) isn't sheared into blades
-        if (this.shoulder.realign) {
-          mq.setFromMatrix4(m4.makeRotationFromQuaternion(rq.setFromUnitVectors(t0, v)));
+        if (rw > 0) {
+          rq.setFromUnitVectors(t0, v);
+          if (rw < 1) rq.slerp(q1, 1 - rw);
+          mq.setFromMatrix4(m4.makeRotationFromQuaternion(rq));
           R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
         }
       }

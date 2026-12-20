@@ -882,6 +882,9 @@ export class TrunkSkin {
 
   skin() {
     const geo = this.mesh.geometry;
+    // (the shape to carry is the one the inner shaper, and any contact pass after it, left: a
+    // contact pass runs after update)
+    if (!this.skinned) this.base.set(this.pos.array);
     // with the neck at rest, a muscle that lies only on the neck and the head rides on its bone
     if (this.spine.isRest() || (this.w.neckOnly && this.spine.neckRest())) {
       if (this.stale) { this.stale = false; this.pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); }

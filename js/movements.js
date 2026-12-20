@@ -102,6 +102,15 @@ const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b
 export function pelvicTilt(hipFlex) {
   return HIP_TILT_FLEX[2] * smoothstep(HIP_TILT_FLEX[0], HIP_TILT_FLEX[1], hipFlex) - HIP_TILT_EXT[2] * smoothstep(HIP_TILT_EXT[0], HIP_TILT_EXT[1], hipFlex);
 }
+// the knee's angle that goes with the hip's flexion f (the thigh's angle) in those movements
+const companionKnee = (f, rest) => rest + (HIP_FLEXION_KNEE - rest) * smoothstep(HIP_KNEE_BEND[0], HIP_KNEE_BEND[1], f);
+// The same for the hip joint's own angle j (the thigh's less the pelvis' tilt, which the thigh's
+// angle gives: j = f - pelvicTilt(f), rising with f), for the hip's contact pass (main.js).
+export function companionKneeAtJoint(j, rest) {
+  let lo = -60, hi = 200;
+  for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (m - pelvicTilt(m) < j) lo = m; else hi = m; }
+  return companionKnee((lo + hi) / 2, rest);
+}
 // whether a movement is the hip's flexion or extension
 export const isHipFlexion = (mv) => !!mv && mv.joint === 'hip' && (mv.movement === 'flexion' || mv.movement === 'extension');
 const HIP_ADDUCTION_FLEXION = 25;
@@ -642,13 +651,21 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     const poses = {};
     for (const s of ['right', 'left']) {
       let pose = target(s);
+      const r = rigs[s].restPose.knee;
       if (setupT !== null) {
         const to = state.phase !== 'home' && state.movement && state.sides.includes(s) ? full(s, state.movement.start) : rigs[s].restPose;
-        pose = lerpPose(state.from[s], to, ease(setupT));
+        const from = state.from[s];
+        pose = lerpPose(from, to, ease(setupT));
+        // (going into the hip's flexion or extension, or home from it, the knee keeps to the way it
+        // bends with the hip, but for what it is off that way at the start, which fades out on the
+        // way: so from the rest pose it stays on it throughout)
+        if (isHipFlexion(state.movement) && state.sides.includes(s) && pose.knee !== undefined) {
+          const off0 = from.knee - companionKnee(from.hipFlex, r), off1 = to.knee - companionKnee(to.hipFlex, r);
+          pose.knee = companionKnee(pose.hipFlex, r) + off0 + (off1 - off0) * ease(setupT);
+        }
       } else if (isHipFlexion(state.movement) && state.sides.includes(s) && pose.knee !== undefined) {
         // (the knee bends with the hip: HIP_KNEE_BEND)
-        const r = rigs[s].restPose.knee;
-        pose.knee = r + (HIP_FLEXION_KNEE - r) * smoothstep(HIP_KNEE_BEND[0], HIP_KNEE_BEND[1], pose.hipFlex);
+        pose.knee = companionKnee(pose.hipFlex, r);
       }
       poses[s] = pose;
     }

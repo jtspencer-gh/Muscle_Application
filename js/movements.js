@@ -654,6 +654,12 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
       const t = hipRotating && state.sides.includes(s);
       if (hp.turning !== t) { hp.turning = t; hp.version++; }
     }
+    // (and the knee's, for its contact pass: LegRig.turning)
+    const kneeRotating = !!mvj && mvj.joint === 'knee' && mvj.movement.includes('rotation');
+    for (const s of ['right', 'left']) {
+      const lg = rigs[s].leg;
+      if (lg) lg.turning = kneeRotating && state.sides.includes(s);
+    }
     const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating || hipRotating) ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {

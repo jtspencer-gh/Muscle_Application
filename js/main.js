@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=38';
+import { createUI } from './ui.js?v=39';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=37';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=15';
-import { createPlayer, movementsFrom } from './movements.js?v=38';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=36';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=36';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=35';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=35';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=35';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=38';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=16';
+import { createPlayer, movementsFrom } from './movements.js?v=39';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=37';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=37';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=36';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=36';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=36';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -217,6 +217,11 @@ ready.then(() => loader.load(
         // fro by 5 to 20 mm from one degree to the next; also with it unrotated while the hip's
         // medial or lateral rotation is played, so the sweep matches its setup and its way home)
         spin: { shoulder: hips[side], bone: hips[side].femur, key: 'hipRot', on: () => hips[side].pose.hipRot !== 0 || hips[side].turning },
+        // (as the leg below the knee turns about the tibia's long axis, the pushes found with it
+        // unrotated are turned with it, each point by its share of the turn, instead of the pass
+        // being run again; also with it unrotated while the knee's medial or lateral rotation is
+        // played, so the sweep matches its setup and its way home)
+        twist: { leg, more: () => hips[side].pose, on: () => leg.pose.krot !== 0 || leg.turning },
       });
       player.addPost(() => kneeContacts[side].resolve());
     }

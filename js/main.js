@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=35';
+import { createUI } from './ui.js?v=36';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=34';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=12';
-import { createPlayer, movementsFrom } from './movements.js?v=35';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=33';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=33';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=32';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=32';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=32';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=35';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=13';
+import { createPlayer, movementsFrom } from './movements.js?v=36';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=34';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=34';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=33';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=33';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=33';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -191,6 +191,10 @@ ready.then(() => loader.load(
           // (kept whole from WRIST_HOLD[1] up the forearm from the wrist, none below WRIST_HOLD[0])
           keep: (x, y, z) => smoothstep(WRIST_HOLD[0], WRIST_HOLD[1], -((x - wp.x) * down.x + (y - wp.y) * down.y + (z - wp.z) * down.z)),
         },
+        // (as the forearm alone turns, with the elbow bent or not, the pushes found with it fully
+        // supinated are turned with it instead; also with it fully supinated while pronation or
+        // supination is played, so the sweep's two ends match it)
+        turn: { on: () => stillBut(side, ['elbow', 'pron']) && (arm.pose.pron !== 0 || turning(side)) },
       });
       player.addPost(() => elbowContacts[side].resolve());
     }
@@ -218,6 +222,11 @@ ready.then(() => loader.load(
         yields: (a, b) => (ANKLE_YIELDS[a] && ANKLE_YIELDS[a][b]) || 0, smoothing: false, idleAtRest: true,
       });
       player.addPost(() => ankleContacts[side].resolve());
+    }
+    // whether pronation or supination is being played on the side (or held at its end)
+    function turning(side) {
+      const i = player.state();
+      return !!i.movement && i.movement.joint === 'radio_ulnar' && i.sides.includes(side) && (i.phase === 'sweep' || i.phase === 'hold');
     }
     // Whether every joint of the side (and the trunk) is at rest, but for those in `but` (pose keys).
     function stillBut(side, but) {

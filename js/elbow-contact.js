@@ -35,6 +35,8 @@ const NEAR = 0.012;          // how far the nearest vertex of another muscle may
 const SPREAD = 5;            // rings of neighbours a move is spread over
 const FALLOFF = 0.8;         // the share of a move that reaches the next ring
 const ROUNDS = 3;
+const TURN_ROUNDS = 4;
+const TURN_EDGE = 0.01;      // ...fading out over this much toward the faces of a bone's field      // rounds out of the bones as the forearm turns (useTurned)
 const GAP = 0.001;           // the gap kept between two muscles with the elbow bent
 const CREASE_ITERS = 6;        // passes of the crease smoothing, each round
 const FINAL_ITERS = 2;        // passes of it after the last round (a spike goes in one or two)
@@ -142,7 +144,7 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, apart = true, strict = null, edge = 0 }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, turn = null, apart = true, strict = null, edge = 0 }) {
     // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
     // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
     this.edge = edge;
@@ -164,6 +166,16 @@ export class ElbowContact {
     // their push, by where they lie at rest); the wrist's own pass keeps them out of its bones)
     this.hold = hold;
     this.held = null;
+    // (the elbow's: as the forearm turns, with only the elbow bent and nothing else of the side
+    // moved, the pass isn't run either, as it would push the forearm's muscles to and fro from
+    // one degree to the next as they wind round the ulna. Instead each muscle keeps the pushes the
+    // pass gives it with the forearm fully supinated, at the same elbow angle and with every
+    // muscle at rest (so they depend on the elbow's angle alone), turned with it as it winds: each
+    // point's push turns about the forearm's axis by that point's share of the radius' turn
+    // (MuscleDeformer.twist). turn.on(): when to; the pushes are found again whenever the elbow's
+    // angle changes)
+    this.turn = turn;
+    this.turned = null;
     this.idleAtRest = idleAtRest;
     // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
     // next; its shapes are smooth as the deformers leave them, and the pushes are small)
@@ -386,7 +398,13 @@ export class ElbowContact {
     // so the muscles are exactly as their deformers, or the knee's pass, left them; the shapes
     // are new whenever the angle changes, as the deformers run again)
     if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
+    if (this.turn && this.turn.on()) { this.useTurned(); return; }
     if (this.hold && this.held && this.heldFor === this.parts.length && this.hold.on()) { this.useHeld(); return; }
+    this.pass();
+  }
+
+  // the pass itself (resolve), from the shapes as the deformers left them
+  pass() {
     if (!this.ready) this.setUpRest();
     // the bones' matrices first: updating one updates the muscles hung on it, so a muscle read
     // before (as on loading, before anything is drawn) would be put back where it was not
@@ -486,6 +504,119 @@ export class ElbowContact {
     }
     for (const P of this.parts) if (!P.fixed) toLocal(P);
     if (this.hold && this.heldFor !== this.parts.length && this.hold.still()) this.keepHeld();
+  }
+
+  // (the elbow's: the pushes for the forearm turned (see turn): found with the forearm fully
+  // supinated and every muscle at rest, in the world (where, but for the radius, nothing moves as
+  // it turns), for the elbow's angle now)
+  findTurned() {
+    const rig = this.rig, pose = { ...rig.pose };
+    const moving = this.parts.filter((P) => !P.fixed);
+    const args = new Map(moving.map((P) => [P, P.shaper.lastArgs || [0, null, 1]]));
+    const reshape = (rest) => {
+      rig.humerus.updateMatrixWorld(true);
+      for (const P of moving) {
+        const a = args.get(P);
+        if (rest) P.shaper.update(0, null, a[2]); else P.shaper.update(...a);
+      }
+    };
+    rig.setPose({ ...pose, pron: 0 });
+    reshape(true);
+    this.pass();
+    const turned = new Map();
+    // (and where each point lay then, in each bone's rest frame: the way out of a bone it has been
+    // carried into is the way it lay from that bone then, so it can't flip as the point passes
+    // the middle of a thin bone; see useTurned)
+    const bmBase = this.bones.map((b) => { b.bone.updateMatrixWorld(); return b.bone.matrixWorld.clone().multiply(b.restWorldInv).invert(); });
+    this.turnedWay = new Map();
+    for (const P of moving) {
+      toWorld(P);
+      const g = new THREE.Vector3(), q = new THREE.Vector3();
+      this.turnedWay.set(P, this.bones.map((b, k) => {
+        const o = new Float32Array(3 * P.n);
+        for (let i = 0; i < P.n; i++) {
+          q.set(P.W[3 * i], P.W[3 * i + 1], P.W[3 * i + 2]).applyMatrix4(bmBase[k]);
+          if (b.field.sampleSmooth(this.mx * q.x, q.y, q.z, g) === Infinity) continue;
+          o[3 * i] = this.mx * g.x; o[3 * i + 1] = g.y; o[3 * i + 2] = g.z;
+        }
+        return o;
+      }));
+    }
+    for (const P of moving) {
+      const arr = P.pos.array, e = P.mesh.matrixWorld.elements, d = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i += 3) {
+        const x = arr[i] - P.raw[i], y = arr[i + 1] - P.raw[i + 1], z = arr[i + 2] - P.raw[i + 2];
+        d[i] = e[0] * x + e[4] * y + e[8] * z;
+        d[i + 1] = e[1] * x + e[5] * y + e[9] * z;
+        d[i + 2] = e[2] * x + e[6] * y + e[10] * z;
+      }
+      turned.set(P, d);
+    }
+    rig.setPose(pose);
+    reshape(false);
+    this.turned = turned;
+    this.turnedFor = `${pose.elbow}|${this.parts.length}`;
+  }
+
+  // the deformers' shapes, with the pushes found for the forearm fully supinated, turned with it
+  useTurned() {
+    if (!this.turned || this.turnedFor !== `${this.rig.pose.elbow}|${this.parts.length}`) this.findTurned();
+    const { axis, angle } = this.rig.forearmTurn();
+    const q = new THREE.Quaternion(), v = new THREE.Vector3(), inv = new THREE.Matrix4();
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array, d = this.turned.get(P);
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; }
+      if (!d) { arr.set(P.raw); continue; }
+      P.mesh.updateWorldMatrix(true, false);
+      const e = inv.copy(P.mesh.matrixWorld).invert().elements;
+      const share = P.shaper.twist ? P.shaper.twist.share : null;
+      for (let i = 0; i < P.n; i++) {
+        v.set(d[3 * i], d[3 * i + 1], d[3 * i + 2]);
+        const s = share ? share[i] : 0;
+        if (s) v.applyQuaternion(q.setFromAxisAngle(axis, angle * s));
+        arr[3 * i] = P.raw[3 * i] + e[0] * v.x + e[4] * v.y + e[8] * v.z;
+        arr[3 * i + 1] = P.raw[3 * i + 1] + e[1] * v.x + e[5] * v.y + e[9] * v.z;
+        arr[3 * i + 2] = P.raw[3 * i + 2] + e[2] * v.x + e[6] * v.y + e[10] * v.z;
+      }
+    }
+    // then out of the bones: as the radius crosses over the ulna the muscles that wind with it are
+    // carried into them here and there, so they are pushed out along each bone's field, by its
+    // smooth gradient, the pushes spread over the surface as at the knee, so they change smoothly
+    // from one degree to the next (no pushes off other muscles, which jump)
+    const bm = this.bones.map((b) => {
+      b.bone.updateMatrixWorld();
+      const D = b.bone.matrixWorld.clone().multiply(b.restWorldInv);
+      return { D, Di: D.clone().invert(), R: new THREE.Matrix3().setFromMatrix4(D) };
+    });
+    const moving = this.parts.filter((P) => !P.fixed && this.turned.get(P));
+    for (const P of moving) toWorld(P);
+    const p = new THREE.Vector3(), g = new THREE.Vector3();
+    for (let round = 0; round < TURN_ROUNDS; round++) {
+      for (const P of moving) {
+        const W = P.W, M = P.move;
+        M.fill(0);
+        const ways = this.turnedWay.get(P);
+        this.bones.forEach((b, k) => {
+          const { Di, R } = bm[k], clear = P.clear[k], way = ways[k];
+          for (let i = 0; i < P.n; i++) {
+            p.set(W[3 * i], W[3 * i + 1], W[3 * i + 2]).applyMatrix4(Di);
+            const d = b.field.sample(this.mx * p.x, p.y, p.z, null);
+            if (!(d < clear[i])) continue;
+            g.set(way[3 * i], way[3 * i + 1], way[3 * i + 2]);
+            if (g.lengthSq() < 1e-12) continue;
+            g.applyMatrix3(R);
+            // (fading out toward the faces of the bone's field)
+            const a = (clear[i] - d) * smooth(0, TURN_EDGE, b.field.inside(this.mx * p.x, p.y, p.z));
+            if (a <= 0) continue;
+            M[3 * i] += a * g.x; M[3 * i + 1] += a * g.y; M[3 * i + 2] += a * g.z;
+          }
+        });
+        spread(P, true);
+        for (let i = 0; i < 3 * P.n; i++) W[i] += M[i];
+      }
+    }
+    for (const P of this.parts) if (!P.fixed) { if (moving.includes(P)) toLocal(P); else { P.pos.needsUpdate = true; P.mesh.geometry.computeVertexNormals(); } }
   }
 
   // (the elbow's: the pushes the pass gave each muscle with the whole side at rest, in the

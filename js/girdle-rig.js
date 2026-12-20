@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=35';
+import { relax } from './joint-rig.js?v=36';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -284,6 +284,24 @@ export const GIRDLE_ATTACHMENTS = {
   sternohyoid: { A: ['Manubrium of sternum', 'Clavicle.s'], B: ['Hyoid bone'] },
   // the platysma lies in the skin over the clavicle: its lower part goes with the clavicle
   platysma: { A: ['Mandible'], B: ['Clavicle.s'] },
+};
+
+// The moment arm of each muscle that crosses the shoulder joint for medial rotation about the
+// humerus' long axis (m; negative for lateral rotation), with the arm out to the side, as
+// rotation is played: approximate published cadaver values (Kuechle et al. 2000, Ackland and
+// Pandy 2011). The subscapularis is the strongest medial rotator and the infraspinatus and teres
+// minor the strongest lateral ones; the pectoralis major, latissimus dorsi and teres major rotate
+// medially with smaller arms, the anterior deltoid a little medially and the posterior deltoid
+// laterally. As the arm rotates, the belly of each muscle listed shortens (or stretches) by its
+// moment arm times the angle, instead of by the change in its straight line of action, which
+// cuts through the humeral head that the rotator cuff wraps round (so it changed by two to three
+// times too much, and the teres minor's and the anterior deltoid's the wrong way part of the way);
+// the supraspinatus and the coracobrachialis hardly rotate the arm and keep their length.
+export const SHOULDER_ROT_ARMS = {
+  subscapularis: 0.02, infraspinatus: -0.022, teres_minor: -0.02,
+  teres_major: 0.01, latissimus_dorsi: 0.01, pectoralis_major: { clavicular: 0.01, sternocostal: 0.015 },
+  deltoid: { anterior: 0.008, middle: 0, posterior: -0.01 },
+  supraspinatus: 0, coracobrachialis: 0,
 };
 
 // Bones on a uniform grid, for the distance from a muscle's vertices to the nearest of them
@@ -711,16 +729,20 @@ export class GirdleDeformer {
     }
     this.k = new Float32Array(n);
     this.seen = { version: -1, key: '' };
+    // (a muscle of the shoulder joint: its moment arm for the arm's rotation, by part)
+    this.rotArms = this.fibre && shoulder && shoulder.rotUndo && spec.key in SHOULDER_ROT_ARMS ? SHOULDER_ROT_ARMS[spec.key] : null;
   }
 
   // the length of a line of action: between the weighted middles of its origin and insertion
-  lineLength(L, X) {
+  // (U: a turn for the insertion's middle, which lies on the humerus)
+  lineLength(L, X, U = null) {
     const mid = ({ list, W, tot }) => {
       let x = 0, y = 0, z = 0;
       list.forEach((i, j) => { x += W[j] * X[3 * i]; y += W[j] * X[3 * i + 1]; z += W[j] * X[3 * i + 2]; });
       return [x / tot, y / tot, z / tot];
     };
     const a = mid(L.O), b = mid(L.I);
+    if (U) { const v = new THREE.Vector3(...b).applyMatrix4(U); b[0] = v.x; b[1] = v.y; b[2] = v.z; }
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   }
 
@@ -733,6 +755,7 @@ export class GirdleDeformer {
   }
 
   update(activity, parts = null) {
+    this.lastArgs = [activity, parts];   // (for the elbow's contact pass: ElbowContact.findSpun)
     if (!this.ok) return;
     const key = `${activity}|${parts ? JSON.stringify(parts) : ''}`;
     const version = this.rig.version + (this.shoulder ? 1e6 * this.shoulder.version : 0);
@@ -781,7 +804,12 @@ export class GirdleDeformer {
     }
     const fb = this.fibre;
     if (fb && !this.shoulder.isRest()) {
-      const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out) - L.d0) / fb.belly));
+      // (with the arm rotated, a muscle of the shoulder joint's line is taken as if it weren't, and
+      // its belly takes up its moment arm times the angle instead: SHOULDER_ROT_ARMS)
+      const U = this.rotArms !== null ? this.shoulder.rotUndo() : null;
+      const medial = U ? -this.shoulder.pose.shRot * DEG : 0;
+      const arm = (name) => (typeof this.rotArms === 'number' ? this.rotArms : (this.rotArms && this.rotArms[name]) || 0);
+      const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out, U) - L.d0 - arm(L.name) * medial) / fb.belly));
       this.partRatio = Object.fromEntries(fb.lines.map((L, j) => [L.name, kl[j]]));
       for (let i = 0; i < n; i++) {
         if (!this.partW) { k[i] = kl[0]; continue; }
@@ -791,6 +819,9 @@ export class GirdleDeformer {
       }
     }
     const ks = relax(k, this.index, 6);
+    // (while the arm's rotation is played, the muscles that rotate it are shaped by their length
+    // alone, as working muscles, lit or not: ShoulderRig.rotByLength)
+    const bl = this.rotArms !== null ? this.shoulder.rotByLength() : 0;
     // thickening, turned with the bodies the vertex goes with; then kept off the chest wall
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), c0 = new THREE.Vector3();
     let kSum = 0, kW = 0;
@@ -802,7 +833,8 @@ export class GirdleDeformer {
         const a = this.vertexActivity(i, activity, parts);
         const passive = ki < 1 ? 1 : Math.pow(ki, -0.25);
         const working = (ki < 1 ? Math.min(1.3, 1 / Math.sqrt(ki)) : passive) * (1 + 0.05 * a);
-        const thick = passive + (working - passive) * a;
+        const byLength = ki < 1 ? Math.min(1.3, 1 / Math.sqrt(ki)) : passive;
+        const thick = bl * byLength + (1 - bl) * (passive + (working - passive) * a);
         if (gr > 0.5) { kSum += ki; kW++; }
         if (thick !== 1) {
           q.set(0, 0, 0, 1 - this.fw[1][i] - this.fw[2][i] - this.fw[3][i]);

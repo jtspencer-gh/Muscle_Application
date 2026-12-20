@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=34';
-import { relax } from './joint-rig.js?v=35';
+import { mirrorQ, partsBySource } from './girdle-rig.js?v=35';
+import { relax } from './joint-rig.js?v=36';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -67,6 +67,7 @@ export class ShoulderRig {
     this.pose = { ...this.restPose };
     this.girdleVersion = -1;
     this.version = 0;
+    this.turning = false;   // (rotation is being played on this side: byLength)
   }
 
   // the bone that turns at the joint, and whether a muscle from this bone crosses the joint on its
@@ -116,6 +117,27 @@ export class ShoulderRig {
     this.humerus.quaternion.copy(now.invert().multiply(D).multiply(base));
     this.version++;
     return true;
+  }
+
+  // How far the muscles that rotate the arm are shaped by their length alone (GirdleDeformer):
+  // all of it while medial or lateral rotation is played on this side (`turning`, set by the
+  // player, from the setup to the way home), so they thicken as they shorten and nothing jumps as
+  // they light up or go out; none otherwise.
+  rotByLength() { return this.turning ? 1 : 0; }
+
+  // The world turn that takes the humerus, as posed now, to where it would be with no rotation
+  // about its long axis (shRot 0), every other angle the same: a turn about the centre of the
+  // humeral head (null with no rotation). For a muscle's line of action with the rotation taken
+  // out (GirdleDeformer: its belly takes up its moment arm times the angle instead).
+  rotUndo() {
+    if (!this.pose.shRot) return null;
+    let Q = this.delta({ ...this.pose, shRot: 0 }).multiply(this.delta(this.pose).invert());
+    if (this.side === 'left') Q = mirrorQ(Q);
+    this.humerus.updateWorldMatrix(true, false);
+    const c = new THREE.Vector3().setFromMatrixPosition(this.humerus.matrixWorld);
+    return new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)
+      .multiply(new THREE.Matrix4().makeRotationFromQuaternion(Q))
+      .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
   }
 
   isRest() {

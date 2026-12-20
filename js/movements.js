@@ -528,6 +528,9 @@ export function describePose(pose, rest = {}, joint = null) {
 // The spine (spine-rig.js) is one rig for the whole trunk: the joints' own rigs and the muscles'
 // shapers work with it at rest, and then it is put in its pose and the trunk's muscles are carried
 // with it (TrunkSkin's skin()).
+// the shoulder's medial and lateral rotation
+export const isRotation = (mv) => mv.joint === 'shoulder' && (mv.movement === 'medial rotation' || mv.movement === 'lateral rotation');
+
 export function createPlayer({ rigs, movements, onChange, spine = null, root = null }) {
   const SWEEP = 3.2;   // seconds for a whole sweep at normal speed (the whole range, once)
   const SETUP = 0.6;   // seconds to get into the start pose
@@ -634,7 +637,16 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
       const t = !!mvj && mvj.joint === 'radio_ulnar' && state.sides.includes(s);
       if (arm.turning !== t) { arm.turning = t; arm.version++; }
     }
-    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar') ? 0 : 1;
+    // (and while the shoulder's medial or lateral rotation is played, the muscles that rotate the
+    // arm: ShoulderRig.rotByLength)
+    const rotating = !!mvj && isRotation(mvj);
+    for (const s of ['right', 'left']) {
+      const sh = rigs[s].shoulder;
+      if (!sh) continue;
+      const t = rotating && state.sides.includes(s);
+      if (sh.turning !== t) { sh.turning = t; sh.version++; }
+    }
+    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating) ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
         const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));

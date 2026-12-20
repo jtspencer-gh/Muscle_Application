@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rotAbout, isAncestor } from './joint-rig.js?v=36';
+import { rotAbout, isAncestor } from './joint-rig.js?v=37';
 
 // Joint rig of the leg: the knee, the patella gliding on the femur, the ankle, the subtalar
 // joint and the toes' MTP joints.

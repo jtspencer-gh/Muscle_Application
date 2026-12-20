@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=36';
+import { relax } from './joint-rig.js?v=37';
 
 // The shoulder girdle: the clavicle and the scapula, and how the muscles that cross it change shape.
 //
@@ -729,8 +729,9 @@ export class GirdleDeformer {
     }
     this.k = new Float32Array(n);
     this.seen = { version: -1, key: '' };
-    // (a muscle of the shoulder joint: its moment arm for the arm's rotation, by part)
-    this.rotArms = this.fibre && shoulder && shoulder.rotUndo && spec.key in SHOULDER_ROT_ARMS ? SHOULDER_ROT_ARMS[spec.key] : null;
+    // (a muscle of the shoulder joint, or of the hip: its moment arm for the limb's rotation, by part:
+    // SHOULDER_ROT_ARMS, HIP_ROT_ARMS in hip-rig.js)
+    this.rotArms = this.fibre && shoulder && shoulder.rotUndo && shoulder.rotArms && spec.key in shoulder.rotArms ? shoulder.rotArms[spec.key] : null;
   }
 
   // the length of a line of action: between the weighted middles of its origin and insertion
@@ -804,10 +805,10 @@ export class GirdleDeformer {
     }
     const fb = this.fibre;
     if (fb && !this.shoulder.isRest()) {
-      // (with the arm rotated, a muscle of the shoulder joint's line is taken as if it weren't, and
-      // its belly takes up its moment arm times the angle instead: SHOULDER_ROT_ARMS)
+      // (with the arm, or the thigh, rotated, a muscle of the joint's line is taken as if it weren't,
+      // and its belly takes up its moment arm times the angle instead: SHOULDER_ROT_ARMS, HIP_ROT_ARMS)
       const U = this.rotArms !== null ? this.shoulder.rotUndo() : null;
-      const medial = U ? -this.shoulder.pose.shRot * DEG : 0;
+      const medial = U ? this.shoulder.medialRot() : 0;
       const arm = (name) => (typeof this.rotArms === 'number' ? this.rotArms : (this.rotArms && this.rotArms[name]) || 0);
       const kl = fb.lines.map((L) => Math.max(0.3, 1 + (this.lineLength(L, out, U) - L.d0 - arm(L.name) * medial) / fb.belly));
       this.partRatio = Object.fromEntries(fb.lines.map((L, j) => [L.name, kl[j]]));
@@ -820,7 +821,7 @@ export class GirdleDeformer {
     }
     const ks = relax(k, this.index, 6);
     // (while the arm's rotation is played, the muscles that rotate it are shaped by their length
-    // alone, as working muscles, lit or not: ShoulderRig.rotByLength)
+    // alone, as working muscles, lit or not: ShoulderRig.rotByLength, HipRig.rotByLength)
     const bl = this.rotArms !== null ? this.shoulder.rotByLength() : 0;
     // thickening, turned with the bodies the vertex goes with; then kept off the chest wall
     const q = new THREE.Quaternion(), v = new THREE.Vector3(), c0 = new THREE.Vector3();

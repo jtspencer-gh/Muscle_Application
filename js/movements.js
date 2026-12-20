@@ -528,8 +528,8 @@ export function describePose(pose, rest = {}, joint = null) {
 // The spine (spine-rig.js) is one rig for the whole trunk: the joints' own rigs and the muscles'
 // shapers work with it at rest, and then it is put in its pose and the trunk's muscles are carried
 // with it (TrunkSkin's skin()).
-// the shoulder's medial and lateral rotation
-export const isRotation = (mv) => mv.joint === 'shoulder' && (mv.movement === 'medial rotation' || mv.movement === 'lateral rotation');
+// the shoulder's, or the hip's, medial and lateral rotation
+export const isRotation = (mv, joint = 'shoulder') => mv.joint === joint && (mv.movement === 'medial rotation' || mv.movement === 'lateral rotation');
 
 export function createPlayer({ rigs, movements, onChange, spine = null, root = null }) {
   const SWEEP = 3.2;   // seconds for a whole sweep at normal speed (the whole range, once)
@@ -646,7 +646,15 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
       const t = rotating && state.sides.includes(s);
       if (sh.turning !== t) { sh.turning = t; sh.version++; }
     }
-    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating) ? 0 : 1;
+    // (and the hip's, the muscles that rotate the thigh: HipRig.rotByLength)
+    const hipRotating = !!mvj && isRotation(mvj, 'hip');
+    for (const s of ['right', 'left']) {
+      const hp = rigs[s].hip;
+      if (!hp) continue;
+      const t = hipRotating && state.sides.includes(s);
+      if (hp.turning !== t) { hp.turning = t; hp.version++; }
+    }
+    const swell = mvj && (mvj.joint === 'ankle' || mvj.joint === 'wrist' || mvj.joint === 'radio_ulnar' || rotating || hipRotating) ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
         const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource } from './girdle-rig.js?v=35';
-import { relax } from './joint-rig.js?v=36';
+import { mirrorQ, partsBySource, SHOULDER_ROT_ARMS } from './girdle-rig.js?v=36';
+import { relax } from './joint-rig.js?v=37';
 
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -68,6 +68,7 @@ export class ShoulderRig {
     this.girdleVersion = -1;
     this.version = 0;
     this.turning = false;   // (rotation is being played on this side: byLength)
+    this.rotArms = SHOULDER_ROT_ARMS;   // (the muscles' moment arms for rotation: GirdleDeformer)
   }
 
   // the bone that turns at the joint, and whether a muscle from this bone crosses the joint on its
@@ -124,6 +125,9 @@ export class ShoulderRig {
   // player, from the setup to the way home), so they thicken as they shorten and nothing jumps as
   // they light up or go out; none otherwise.
   rotByLength() { return this.turning ? 1 : 0; }
+
+  // the rotation now, medial positive (radians)
+  medialRot() { return -this.pose.shRot * DEG; }
 
   // The world turn that takes the humerus, as posed now, to where it would be with no rotation
   // about its long axis (shRot 0), every other angle the same: a turn about the centre of the

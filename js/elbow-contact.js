@@ -52,6 +52,12 @@ class Field {
     this.o = spec.origin; this.n = spec.dims; this.step = step; this.unit = unit;
     this.d = new Int8Array(bytes, spec.offset, spec.dims[0] * spec.dims[1] * spec.dims[2]);
   }
+  // how far (x, y, z) lies inside the grid, from its nearest face (metres; negative outside)
+  inside(x, y, z) {
+    const [nx, ny, nz] = this.n, s = this.step, o = this.o;
+    return Math.min(x - o[0], y - o[1], z - o[2], o[0] + (nx - 1) * s - x, o[1] + (ny - 1) * s - y, o[2] + (nz - 1) * s - z);
+  }
+
   // distance (metres) at (x, y, z), and its gradient into g; +Infinity outside the grid
   sample(x, y, z, g) {
     const [nx, ny, nz] = this.n, s = this.step;
@@ -136,8 +142,28 @@ export class ElbowContact {
   // at the knee (main.js): there boneNames are the knee's, angle() is the knee's flexion from rest,
   // and the whole pass fades in over the first `fade` degrees, so with the knee straight every
   // muscle keeps the shape its deformer gives it; near is how far it looks for another muscle.
-  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false }) {
+  constructor({ sdf, rig, bones, restWorld, side, boneNames = BONES, angle = null, fade = 0, near = NEAR, gap = GAP, tolerance = 0, soft = false, squeeze = null, zone = null, yields = null, smoothing = true, idleAtRest = false, hold = null, apart = true, strict = null, edge = 0 }) {
+    // (the wrist's: pushes fade out over this much (m) toward the faces of a bone's field, so a point
+    // crossing the cut end of the radius' or the ulna's field isn't pushed out all at once)
+    this.edge = edge;
+    // (the wrist's: the bones, by name, a point that lies outside their field at rest is still kept
+    // out of if it comes near, as the tendons slide by up to two centimetres over the carpus; the
+    // radius and the ulna, whose fields end part way up the forearm, aren't among them, so a
+    // point coming into one of those across its cut end isn't pushed out all at once)
+    this.strict = strict;
+    // (the wrist's: false, the muscles only kept out of the bones, never pushed off each other)
+    this.apart = apart;
     this.soft = soft;
+    // (the elbow's: during the wrist's flexion and extension, with every other joint at rest, the
+    // pass isn't run, as there it would push the forearm's sliding bellies to and fro from one
+    // degree to the next; instead each muscle keeps the pushes the pass gave it with the whole
+    // side at rest, carried with it (hold.still(): the side at rest, when the pushes are kept,
+    // once all the muscles are in; hold.on(): nothing but the wrist moved, when they are used,
+    // with the wrist straight too, so the shapes there are always the same; hold.ease(): 0 to 1, how far those
+    // near the wrist have faded, where the tendons bend with the hand: they keep keep(x, y, z) of
+    // their push, by where they lie at rest); the wrist's own pass keeps them out of its bones)
+    this.hold = hold;
+    this.held = null;
     this.idleAtRest = idleAtRest;
     // (the ankle's: no smoothing pass, which there would make folds jump from one angle to the
     // next; its shapes are smooth as the deformers leave them, and the pushes are small)
@@ -187,7 +213,7 @@ export class ElbowContact {
           const d = b.field.sample(this.mx * part.rest[3 * i], part.rest[3 * i + 1], part.rest[3 * i + 2], null);
           // (the knee's fields cover only the bones near the knee: a point outside one at rest is
           // left free of that bone, so one sliding into the field isn't pushed out at once)
-          c[i] = this.soft && d === Infinity ? -Infinity : Math.min(BONE_CLEAR, d);
+          c[i] = this.soft && d === Infinity ? (this.strict && this.strict.has(b.name) ? BONE_CLEAR : -Infinity) : Math.min(BONE_CLEAR, d);
         }
         return c;
       });
@@ -202,7 +228,8 @@ export class ElbowContact {
   setUpRest() {
     for (const P of this.parts) { P.W.set(P.rest); computeNormals(P); }
     this.parts.forEach((P) => { P.allow = new Map(); });
-    if (this.soft) this.softScan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
+    if (this.soft && !this.apart) { /* no muscle-muscle pushes, so no overlaps to keep */ }
+    else if (this.soft) this.softScan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
     else this.scan((a, i, b, s) => { if (s < -BONE_CLEAR) this.parts[a].allow.set(b * 65536 + i, s); });
     this.ready = true;
   }
@@ -359,6 +386,7 @@ export class ElbowContact {
     // so the muscles are exactly as their deformers, or the knee's pass, left them; the shapes
     // are new whenever the angle changes, as the deformers run again)
     if (this.idleAtRest && this.fade && this.angle() === 0) { for (const P of this.parts) P.stamp = -1; return; }
+    if (this.hold && this.held && this.heldFor === this.parts.length && this.hold.on()) { this.useHeld(); return; }
     if (!this.ready) this.setUpRest();
     // the bones' matrices first: updating one updates the muscles hung on it, so a muscle read
     // before (as on loading, before anything is drawn) would be put back where it was not
@@ -397,7 +425,8 @@ export class ElbowContact {
         const frame = this.squeeze.frame();
         if (frame) for (const P of this.parts) if (!P.fixed && P.squeezeW) this.squeeze.apply(P.W, P.squeezeW, frame);
       }
-      if (this.soft) this.softScan((a, i, b, s, nx, ny, nz) => {
+      if (this.soft && !this.apart) { /* (the wrist's: out of the bones only) */ }
+      else if (this.soft) this.softScan((a, i, b, s, nx, ny, nz) => {
         // (the knee's: out of the other muscle's surface as its nearby vertices give it, so the
         // push changes smoothly as the muscles move; each gives way by half, a fixed one not at all)
         const A = this.parts[a], B = this.parts[b];
@@ -456,6 +485,44 @@ export class ElbowContact {
       }
     }
     for (const P of this.parts) if (!P.fixed) toLocal(P);
+    if (this.hold && this.heldFor !== this.parts.length && this.hold.still()) this.keepHeld();
+  }
+
+  // (the elbow's: the pushes the pass gave each muscle with the whole side at rest, in the
+  // muscle's own frame, and how much of each is kept near the wrist)
+  keepHeld() {
+    this.held = new Map();
+    this.heldFor = this.parts.length;
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array, d = new Float32Array(arr.length);
+      for (let i = 0; i < arr.length; i++) d[i] = arr[i] - P.raw[i];
+      if (!P.keep) {
+        P.keep = new Float32Array(P.n);
+        for (let i = 0; i < P.n; i++) P.keep[i] = this.hold.keep(P.rest[3 * i], P.rest[3 * i + 1], P.rest[3 * i + 2]);
+      }
+      this.held.set(P, d);
+    }
+  }
+
+  // the deformers' shapes, with the pushes kept at rest added
+  useHeld() {
+    const e = this.hold.ease();
+    for (const P of this.parts) {
+      if (P.fixed) continue;
+      const arr = P.pos.array, d = this.held.get(P);
+      if (P.stamp !== P.shaper.stamp) { P.raw.set(arr); P.stamp = P.shaper.stamp; }
+      if (!d) { arr.set(P.raw); continue; }
+      const K = P.keep;
+      for (let i = 0; i < P.n; i++) {
+        const w = 1 - e * (1 - K[i]);
+        arr[3 * i] = P.raw[3 * i] + w * d[3 * i];
+        arr[3 * i + 1] = P.raw[3 * i + 1] + w * d[3 * i + 1];
+        arr[3 * i + 2] = P.raw[3 * i + 2] + w * d[3 * i + 2];
+      }
+      P.pos.needsUpdate = true;
+      P.mesh.geometry.computeVertexNormals();
+    }
   }
 
   // The knee's: for each muscle and bone, how much of the way out of the bone each point is pushed,
@@ -505,7 +572,8 @@ export class ElbowContact {
           }
           // (the knee's: a point far inside a bone isn't pushed, as past the middle of a thin part
           // the way out turns round; reach, from how deep it lay as its deformer left it)
-          const a = (clear[i] - d) * (reach ? reach[i] : 1);
+          let a = (clear[i] - d) * (reach ? reach[i] : 1);
+          if (this.edge) a *= smooth(0, this.edge, b.field.inside(this.mx * p.x, p.y, p.z));
           if (a === 0) continue;
           M[3 * i] += a * g.x; M[3 * i + 1] += a * g.y; M[3 * i + 2] += a * g.z;
         }

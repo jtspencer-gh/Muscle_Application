@@ -622,10 +622,11 @@ export function createPlayer({ rigs, movements, onChange, spine = null, root = n
     if (whole) root.updateMatrixWorld(true);
     const lit = state.phase === 'sweep' || (state.phase === 'hold' && state.p > 0);
     const sp = isSpine(), tw = toward();
-    // In the ankle's movements the muscles keep no swell of their own as they light up: their
-    // shape follows the joints' angles alone (they thicken as they shorten), so nothing jumps
-    // as the sweep starts or as they go out on the way home.
-    const swell = state.movement && state.movement.joint === 'ankle' ? 0 : 1;
+    // In the ankle's movements, and the wrist's flexion and extension, the muscles keep no swell
+    // of their own as they light up: their shape follows the joints' angles alone (they thicken
+    // as they shorten), so nothing jumps as the sweep starts or as they go out on the way home.
+    const mvj = state.movement;
+    const swell = mvj && (mvj.joint === 'ankle' || (mvj.joint === 'wrist' && (mvj.movement === 'flexion' || mvj.movement === 'extension'))) ? 0 : 1;
     for (const [id, bySide] of muscles) {
       for (const [s, shaper] of Object.entries(bySide)) {
         const on = lit && (sp ? spineSideWorks(state.movement, id, s, tw) : state.sides.includes(s));

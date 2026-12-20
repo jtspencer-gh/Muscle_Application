@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=33';
+import { createUI } from './ui.js?v=34';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=32';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=11';
-import { createPlayer, movementsFrom } from './movements.js?v=33';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=31';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=31';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=30';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=30';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=30';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=33';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=12';
+import { createPlayer, movementsFrom } from './movements.js?v=34';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=32';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=32';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=31';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=31';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=31';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -104,6 +104,8 @@ let kneeSdf = null;
 let kneeContacts = null;    // side -> the knee's contact pass (an ElbowContact on the knee's bones)
 let ankleSdf = null;
 let ankleContacts = null;   // side -> the ankle's contact pass (an ElbowContact on the ankle's bones)
+let wristSdf = null;
+let wristContacts = null;   // side -> the wrist's contact pass (an ElbowContact on the wrist's bones)
 let movements = [];
 let actionTable = null;
 let rigs = null;
@@ -118,7 +120,8 @@ const ready = Promise.all([
   loadElbowSdf('./models/elbow_sdf'),
   loadElbowSdf('./models/knee_sdf'),
   loadElbowSdf('./models/ankle_sdf'),
-]).then(([axes, table, sdf, ksdf, asdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; ankleSdf = asdf; movements = movementsFrom(table, axes.girdle); });
+  loadElbowSdf('./models/wrist_sdf'),
+]).then(([axes, table, sdf, ksdf, asdf, wsdf]) => { jointAxes = axes; actionTable = table; elbowSdf = sdf; kneeSdf = ksdf; ankleSdf = asdf; wristSdf = wsdf; movements = movementsFrom(table, axes.girdle); });
 
 ready.then(() => loader.load(
   './models/skeleton.glb',
@@ -176,7 +179,19 @@ ready.then(() => loader.load(
     // and each other (elbow-contact.js)
     elbowContacts = {};
     for (const side of ['right', 'left']) {
-      elbowContacts[side] = new ElbowContact({ sdf: elbowSdf, rig: arms[side], bones, restWorld, side });
+      // (as the wrist alone flexes or extends, the muscles keep the pushes it gave them with the
+      // side at rest instead of running it, so the forearm's sliding bellies aren't pushed to and
+      // fro; the wrist's pass works there; see stillBut)
+      const arm = arms[side], wp = arm.wristPoint, down = arm.forearmDown;
+      elbowContacts[side] = new ElbowContact({
+        sdf: elbowSdf, rig: arm, bones, restWorld, side,
+        hold: {
+          still: () => stillBut(side, null), on: () => stillBut(side, 'flex'),
+          ease: () => smoothstep(0, WRIST_HOLD_EASE, Math.abs(arm.pose.flex)),
+          // (kept whole from WRIST_HOLD[1] up the forearm from the wrist, none below WRIST_HOLD[0])
+          keep: (x, y, z) => smoothstep(WRIST_HOLD[0], WRIST_HOLD[1], -((x - wp.x) * down.x + (y - wp.y) * down.y + (z - wp.z) * down.z)),
+        },
+      });
       player.addPost(() => elbowContacts[side].resolve());
     }
     // the knee's: keeps the muscles of the knee out of its bones and each other as it bends
@@ -204,6 +219,27 @@ ready.then(() => loader.load(
       });
       player.addPost(() => ankleContacts[side].resolve());
     }
+    // Whether every joint of the side (and the trunk) is at rest, but for `but` (a pose key).
+    function stillBut(side, but) {
+      if (spine && !spine.isRest()) return false;
+      const rig = rigs[side], p = rig.pose, r = rig.restPose;
+      for (const k of Object.keys(r)) if (k !== but && p[k] !== r[k]) return false;
+      return true;
+    }
+    // the wrist's: keeps the tendons that cross the wrist out of its bones (the lower radius and
+    // ulna, the carpals and the metacarpals' bases) as it flexes and extends, fading in over the
+    // first WRIST_CONTACT_FADE degrees; the tendons don't push on each other (the carpal tunnel and
+    // the retinacula keep them in their own lanes), so nothing jumps from one degree to the next
+    wristContacts = {};
+    for (const side of ['right', 'left']) {
+      const arm = arms[side];
+      wristContacts[side] = new ElbowContact({
+        sdf: wristSdf, rig: arm, bones, restWorld, side, boneNames: WRIST_BONES,
+        angle: () => Math.abs(arm.pose.flex), fade: WRIST_CONTACT_FADE, near: 0.01, gap: 0, tolerance: 0.001, soft: true,
+        apart: false, strict: new Set(WRIST_BONES.slice(2)), edge: 0.01, smoothing: false, idleAtRest: true,
+      });
+      player.addPost(() => wristContacts[side].resolve());
+    }
 
     // The muscles, one data file per region, loaded one after another.
     panel = createUI({ player, movements, table: actionTable, flyTo, bodyCentre, view: viewApi });
@@ -211,7 +247,7 @@ ready.then(() => loader.load(
 
     // Handy for animating later from the console or another script:
     //   skeleton.bones.get('Humerus.r').rotation.x = -0.5
-    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts, ankleContacts };
+    window.skeleton = { root: skeletonRoot, bones, setView, camera, controls, select: (id) => select(bones.get(id) || null), rigs, player, movements, renderer, scene, elbowContacts, kneeContacts, ankleContacts, wristContacts };
   },
   (event) => {
     if (event.total) statusEl.textContent = `Loading skeleton… ${Math.round((event.loaded / event.total) * 100)}%`;
@@ -300,6 +336,15 @@ const KNEE_CONTACT_FADE = 5;
 // The ankle's contact pass: its bones, and the degrees from rest over which it fades in.
 const ANKLE_BONES = ['Tibia', 'Fibula', 'Talus', 'Calcaneus', 'Navicular bone', 'Cuboid bone', 'Medial cuneiform bone', 'Intermediate cuneiform bone', 'Lateral cuneiform bone'];
 const ANKLE_CONTACT_FADE = 5;
+// The wrist's contact pass: its bones, and the degrees of flexion or extension over which it fades
+// in (and the elbow's fades out).
+const WRIST_BONES = ['Radius', 'Ulna', 'Scaphoid bone', 'Lunate bone', 'Triquetrum bone', 'Pisiform bone', 'Trapezium bone', 'Trapezoid bone', 'Capitate bone', 'Hamate bone',
+  'First metacarpal bone', 'Second metacarpal bone', 'Third metacarpal bone', 'Fourth metacarpal bone', 'Fifth metacarpal bone'];
+const WRIST_CONTACT_FADE = 4;
+// the stretch up the forearm from the wrist over which the elbow's pass' pushes, kept at rest, fade
+// out as the wrist turns (m): the tendons there bend with the hand
+const WRIST_HOLD = [0.02, 0.05];
+const WRIST_HOLD_EASE = 12;   // ...over this many degrees
 // Which of the ankle's muscles give way to which, and by how much of the way: the calf's layers,
 // the superficial over the deep (the gastrocnemius over the plantaris and the soleus, the
 // plantaris over the soleus), as their bellies thicken; the rest only keep out of the bones.
@@ -370,6 +415,8 @@ function shapeMuscles(list, restWorld) {
         else if (KNEE_NEIGHBOURS.has(m.id) && shaper.rest && shaper.mesh) kneeContacts[side].add(m.id, shaper, true);
         // and those that cross the ankle in the ankle's
         if (LEG_ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && shaper.ankleBend) ankleContacts[side].add(m.id, shaper);
+        // and those that cross the wrist in the wrist's
+        if (ATTACHMENTS[m.id] && shaper instanceof MuscleDeformer && shaper.crossWrist) wristContacts[side].add(m.id, shaper);
       }
     }
     m.movements = movements.filter((mv) => [...mv.prime, ...mv.assist].some((x) => x.split('.')[0] === m.id));

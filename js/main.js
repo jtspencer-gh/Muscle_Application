@@ -4,16 +4,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=36';
+import { createUI } from './ui.js?v=37';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
-import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=35';
-import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=13';
-import { createPlayer, movementsFrom } from './movements.js?v=36';
-import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=34';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=34';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=33';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=33';
-import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=33';
+import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=36';
+import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=14';
+import { createPlayer, movementsFrom } from './movements.js?v=37';
+import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=35';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=35';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=34';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=34';
+import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=34';
 
 // Coordinate system of the model (see README):
 //   metres, +Y up, the body stands on Y = 0 and faces +Z (anatomical position).
@@ -195,6 +195,10 @@ ready.then(() => loader.load(
         // supinated are turned with it instead; also with it fully supinated while pronation or
         // supination is played, so the sweep's two ends match it)
         turn: { on: () => stillBut(side, ['elbow', 'pron']) && (arm.pose.pron !== 0 || turning(side)) },
+        // (as the arm rotates at the shoulder, the pushes found with it unrotated are turned with
+        // the humerus instead; also with it unrotated while medial or lateral rotation is played,
+        // so the sweep matches its setup and its way home)
+        spin: { shoulder: shoulders[side], on: () => shoulders[side].pose.shRot !== 0 || shoulders[side].turning },
       });
       player.addPost(() => elbowContacts[side].resolve());
     }

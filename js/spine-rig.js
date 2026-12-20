@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { relax } from './joint-rig.js?v=35';
+import { relax } from './joint-rig.js?v=36';
 
 // The spine: how the thoracic and lumbar vertebrae and the neck turn, how the ribs and the sternum
 // go with them, and how the muscles of the trunk and the neck change shape.

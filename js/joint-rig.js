@@ -69,6 +69,7 @@ import * as THREE from 'three';
 const DEG = Math.PI / 180;
 const WRIST_ZONE = 0.02;      // half the length of the stretch of a tendon that bends round the wrist
 const SHOULDER_ZONE = 0.05;   // how far down the humerus a muscle from the scapula bends round its head
+const ROT_ORIGIN = 0.03;      // the stretch from the origin over which such a muscle comes to turn with the humerus as the arm rotates
 const HEAD_CLEAR = 0.03;      // how far from the centre of the humeral head such a muscle's line keeps
 const ELBOW_ZONE = 0.025;     // half the length of the stretch of a muscle that bends round the elbow
 const ELBOW_INSIDE_ZONE = 0.045;   // the same, on the inside of the bend
@@ -916,6 +917,37 @@ function boneWorldPoints(bone, rest, box) {
   return out;
 }
 
+// Turn a muscle's path (its points, tangents and cross-sections' frames) by the world turn M, or
+// by share(j) of it at sample j (slerped from none), about the point M leaves where it is.
+function turnPath(path, M, share) {
+  const { S, P, T, R, len } = path;
+  const q = new THREE.Quaternion().setFromRotationMatrix(M), id = new THREE.Quaternion(), qj = new THREE.Quaternion();
+  // the fixed point: t + Rc = c, so c = (I - R)^-1 t, found as a point on the axis
+  const axis = new THREE.Vector3(q.x, q.y, q.z);
+  if (axis.lengthSq() < 1e-16) return;
+  const t = new THREE.Vector3().setFromMatrixPosition(M);
+  const c = new THREE.Vector3();
+  // any point p maps to Mp; the axis point nearest the origin solves (I - R) c = t on the plane
+  // at right angles to the axis: c = t/2 + (a x t) / (2 tan(theta/2)), a the unit axis
+  const s2 = axis.length(), theta = 2 * Math.atan2(s2, q.w);
+  axis.divideScalar(s2);
+  const tp = t.clone().addScaledVector(axis, -t.dot(axis));
+  c.copy(tp).multiplyScalar(0.5).add(new THREE.Vector3().crossVectors(axis, tp).multiplyScalar(0.5 / Math.tan(theta / 2)));
+  const v = new THREE.Vector3(), mq = new THREE.Matrix3(), mr = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+  for (let j = 0; j <= S; j++) {
+    const f = share ? share(j) : 1;
+    if (f <= 0) continue;
+    qj.copy(id).slerp(q, f);
+    const j3 = 3 * j;
+    v.set(P[j3] - c.x, P[j3 + 1] - c.y, P[j3 + 2] - c.z).applyQuaternion(qj);
+    P[j3] = c.x + v.x; P[j3 + 1] = c.y + v.y; P[j3 + 2] = c.z + v.z;
+    v.fromArray(T, j3).applyQuaternion(qj).toArray(T, j3);
+    mq.setFromMatrix4(m4.makeRotationFromQuaternion(qj));
+    R[j] = mq.multiply(mr.fromArray(R[j])).elements.slice();
+  }
+  for (let j = 1; j <= S; j++) len[j] = len[j - 1] + Math.hypot(P[3 * j] - P[3 * j - 3], P[3 * j + 1] - P[3 * j - 2], P[3 * j + 2] - P[3 * j - 1]);
+}
+
 // The distance from each point of P to the nearest of the points Q (both flat x, y, z), found
 // through a grid of 1 cm cells; capped at 10 cm.
 function nearestDistances(P, Q, box) {
@@ -1561,7 +1593,25 @@ export class MuscleDeformer {
       if (this.rig.pose.flex || this.rig.pose.dev) Ew = -this.rig.wristExcursion(this.key) - (path.len[path.S] - before);
     }
     if (EL) this.bendAtElbow(path, EL);
-    if (DH) this.bendAtShoulder(path, DOs, DH);
+    let Er = 0;
+    if (DH) {
+      // With the arm rotated about the humerus' long axis, the path is bent round the head as if
+      // it weren't (U), then turned back with the humerus about that axis, none of the way at the
+      // origin and all of it from ROT_ORIGIN along the path on: the long heads' tendons lie over
+      // the head of the humerus (the biceps' in its groove) and go round with it, instead of the
+      // head turning under them, while the origins stay on the scapula.
+      const U = this.shoulder.rotUndo ? this.shoulder.rotUndo() : null;
+      if (U) {
+        turnPath(path, U, null);
+        this.bendAtShoulder(path, DOs, U.clone().multiply(DH));
+        const lenU = Float64Array.from(path.len);
+        turnPath(path, U.clone().invert(), (j) => smooth(0, ROT_ORIGIN, lenU[j]));
+        // (and the belly keeps the length it has with the arm unrotated: the long heads' moment
+        // arms for rotation are only a few millimetres, where the twist by the origin would
+        // lengthen them by 3 cm either way)
+        Er = lenU[path.S] - path.len[path.S];
+      } else this.bendAtShoulder(path, DOs, DH);
+    }
     // the knee's flexion shortens a muscle that crosses it by its moment arm times the angle
     // (kneeExcursion), whatever the length of the bowstring across the back of the knee
     let Ek = 0;
@@ -1594,7 +1644,7 @@ export class MuscleDeformer {
     const S = path.S, Lc = path.len[S];
     // the tendons' excursion in the digits (negative when the joints there shorten their path),
     // or at the subtalar joint
-    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep;
+    const E = (this.slips ? this.slips.pose() : 0) + Est + Ek + Ea + Ew + Ep + Er;
 
     // belly length and thickening: the tendons keep their length, so the belly spans the path,
     // less the tendons, plus the excursion; the tendon between the belly and the wrist slides

@@ -472,6 +472,26 @@ const BODIES = [1, 2, 3];
 // and `shoulder` are both the hip's rig (HipRig), whose wall is the femur's long axis (a belly
 // thickens away from it and isn't pushed off it), whose joint centre, the centre of the femoral
 // head, stays still, and whose spec names the femur as the moving body (`limb`).
+// The web through a muscle's volume its movement is eased over, in the hip's flexion and extension
+// (GirdleDeformer.easeMoves): each vertex joined to every vertex within VOLUME_REACH of it in space
+// at rest, weighted by a Gaussian of VOLUME_SIGMA.
+const VOLUME_SIGMA = 0.007, VOLUME_REACH = 0.018, VOLUME_ITERS = 3;
+function volumeWeb(P) {
+  const n = P.length / 3, r2 = VOLUME_REACH * VOLUME_REACH, k = 1 / (2 * VOLUME_SIGMA * VOLUME_SIGMA);
+  const start = new Int32Array(n + 1), nb = [], wt = [];
+  for (let i = 0; i < n; i++) {
+    let tot = 0;
+    const s0 = nb.length;
+    for (let j = 0; j < n; j++) {
+      const d2 = (P[3 * i] - P[3 * j]) ** 2 + (P[3 * i + 1] - P[3 * j + 1]) ** 2 + (P[3 * i + 2] - P[3 * j + 2]) ** 2;
+      if (d2 < r2) { const g = Math.exp(-d2 * k); nb.push(j); wt.push(g); tot += g; }
+    }
+    for (let e = s0; e < nb.length; e++) wt[e] /= tot;
+    start[i + 1] = nb.length;
+  }
+  return { start, J: Int32Array.from(nb), G: Float32Array.from(wt) };
+}
+
 export class GirdleDeformer {
   constructor({ mesh, tendon, hangId, spec, side, bones, restWorld, rig, shoulder = null, spinousHeights }) {
     this.mesh = mesh;
@@ -585,6 +605,27 @@ export class GirdleDeformer {
     this.fw = [null, ...BODIES.map((b) => fields.w[b] || zero)];
     this.fM = [null, ...BODIES.map((b) => fields.M[b] || [zero, zero, zero])];
     this.moving = BODIES.filter((b) => fields.w[b]);
+    // (a muscle that crosses only the hip: its movement eased through its volume in the hip's
+    // flexion and extension, easeMoves)
+    this.web = rig.sagittal && this.moving.includes(3) ? volumeWeb(P) : null;
+    // (one stretched across the back of the bending hip from the ischium down the femur, the
+    // adductor magnus, instead keeps to the chord the blend gives it: turned about the joint by
+    // its share, its middle swung out behind the hamstrings in deep flexion: spec.chord)
+    this.chord = !!spec.chord;
+    if (this.web) {
+      this.hipC = new THREE.Vector3(rig.C.x * mxSide, rig.C.y, rig.C.z);
+      // (its attachments kept where they are, on the bones, and the easing let in over the web
+      // round them, so the muscle neither leaves the bone nor sinks into it there: pin)
+      const { start, J, G } = this.web;
+      let a0 = new Float32Array(n), a1 = new Float32Array(n);
+      for (let i = 0; i < n; i++) a0[i] = fixed[i] >= 0 ? 1 : 0;
+      for (let it = 0; it < 2; it++) {
+        for (let i = 0; i < n; i++) { let x = 0; for (let e = start[i]; e < start[i + 1]; e++) x += G[e] * a0[J[e]]; a1[i] = x; }
+        [a0, a1] = [a1, a0];
+      }
+      this.pin = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const x = Math.min(1, 2 * a0[i]); this.pin[i] = x * x * (3 - 2 * x); }
+    }
     // s: how far along its fibre each vertex lies, from the origin (0) to the insertion (1). For
     // a muscle that arises from the trunk, its share of the moving bodies; for one whose origins
     // all move too (the deltoid, the rotator cuff), its share of the bodies it inserts on.
@@ -736,6 +777,50 @@ export class GirdleDeformer {
     this.flexKey = this.fibre && shoulder && shoulder.flexArms && spec.key in shoulder.flexArms ? spec.key : null;
   }
 
+  // The hip's flexion and extension (a muscle that crosses only the hip): each vertex turned about
+  // the centre of the femoral head by its share of the femur's turn (qf, from the field fw), as
+  // the femur itself turns, rather than carried by the blend of the bodies' moves, which pulls a
+  // point turned far about the joint in toward it. share: how far to take it (HipRig.sagittal).
+  hipTurn(out, qf, share) {
+    const sg = qf.w < 0 ? -1 : 1, qw = Math.min(1, sg * qf.w), ang = 2 * Math.acos(qw), sn = Math.sqrt(Math.max(0, 1 - qw * qw));
+    if (ang < 1e-7 || sn < 1e-9) return;
+    const ax = (sg * qf.x) / sn, ay = (sg * qf.y) / sn, az = (sg * qf.z) / sn;
+    const P = this.rest, C = this.hipC, W = this.fw[3];
+    for (let i = 0, n = W.length; i < n; i++) {
+      const t = W[i] * ang, c = Math.cos(t), s = Math.sin(t);
+      const vx = P[3 * i] - C.x, vy = P[3 * i + 1] - C.y, vz = P[3 * i + 2] - C.z;
+      const d = (ax * vx + ay * vy + az * vz) * (1 - c);
+      const cx = ay * vz - az * vy, cy = az * vx - ax * vz, cz = ax * vy - ay * vx;
+      const x = C.x + vx * c + cx * s + ax * d, y = C.y + vy * c + cy * s + ay * d, z = C.z + vz * c + cz * s + az * d;
+      out[3 * i] += share * (x - out[3 * i]); out[3 * i + 1] += share * (y - out[3 * i + 1]); out[3 * i + 2] += share * (z - out[3 * i + 2]);
+    }
+  }
+
+  // Then each vertex's move from rest is eased through the muscle's volume (the mean of the moves
+  // of the vertices near it in space, VOLUME_ITERS times: volumeWeb), so its shape at rest is kept
+  // but the move has no sharp changes from one vertex to the next. The share of the femur's turn is
+  // a field over the surface, and where the muscle is a thin sheet (the adductor magnus) it differs
+  // from one face to the other, a few millimetres apart in space; and the femur turns by up to 120
+  // degrees, so 30 cm from the joint a hundredth of the turn is 6 mm. Unsmoothed, the two faces slid
+  // past each other and the edges of the sheet folded into spikes, from a few degrees either side
+  // of rest. The attachments and the web round them keep their own moves (pin), so the muscle
+  // stays on its bones.
+  easeMoves(out, share) {
+    const P = this.rest, { start, J, G } = this.web, n = start.length - 1;
+    let u = this.uA || (this.uA = new Float32Array(3 * n)), v = this.uB || (this.uB = new Float32Array(3 * n));
+    for (let i = 0; i < 3 * n; i++) u[i] = out[i] - P[i];
+    for (let it = 0; it < VOLUME_ITERS; it++) {
+      for (let i = 0; i < n; i++) {
+        let x = 0, y = 0, z = 0;
+        for (let e = start[i]; e < start[i + 1]; e++) { const j = 3 * J[e], g = G[e]; x += g * u[j]; y += g * u[j + 1]; z += g * u[j + 2]; }
+        v[3 * i] = x; v[3 * i + 1] = y; v[3 * i + 2] = z;
+      }
+      [u, v] = [v, u];
+    }
+    const pin = this.pin;
+    for (let i = 0; i < 3 * n; i++) out[i] += share * (1 - pin[(i / 3) | 0]) * (P[i] + u[i] - out[i]);
+  }
+
   // the length of a line of action: between the weighted middles of its origin and insertion
   // (U: a turn for the insertion's middle, which lies on the humerus)
   lineLength(L, X, U = null) {
@@ -795,6 +880,9 @@ export class GirdleDeformer {
       }
       out[3 * i] = x; out[3 * i + 1] = y; out[3 * i + 2] = z;
     }
+    // (in the hip's flexion and extension, turned about the centre of the femoral head: hipTurn)
+    const hg = this.web ? this.rig.sagittal() : 0;
+    if (hg > 0 && !this.chord) this.hipTurn(out, bodies.find((x) => x.b === 3).q, hg);
     // the stretch along the fibres at each vertex, eased over the surface
     const k = this.k;
     for (let i = 0; i < n; i++) {
@@ -878,6 +966,8 @@ export class GirdleDeformer {
       out[3 * i] = px; out[3 * i + 1] = py; out[3 * i + 2] = pz;
     }
     this.lengthRatio = kW ? kSum / kW : 1;
+    // (in the hip's flexion and extension, the moves eased through the volume: easeMoves)
+    if (hg > 0) this.easeMoves(out, hg);
     // into the mesh's own frame (it hangs on its bone)
     const l = this.hang.matrixWorld.clone().multiply(this.hangRestInv).invert().elements;
     for (let i = 0; i < n; i++) {

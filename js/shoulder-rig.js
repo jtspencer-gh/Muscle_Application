@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mirrorQ, partsBySource, SHOULDER_ROT_ARMS } from './girdle-rig.js?v=38';
+import { mirrorQ, partsBySource, SHOULDER_ROT_ARMS } from './girdle-rig.js?v=39';
 import { relax } from './joint-rig.js?v=39';
 
 const smooth = (a, b, x) => {

@@ -103,7 +103,7 @@ export function pelvicTilt(hipFlex) {
   return HIP_TILT_FLEX[2] * smoothstep(HIP_TILT_FLEX[0], HIP_TILT_FLEX[1], hipFlex) - HIP_TILT_EXT[2] * smoothstep(HIP_TILT_EXT[0], HIP_TILT_EXT[1], hipFlex);
 }
 // the knee's angle that goes with the hip's flexion f (the thigh's angle) in those movements
-const companionKnee = (f, rest) => rest + (HIP_FLEXION_KNEE - rest) * smoothstep(HIP_KNEE_BEND[0], HIP_KNEE_BEND[1], f);
+export const companionKnee = (f, rest) => rest + (HIP_FLEXION_KNEE - rest) * smoothstep(HIP_KNEE_BEND[0], HIP_KNEE_BEND[1], f);
 // The same for the hip joint's own angle j (the thigh's less the pelvis' tilt, which the thigh's
 // angle gives: j = f - pelvicTilt(f), rising with f), for the hip's contact pass (main.js).
 export function companionKneeAtJoint(j, rest) {

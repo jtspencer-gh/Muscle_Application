@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=40';
+import { roleOf, describePose, spineSideWorks, OPPOSITE, SIDED } from './movements.js?v=41';
 
 // The app's shell: the top bar (search, theme, menu), the panel (Browse and the muscle or
 // action detail), the playback bar over the model, the camera and layer controls, and the

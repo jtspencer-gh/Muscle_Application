@@ -4,15 +4,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 // Each import carries its file's version: bump a file's ?v= (and index.html's, for main.js) when
 // that file changes. The model's files haven't changed since v29.
-import { createUI } from './ui.js?v=39';
+import { createUI } from './ui.js?v=40';
 import { loadStaticRegion, staticMaterial } from './static-muscles.js?v=29';
 import { ArmRig, MuscleDeformer, MusclePainter, ATTACHMENTS } from './joint-rig.js?v=39';
 import { ElbowContact, loadElbowSdf } from './elbow-contact.js?v=17';
-import { createPlayer, movementsFrom, companionKneeAtJoint } from './movements.js?v=40';
+import { createPlayer, movementsFrom, companionKneeAtJoint, companionKnee } from './movements.js?v=41';
 import { LegRig, SideRig, LEG_ATTACHMENTS } from './leg-rig.js?v=37';
-import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=38';
-import { ShoulderRig, armHeads } from './shoulder-rig.js?v=36';
-import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend } from './hip-rig.js?v=37';
+import { GirdleRig, GirdleDeformer, GIRDLE_ATTACHMENTS } from './girdle-rig.js?v=39';
+import { ShoulderRig, armHeads } from './shoulder-rig.js?v=37';
+import { HipRig, HIP_ATTACHMENTS, thighHeads, HipBlend, HipLayers } from './hip-rig.js?v=38';
 import { SpineRig, BoneGrid, TrunkField, TrunkSkin, trunkWeights, bodyOf, neckBodyOf } from './spine-rig.js?v=37';
 
 // Coordinate system of the model (see README):
@@ -174,6 +174,9 @@ ready.then(() => loader.load(
     rigs.right.shoulder = shoulders.right; rigs.left.shoulder = shoulders.left;
     rigs.right.arm = arms.right; rigs.right.leg = legs.right;
     rigs.right.hip = hips.right; rigs.left.hip = hips.left;
+    // (how far the knee is off the way it bends with the hip in the hip's flexion and extension:
+    // HipRig.sagittal)
+    for (const side of ['right', 'left']) hips[side].kneeOff = (f) => legs[side].pose.knee - companionKnee(f, legs[side].restPose.knee);
     rigs.left.arm = arms.left; rigs.left.leg = legs.left;
     spine = new SpineRig(bones, restWorld);
     rigs.spine = spine;
@@ -276,7 +279,10 @@ ready.then(() => loader.load(
           key: () => JSON.stringify([{ ...legs[side].pose, knee: 0 }]),
         },
       });
-      player.addPost(() => hipContacts[side].resolve());
+      // (and the thin sheets kept over the muscles under them: HipLayers)
+      const layers = new HipLayers(hip, hipContacts[side], bones, restWorld);
+      hipContacts[side].layers = layers;
+      player.addPost(() => { hipContacts[side].resolve(); layers.run(); });
     }
     // the ankle's: keeps the muscles that cross the ankle out of its bones and each other as it
     // turns (the calf's bellies too, which press on each other as they shorten), fading in over
